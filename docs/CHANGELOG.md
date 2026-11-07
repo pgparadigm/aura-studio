@@ -57,7 +57,8 @@ export, and comping", and on the design: "Option 1 only: the comped take, dry. O
   picker at 1920, 1440, 390 and 360; h8 the whole loop with the hand-off at 1440 and 390; h9 Reset and Trim after two
   punch-ins and a comp, and a take sung from bar 5 kept there (red on the code before it). Changed on purpose: `e12Q`,
   `e12AuraFile`, `e12Stems`, `e12LongTakes`, `e13StopNoFreeze` (24-bit sizes, dry files), `n6SchemaValid` (too new is 7). Philip's FL render
-  (`Documents/Image-Line/FL Studio/Audio/Rendered/Pattern 1_2.wav`) through the same walk, both engines, 1440 and 390:
+  (`Documents/Image-Line/FL Studio/Audio/Rendered/Pattern 1_2.wav`; the folder moved on 2026-11-07 to
+  `Documents/Claude/Projects/★ Studio/Image-Line`) through the same walk, both engines, 1440 and 390:
   140 read with nothing typed, the master 23.281 s (the file's length), the beat at 0.00 dB, peak 0.985, nothing over,
   every dry file 24-bit and 23.2812 s with the comp inside, zero console errors.
 - **Not established:** a real voice into a real microphone (every recording check uses a page-made one); the
