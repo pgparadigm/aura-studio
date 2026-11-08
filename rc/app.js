@@ -814,7 +814,7 @@
       // vocal reverb comes from each track's own channel strip send, so muting the channel kills it too
       // The SAME scheduler live playback uses. An unedited take resolves to one clip spanning the
       // whole buffer, which produces exactly the start(0, head) this line used to make by hand.
-      withTrack(v.id,()=>scheduleTakeClips(off, vg, 0, -(LAT()+(+syncEl.value/1000)) - (win?w0:0)));
+      withTrack(v.id,()=>scheduleTakeClips(off, vg, 0, -(win?w0:0)));   // rc.18: the scheduler places each part by its pass
     }
     const rendered=await off.startRendering();
     if(listen&&listen.finish) listen.finish();
@@ -1027,7 +1027,7 @@
     const buf=withTrack(id,()=>vocalBuffer); if(!buf) return null;
     if(latencyPending()) await latencySettled();   // placed by LAT(), as the export's takes are
     const sr=buf.sampleRate, off=new OfflineAudioContext(buf.numberOfChannels, Math.max(1,Math.ceil(dur*sr)), sr);
-    withTrack(id,()=>scheduleTakeClips(off, off.destination, 0, exportVocalShift(), null, true));
+    withTrack(id,()=>scheduleTakeClips(off, off.destination, 0, 0, null, true));   // rc.18: placed by each part's pass
     return off.startRendering(); }
   // rc.12: stems, one stereo buffer per channel that is not silent, named for the file each becomes. The imported
   // reference is left out unless asked for, as in the rest of the complete export.
@@ -1207,6 +1207,7 @@
   async function startRecording(){
     if(recording) return;
     if(!(await ensureMic())) return;
+    recMicDelay=micDelay();   // rc.18: the microphone that sings this take
     if(!window.MediaRecorder){ recSay('blocked','Recording is not supported in this browser'); return; }
     recChunks=[]; const mime=pickMime();
     try{ mediaRecorder=new MediaRecorder(micStream, mime?{mimeType:mime}:undefined); }
@@ -1245,7 +1246,10 @@
     lastAlign={src:'mic', predicted:lag, lag, byClock:true, trimmed:z, skipped:cap.skipped, lossyHead:head};
     return acceptTakeBuffer(pcm, head+lag/pcm.sampleRate, target, null, 'mic', recLat());
   }
-  const recLat=()=>undefined;   // rc.18: a recorded take's own timing (Task 3 of the rc.18 plan writes it)
+  // rc.18: a recorded take's timing, kept with it: the output side read when it stops, the microphone side as it was
+  // when Record was pressed (the device that sang it).
+  let recMicDelay=MIC_DELAY_DEFAULT;
+  const recLat=()=> +(outLat()+recMicDelay).toFixed(6);
   function capLeadZeros(buf){ const d=buf.getChannelData(0), max=Math.min(d.length, Math.round(0.2*buf.sampleRate)); let i=0; while(i<max&&d[i]===0) i++; return (i<max)?i:0; }
   function capTrim(buf,z){ const o=new AudioBuffer({length:Math.max(1,buf.length-z), numberOfChannels:buf.numberOfChannels, sampleRate:buf.sampleRate});
     for(let c=0;c<buf.numberOfChannels;c++) o.copyToChannel(buf.getChannelData(c).subarray(z), c); return o; }
@@ -1263,15 +1267,16 @@
     for(let i=0;i<o.length;i++){ let t=0; for(let c=0;c<live.length;c++) t+=live[c][i]; o[i]=t/live.length; }
     return out; }
   let recTarget=null;   // rc.12: the track that was armed when Record was pressed
-  async function acceptRecording(blob, headSec, target){
+  async function acceptRecording(blob, headSec, target, lat){
     // The track Record was pressed on. Stop frees the track buttons at once, so the singer may already have
     // picked the next track while this decodes (Lead, then straight to Double): the take goes where it was sung.
     const id=target||voxActive; let buf;
     try{ const arr=await blob.arrayBuffer(); buf=voxMono(await ac.decodeAudioData(arr.slice(0))); }   // rc.14: a new take is mono
     catch(e){ recSay('blocked','That take could not be read. Press Record to try again.'); console.error(e); return false; }
-    return acceptTakeBuffer(buf, headSec, id, null, 'file'); }
+    return acceptTakeBuffer(buf, headSec, id, null, 'file', lat); }
   // rc.17: a take as audio, from the lossless capture, the recorder or a file. `note` says on the take line when it is compressed.
-  async function acceptTakeBuffer(buf, headSec, target, note, src){
+  async function acceptTakeBuffer(buf, headSec, target, note, src, lat){
+    const latF=Number.isFinite(lat)?{lat}:{};   // rc.18: the pass's own timing (absent: placed as rc.17 placed it)
     const id=target||voxActive; src=src||'file';
     // A track's FIRST recording becomes its take, with an empty history, as before; it sits where it was sung (rc.15: from
     // the start point, musical zero lies before the recording, so its head is negative). A recording onto a track that
@@ -1281,7 +1286,7 @@
     // A first take is not an undo step (as before), but it is the last thing done: ↶ no longer reaches an earlier punch-in.
     if(!had){ const prev=withTrack(id,()=>({buf:vocalBuffer, head:vocalHeadSec, clips:takeSnapshot(), seq:take.seq, hp:takeHist.past.slice(), hf:takeHist.future.slice()}));
       withTrack(id,()=>{ vocalBuffer=buf; vocalHeadSec=Math.max(0, head); takeMakeDefault(); if(head<0 && take.clips[0]) take.clips[0].at=-head; takeHistReset();
-        take.passes=[{ id:1, from:0, to:buf.duration, at:take.clips[0]?take.clips[0].at:-vocalHeadSec, src }]; });   // rc.17: pass 1
+        take.passes=[{ id:1, from:0, to:buf.duration, at:take.clips[0]?take.clips[0].at:-vocalHeadSec, src, ...latF }]; });   // rc.17: pass 1
       ujPush({t:'take', id, prev, after:null}); }
     else { const joined=await voxAppend(withTrack(id,()=>vocalBuffer), buf);
       withTrack(id,()=>{ takeHist.past.push(takeSnapshot()); if(takeHist.past.length>TAKE_HIST_MAX) takeHist.past.shift(); takeHist.future.length=0;
@@ -1291,7 +1296,7 @@
         const a=-head, b=-head+joined.len, X=Math.min(PUNCH_XF, joined.len/4);
         vocalBuffer=joined.buf; takePunchOut(a+X, b-X);
         take.clips.push({ id:++take.seq, from:joined.offset, to:joined.offset+joined.len, at:a, gain:1, fadeIn:0, fadeOut:0 }); take.sel=null;
-        take.passes=take.passes.concat([{ id:take.passes.reduce((m,q)=>Math.max(m,q.id),0)+1, from:joined.offset, to:joined.offset+joined.len, at:a, src }]); });   // rc.17: the punch-in's pass
+        take.passes=take.passes.concat([{ id:take.passes.reduce((m,q)=>Math.max(m,q.id),0)+1, from:joined.offset, to:joined.offset+joined.len, at:a, src, ...latF }]); });   // rc.17: the punch-in's pass
       ujPush({t:'clip', id}); }
     voxDirty(id); voxFlush();          // written to the device now, not after the edit timer: a recording cannot be redone
     playTakeBtn.disabled=false; clearTakeBtn.disabled=!vocalBuffer; paintHistoryButtons();
@@ -1451,7 +1456,7 @@
     const out=[], used=new Set();
     list.slice(0,200).forEach(q=>{ if(!q||typeof q!=='object'||!Number.isInteger(q.id)||q.id<1||used.has(q.id)||!voxNum(q.from)||!voxNum(q.to)||!voxNum(q.at)) return;
       const from=Math.max(0,Math.min(dur,q.from)), to=Math.max(0,Math.min(dur,q.to)); if(to-from<=0.0005) return;
-      used.add(q.id); out.push({id:q.id, from, to, at:q.at, src:['mic','rec','file'].includes(q.src)?q.src:'file'}); });
+      used.add(q.id); out.push({id:q.id, from, to, at:q.at, src:['mic','rec','file'].includes(q.src)?q.src:'file', ...(voxNum(q.lat)&&q.lat>=0&&q.lat<=1?{lat:q.lat}:{})}); });
     return out; }
   // A take kept before rc.17 has no passes. Its recording is pass 1 only when every part still sits where it was sung
   // (each part's at - from is the same, at tape rate 1): then the whole recording was sung from that one origin. Otherwise
@@ -1762,8 +1767,13 @@
   // `snap` (rc.17, the dry files): every part starts on a whole sample of `ctx` and of its recording. A source started
   // between two samples is interpolated (measured 2026-11-06, both engines), so without it a render is never the
   // recorded samples; with it an unedited part at gain 1 is exactly them.
-  function scheduleTakeClips(ctx, dest, zeroTime, shift, floor, snap){
+  // rc.18: a part is moved earlier by its pass's own timing (`lat`, kept when it was recorded or imported) and, for a
+  // recording, Sync; a pass from before rc.18 has none and is moved by the reading now, exactly as rc.17 moved it.
+  function takeShiftOf(c, L, sy){ const p=takePassOf(c); if(!p||!Number.isFinite(p.lat)) return -(L+sy); return -(p.lat+(p.src==='file'?0:sy)); }
+  // rc.18: `extra` is the caller's own offset (a window's start); each part is moved earlier by its pass's timing.
+  function scheduleTakeClips(ctx, dest, zeroTime, extra, floor, snap){
     const out = [];
+    const L = LAT(), sy = +syncEl.value/1000;
     if(!vocalBuffer) return out;
     const cf = takeCrossfades();
     for(const c of take.clips){
@@ -1774,7 +1784,7 @@
       const rate = takeRateOf(c);
       let bufLen = Math.max(0, c.to - c.from);
       if(bufLen <= 0.0005) continue;
-      let off = c.from, when = zeroTime + c.at + shift;
+      let off = c.from, when = zeroTime + c.at + extra + takeShiftOf(c, L, sy);
       const fl = (floor == null ? zeroTime : Math.max(zeroTime, floor));
       if(when < fl){                             // starts before musical zero (or the start point) — play from there in
         const skipOut = fl - when;               // timeline seconds to discard
@@ -2246,7 +2256,7 @@
     for(const v of VOX){ if(!voxHas(v.id) || v.id===skip) continue;
       const vg=ac.createGain(); vg.gain.value=+vocalVolEl.value/100;
       vg.connect(vocalChain(ac,liveBus.grp[v.id].g)); takeGains.push(vg); takeLiveTracks.push(v.id);
-      takeSources = takeSources.concat(withTrack(v.id,()=>scheduleTakeClips(ac, vg, musicZeroTime, -(LAT()+(+syncEl.value/1000)), fl))); }
+      takeSources = takeSources.concat(withTrack(v.id,()=>scheduleTakeClips(ac, vg, musicZeroTime, 0, fl))); }
     takeGain = takeGains[0] || null; takeSource = takeSources[0] || null;
   }
   function playTake(){
@@ -11905,12 +11915,13 @@
     const same=file.name===beat.name && Math.abs(smp.buf.duration-beat.dur)<=0.05;
     toast(same?'Your beat is back: '+file.name+'.':'This is not the file this song was made on ('+beat.name+'); it plays in its place. Load the right one from the beat lane.', same?3000:9000); }
   // rc.15: a vocal sung elsewhere, onto the armed track at the start point, by the same rule as a recording there (a first
-  // take, or a punch-in). A recording is moved earlier by the output latency when it plays and exports; a file was never
-  // late, so it is placed that much later and lands exactly on the start point.
+  // take, or a punch-in). A recording is moved earlier by its own timing when it plays and exports; a file was never late,
+  // so its pass's timing is 0 (rc.18; rc.15 to rc.17 pre-shifted it by the reading at import) and it lands exactly on
+  // the start point, whatever the reading or Sync later.
   function pickTakeFile(){ if(takeFileInput) takeFileInput.click(); }
   async function importTakeFile(file){ if(!file||recording) return; ensureCtx();
-    const id=voxActive, fromSec=startBar*secPerBar(), shift=LAT()+(+syncEl.value/1000);
-    const ok=await acceptRecording(file, -(fromSec+shift), id);
+    const id=voxActive, fromSec=startBar*secPerBar();
+    const ok=await acceptRecording(file, -fromSec, id, 0);   // rc.18: its pass's timing is 0, so it sits exactly here
     if(ok) toast(file.name+' is on the '+voxName(id)+' track from bar '+(startBar+1)+'.'); }
   async function singOverMyBeat(file){
     if(!file) return;

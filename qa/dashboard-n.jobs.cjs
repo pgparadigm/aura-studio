@@ -211,4 +211,6 @@ module.exports = (job, V) => {
   n('hoff-h2cAlignRule', { steps: [{ fn: 'h2cAlignRule' }] });
   // rc.18 — a real microphone's takes land where they were sung (ids start rmic-)
   n('rmic-r1Consistent', { steps: [{ fn: 'r1Consistent' }] });
+  n('rmic-r2KeptTiming', { steps: [{ fn: 'r2KeptTiming' }] });
+  n('rmic-r5FileExact', { steps: [{ fn: 'r5FileExact' }] });
 };

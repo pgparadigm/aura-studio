@@ -2906,3 +2906,30 @@ export async function r1Consistent() {
   const ok = per.every(Number.isFinite), spread = ok ? Math.max(...per) - Math.min(...per) : null;
   return { pass: ok && spread <= 1, perPassMs: per.map(v => Number.isFinite(v) ? +v.toFixed(3) : null), spreadMs: spread === null ? null : +spread.toFixed(3), span: [+a.toFixed(3), +z.toFixed(3)], diag,
     passes: ps.map(q => [q.id, +q.at.toFixed(4), +q.from.toFixed(4), +q.to.toFixed(4)]), bar: (document.getElementById('saClipName') || {}).textContent || null }; }
+// r2. The timing is the take's: a take recorded, its dry file rendered; the latency reading moved by 100 ms; the dry file
+// again: byte-identical (rc.17 read the latency at every render, so the take moved with it).
+export async function r2KeptTiming() {
+  await settle(300); if (!S().latOverride) return { pass: false, why: 'no latOverride hook' };
+  S().micDelaySet(0); S().latOverride(0.02); S().voxSelect('vocals'); const back = hMic(hBursts(2.0, [0.3, 0.9, 1.4]));
+  try { cpRulerClick(1); await settle(250); await cpRec(1.8); await cpRecStop('vocals'); } finally { back(); }
+  const a = (await S().renderDry('vocals')).getChannelData(0).slice(); S().latOverride(0.12); const b = (await S().renderDry('vocals')).getChannelData(0);
+  let diff = 0, first = -1; for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) { diff++; if (first < 0) first = i; }
+  S().latOverride(null); S().micDelaySet(null);
+  return { pass: a.length === b.length && diff === 0 && a.some(v => v !== 0), samples: a.length, differing: diff, firstDiff: first, lat: (S().takePasses()[0] || {}).lat }; }
+// r5. A vocal file imported at bar 3 starts exactly at bar 3 in the dry file (to the sample), before and after the latency
+// reading moves, and Sync does not move it (rc.17 pre-shifted a file by the reading at import, then moved it by the
+// reading at every render, and by Sync).
+export async function r5FileExact() {
+  await settle(300); if (!S().latOverride) return { pass: false, why: 'no latOverride hook' };
+  const ac = window.__auraVocal.audioContext(), sr = ac.sampleRate, bpm = JSON.parse(S().snapshot()).bpm;
+  S().latOverride(0.02); S().voxSelect('vocals'); cpRulerClick(3); await settle(250);
+  const pm = $('projMenuBtn') || $('projX'); pm.click(); await settle(350);
+  const imp = [...document.querySelectorAll('#projmenu .projmi')].find(b => /import a vocal/i.test(b.textContent)), tf = $('takeFile');
+  if (!imp || !tf) { S().latOverride(null); return { pass: false, why: 'no Import a vocal in the project menu' }; }
+  tf.click = () => {}; imp.click(); await settle(250); delete tf.click; cpGive(tf, cpFile(cpWav(1, () => 0.3, sr), 'line.wav'));
+  await cpWait(() => !!S().voxBuffer('vocals'), 8000); await settle(300);
+  const first = async () => { const d = await S().renderDry('vocals'), x = d.getChannelData(0); for (let i = 0; i < x.length; i++) if (Math.abs(x[i]) > 1e-4) return i; return -1; };
+  const sy = $('sync'), setSync = v => { sy.value = String(v); sy.dispatchEvent(new Event('input', { bubbles: true })); };
+  const f0 = await first(); S().latOverride(0.12); const f1 = await first(); setSync(50); const f2 = await first(); setSync(0); S().latOverride(null);
+  const want = Math.round(2 * 4 * 60 / bpm * sr);
+  return { pass: [f0, f1, f2].every(f => f === want), want, at: [f0, f1, f2], bpm, sr, lat: (S().takePasses()[0] || {}).lat }; }
