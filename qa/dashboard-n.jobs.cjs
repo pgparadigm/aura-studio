@@ -217,6 +217,13 @@ module.exports = (job, V) => {
   n('rmic-r6JoinFlat', { steps: [{ fn: 'r6JoinFlat' }] });
   n('rmic-r7RepunchFlat', { steps: [{ fn: 'r7RepunchFlat' }] });
   n('rmic-r8StartsAtTransport', { steps: [{ fn: 'r8StartsAtTransport' }] });
+  n('rmic-r9ClockSteps', { steps: [{ fn: 'r9ClockSteps' }] });
   n('rmic-r4Check', { firstRun: true, steps: [{ fn: 'r4Check' }] });
   n('rmic-r4Refused', { firstRun: true, steps: [{ fn: 'r4Refused' }] });
+  // rc.18 — Make a beat, Aura's own melodic trap (ids start mt-)
+  n('mt-mt1Score', { steps: [{ fn: 'mt1Score' }] });
+  n('mt-mt2Render', { steps: [{ fn: 'mt2Render' }] });
+  n('mt-mt3Glide', { steps: [{ fn: 'mt3Glide' }] });
+  n('mt-mt4Rolls', { steps: [{ fn: 'mt4Rolls' }] });
+  n('mt-mt5Drive', { steps: [{ fn: 'mt5Drive' }] });
 };

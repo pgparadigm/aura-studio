@@ -3035,3 +3035,129 @@ export async function r8StartsAtTransport() {
     const al = S().lastAlign() || {}, ps = S().takePasses(), p = ps[ps.length - 1]; rows.push({ bar, at: p.at, transport: -al.lossyHead, offSamples: +((p.at + al.lossyHead) * sr).toFixed(2), lag: al.lag }); } } finally { back(); }
   const same = Math.abs(rows[1].at - rows[2].at) * sr;
   return { pass: rows.length === 3 && rows.every(r => Math.abs(r.offSamples) <= 0.5) && same <= 0.5, rows: rows.map(r => ({ ...r, at: +r.at.toFixed(6), transport: +r.transport.toFixed(6) })), punchInsApartSamples: +same.toFixed(2) }; }
+// r9. A clock that moves between two readings in one moment does not move a take. On a loaded machine the audio clock
+// can advance while Record runs, by a different amount each time, so a second reading of it falls 0 to a few blocks
+// (2.9 ms each) after the one the transport was scheduled from. Placement survives that (the trim and the place use the
+// same reading), but two punch-ins from one bar then begin apart and choosing one leaves a sliver of the other (r8 cannot
+// see this: in the harness two readings in one task are equal). Here every reading within one task is k blocks later than
+// the one before, k = 1, 2, 3 for the three takes; each take begins at its transport, and the two punch-ins together.
+export async function r9ClockSteps() {
+  await settle(300); S().voxSelect('vocals'); const ac = window.__auraVocal.audioContext(), sr = ac.sampleRate, q = 128 / sr, rows = [];
+  const desc = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'currentTime'); let n = 0, armed = false, reads = 0, k = 1;
+  Object.defineProperty(ac, 'currentTime', { configurable: true, get() { const t = desc.get.call(ac) + n * k * q; n++; reads++;
+    if (!armed) { armed = true; setTimeout(() => { n = 0; armed = false; }, 0); } return t; } });
+  const back = hMic(hNoise(6));
+  try { for (const [bar, secs, step] of [[1, 2, 1], [3, 1.4, 2], [3, 1.2, 3]]) { cpRulerClick(bar); await settle(250); k = step; await cpRec(secs); k = 1; await cpRecStop('vocals');
+      const al = S().lastAlign() || {}, ps = S().takePasses(), p = ps[ps.length - 1]; rows.push({ bar, step, at: p.at, offSamples: +((p.at + al.lossyHead) * sr).toFixed(2) }); } }
+  finally { back(); delete ac.currentTime; }
+  const apart = rows.length === 3 ? +(Math.abs(rows[1].at - rows[2].at) * sr).toFixed(2) : null;
+  return { pass: rows.length === 3 && reads > 0 && rows.every(r => Math.abs(r.offSamples) <= 0.5) && apart <= 0.5,
+    rows: rows.map(r => ({ ...r, at: +r.at.toFixed(6) })), punchInsApartSamples: apart, reads }; }
+// ---------------------------------------------------------------------------------------------------------------------
+// rc.18 — Make a beat: Aura's own melodic trap (docs/superpowers/specs/2026-11-08-melodic-trap-design.md). Ids start mt-.
+const G = () => window.AuraBeatGen;
+const MT_OPTS = { seed: 4821, feel: 'emotional', bpm: 140, key: 9 };
+// mt1. The score: 64 bars in the five sections, the snare on beat 3, rolls finer than a sixteenth at least once every
+// two bars of the hooks and the verse, a glide (from another pitch, 60-120 ms) ending every two-bar phrase of the 808,
+// the intro's first four bars with no drums and its last beat empty, the outro's drums out from bar 61; the same seed
+// gives the same score, another seed a different one.
+export async function mt1Score() {
+  if (!G() || typeof G().score !== 'function') return { pass: false, why: 'no window.AuraBeatGen.score' };
+  const s = G().score(MT_OPTS), sec = s.sections || [], P = s.parts || {}, spb = 60 / s.bpm;
+  const want = [['Intro', 0, 8], ['Hook', 8, 16], ['Verse', 24, 16], ['Hook', 40, 16], ['Outro', 56, 8]];
+  const form = s.bars === 64 && sec.length === 5 && want.every(([n, f, b], i) => sec[i] && sec[i].name === n && sec[i].from === f && sec[i].bars === b);
+  const drums = ['kick', 'snare', 'clap', 'hat', 'openhat'].flatMap(k => (P[k] || []).map(e => e.b)).concat((P.bass || []).map(e => e.b));
+  const snareOn3 = (P.snare || []).length > 0 && P.snare.every(e => Math.abs((e.b % 4) - 2) < 1e-9);
+  const snareBars = new Set((P.snare || []).map(e => Math.floor(e.b / 4)));
+  const snareEvery = Array.from({ length: 48 }, (_, i) => 8 + i).every(b => snareBars.has(b));
+  const introQuiet = drums.every(b => !(b < 16)) && drums.every(b => !(b >= 31 && b < 32));
+  const outroOut = drums.every(b => !(b >= 240 && b < 256));
+  // a roll: two hat hits closer than a sixteenth (0.25 beat)
+  const hats = (P.hat || []).map(e => e.b).sort((a, b) => a - b), gaps = new Set(), rollWin = new Set();
+  for (let i = 1; i < hats.length; i++) { const g = hats[i] - hats[i - 1]; if (g > 1e-6 && g < 0.25 - 1e-6) { gaps.add(+g.toFixed(4)); rollWin.add(Math.floor(hats[i] / 8)); } }
+  const rollEvery = Array.from({ length: 24 }, (_, i) => 4 + i).every(w => rollWin.has(w));
+  const kinds = { t32: gaps.has(0.125), t16trip: [...gaps].some(g => Math.abs(g - 1 / 6) < 1e-3), t64: gaps.has(0.0625) };
+  // glides: every two-bar phrase of the 808 from bar 9 to bar 60 ends on a note that slides from another pitch
+  const bass = (P.bass || []).slice().sort((a, b) => a.b - b.b), glides = bass.filter(e => Number.isFinite(e.g) && e.g !== e.p);
+  const okDur = glides.length > 0 && glides.every(e => e.gd * spb >= 0.06 - 1e-9 && e.gd * spb <= 0.12 + 1e-9);
+  const phraseEnds = Array.from({ length: 26 }, (_, i) => 32 + i * 8).map(p0 => { const inP = bass.filter(e => e.b >= p0 && e.b < p0 + 8); const last = inP[inP.length - 1]; return !!last && Number.isFinite(last.g) && last.g !== last.p; });
+  const again = JSON.stringify(G().score(MT_OPTS)) === JSON.stringify(s), other = JSON.stringify(G().score({ ...MT_OPTS, seed: MT_OPTS.seed + 1 })) !== JSON.stringify(s);
+  const pass = form && snareOn3 && snareEvery && introQuiet && outroOut && rollEvery && kinds.t32 && kinds.t16trip && kinds.t64 && okDur && phraseEnds.every(Boolean) && again && other;
+  return { pass, form, snareOn3, snareEvery, introQuiet, outroOut, rollEvery, kinds, rollGaps: [...gaps].slice(0, 8), glides: glides.length, okDur,
+    phraseEndsMissing: phraseEnds.map((v, i) => v ? null : i).filter(v => v !== null), again, other, counts: Object.fromEntries(Object.entries(P).map(([k, v]) => [k, v.length])) }; }
+// mt2. The render: 64 bars at the tempo plus 2 s, at 48 kHz, stereo; a peak of -1 dBFS (±0.1) and nothing at full scale;
+// sound in every section; the same score renders to the same beat twice: no sample more than -60 dBFS apart. A drum moved
+// by one sample differs by more than -40 dBFS at its attack, so this also says no note moved. Measured: renders differ in
+// their last bits (Chromium -122 to -132 dBFS); WebKit's differ more, -79 to -102 dBFS for the whole beat, inside its own
+// rendering of the synth voices (not the echo, the reverb, the render pauses or the filter sweeps: each was cut and the
+// difference stayed); bit-identical renders are not possible in either.
+const mtMaxDiff = (a, b) => { if (a.length !== b.length || a.numberOfChannels !== b.numberOfChannels) return Infinity; let m = 0;
+  for (let c = 0; c < a.numberOfChannels; c++) { const x = a.getChannelData(c), y = b.getChannelData(c); for (let i = 0; i < x.length; i++) { const d = Math.abs(x[i] - y[i]); if (d > m) m = d; } } return m; };
+const mtDb = x => 20 * Math.log10(Math.max(1e-12, x));
+const mtPeak = buf => { let p = 0; for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > p) p = a; } } return p; };
+const mtRms = (buf, t0, t1) => { const sr = buf.sampleRate, a = Math.floor(t0 * sr), b = Math.min(buf.length, Math.floor(t1 * sr)); let q = 0, n = 0;
+  for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = a; i < b; i++) { q += d[i] * d[i]; n++; } } return Math.sqrt(q / Math.max(1, n)); };
+const mtHash = buf => { let h = 2166136261 >>> 0; for (let c = 0; c < buf.numberOfChannels; c++) { const d = new Uint32Array(buf.getChannelData(c).buffer.slice(0)); for (let i = 0; i < d.length; i++) h = Math.imul(h ^ d[i], 16777619) >>> 0; } return h; };
+export async function mt2Render() {
+  if (!G() || typeof G().render !== 'function') return { pass: false, why: 'no window.AuraBeatGen.render' };
+  const s = G().score(MT_OPTS), t = performance.now(), a = await G().render(s, { rate: 48000 }), ms = Math.round(performance.now() - t);
+  const want = Math.round(s.lengthSec * 48000) + 96000, peak = mtPeak(a), spb = 60 / s.bpm;
+  const sections = s.sections.map(x => ({ name: x.name, db: +mtDb(mtRms(a, x.from * 4 * spb, (x.from + x.bars) * 4 * spb)).toFixed(1) }));
+  const b = await G().render(s, { rate: 48000 }), diff = mtMaxDiff(a, b), same = diff <= Math.pow(10, -60 / 20);
+  const shape = a.length === want && a.numberOfChannels === 2 && a.sampleRate === 48000;
+  const pass = shape && Math.abs(mtDb(peak) + 1) <= 0.1 && peak < 1 && sections.every(x => x.db > -45) && same;
+  return { pass, length: a.length, want, channels: a.numberOfChannels, rate: a.sampleRate, peakDb: +mtDb(peak).toFixed(3), sections, same, diffDb: diff ? +mtDb(diff).toFixed(1) : null, renderMs: ms }; }
+// mt3. The 808's glide, heard: two notes of the 808 alone (through its drive), one sliding down an octave in 100 ms and one
+// up an octave in 120 ms. The pitch, measured every cycle from the zero crossings, follows the slide the note asks for
+// (an exponential ramp from the from-pitch to the note's own) within 3% the whole way, and then holds the note's pitch.
+const mtEmptyScore = (bpm, bars) => ({ v: 1, seed: 7, feel: 'emotional', bpm, key: 0, bars, lengthSec: bars * 4 * 60 / bpm,
+  parts: { kick: [], snare: [], clap: [], hat: [], openhat: [], bass: [], pad: [], lead: [], counter: [] } });
+const mtHz = m => 440 * Math.pow(2, (m - 69) / 12);
+const mtCrossings = (d, sr, t0, t1) => { const out = []; for (let i = Math.max(1, Math.floor(t0 * sr)); i < Math.min(d.length, t1 * sr); i++) if (d[i - 1] < 0 && d[i] >= 0) out.push((i - 1 + d[i - 1] / (d[i - 1] - d[i])) / sr); return out; };
+export async function mt3Glide() {
+  if (!G() || !G().render) return { pass: false, why: 'no render' };
+  const bpm = 140, spb = 60 / bpm, s = mtEmptyScore(bpm, 8);
+  const notes = [{ b: 1, d: 6, p: 41, g: 53, gd: 0.10 / spb, v: 1 }, { b: 12, d: 6, p: 48, g: 36, gd: 0.12 / spb, v: 1 }];
+  s.parts.bass = notes.map(n => ({ ...n }));
+  const buf = await G().render(s, { rate: 48000 }), sr = buf.sampleRate, d = buf.getChannelData(0);
+  const rows = notes.map(n => { const t = n.b * spb, gd = n.gd * spb, fg = mtHz(n.g), fp = mtHz(n.p);
+    const exp = x => x <= 0 ? fg : x >= gd ? fp : fg * Math.pow(fp / fg, x / gd);
+    const zc = mtCrossings(d, sr, t + 0.004, t + gd + 0.2), track = [];
+    for (let i = 1; i < zc.length; i++) { const m = (zc[i] + zc[i - 1]) / 2, f = 1 / (zc[i] - zc[i - 1]);
+      // the expected frequency averaged over the same cycle (the sweep is fast enough that the cycle's midpoint is not enough)
+      let acc = 0; const k = 16; for (let j = 0; j < k; j++) acc += exp(zc[i - 1] - t + (zc[i] - zc[i - 1]) * (j + 0.5) / k); const fe = acc / k;
+      track.push({ at: +((m - t) * 1000).toFixed(1), f: +f.toFixed(2), want: +fe.toFixed(2), err: +(f / fe - 1).toFixed(4) }); }
+    const inGlide = track.filter(r => r.at <= gd * 1000), after = track.filter(r => r.at > gd * 1000 + 15);
+    return { from: +fg.toFixed(2), to: +fp.toFixed(2), glideMs: +(gd * 1000).toFixed(1), cycles: track.length, inGlide: inGlide.length,
+      worstErr: track.reduce((w, r) => Math.max(w, Math.abs(r.err)), 0), first: track[0], last: track[track.length - 1],
+      ok: inGlide.length >= 2 && after.length >= 2 && track.every(r => Math.abs(r.err) <= 0.03) }; });
+  return { pass: rows.every(r => r.ok), rows }; }
+// mt4. Hat rolls, heard: the hats alone, three rolls a beat long with silence between (32nds, sixteenth triplets, 64th
+// ratchets, level rising as Aura writes them). Every hit is found in the audio, each within 1 ms of where the score puts it.
+// onsets: a 1 ms level (trailing RMS) every 0.1 ms; a hit begins where the level rises through 10% of the loudest in the
+// stretch, and the next can begin once the level has fallen below half that again
+const mtOnsets = (buf, t0, t1) => { const sr = buf.sampleRate, d = buf.getChannelData(0), w = Math.round(sr * 0.001), hop = Math.round(sr * 0.0001), a = Math.max(w, Math.floor(t0 * sr)), b = Math.min(d.length, Math.floor(t1 * sr));
+  const lv = []; for (let i = a; i < b; i += hop) { let q = 0; for (let j = i - w; j < i; j++) q += d[j] * d[j]; lv.push([i / sr, Math.sqrt(q / w)]); }
+  const peak = lv.reduce((m, x) => Math.max(m, x[1]), 0), thr = 0.1 * peak, out = []; let armed = true;
+  for (const [t, v] of lv) { if (armed && v >= thr) { out.push(t); armed = false; } else if (!armed && v < thr / 2) armed = true; }
+  return out; };
+export async function mt4Rolls() {
+  if (!G() || !G().render) return { pass: false, why: 'no render' };
+  const bpm = 140, spb = 60 / bpm, s = mtEmptyScore(bpm, 4), rolls = [['32', 1, 1 / 8], ['t', 4, 1 / 6], ['64', 7, 1 / 16]];
+  for (const [kind, b0, gap] of rolls) { const n = Math.round(1 / gap); for (let i = 0; i < n; i++) s.parts.hat.push({ b: b0 + i * gap, v: 0.4 + 0.5 * i / (n - 1), roll: kind }); }
+  const buf = await G().render(s, { rate: 48000, only: 'hat' });
+  const rows = rolls.map(([kind, b0, gap]) => { const n = Math.round(1 / gap), want = Array.from({ length: n }, (_, i) => (b0 + i * gap) * spb);
+    const got = mtOnsets(buf, b0 * spb - 0.01, (b0 + 1) * spb + 0.01);
+    const errs = got.length === n ? got.map((g, i) => +((g - want[i]) * 1000).toFixed(3)) : null;
+    return { kind, hits: n, found: got.length, gapMs: +(gap * spb * 1000).toFixed(2), worstMs: errs ? Math.max(...errs.map(Math.abs)) : null, ok: !!errs && errs.every(e => Math.abs(e) <= 1) }; });
+  return { pass: rows.every(r => r.ok), rows }; }
+// mt5. The 808's drive, heard: one held 808 note alone (82.4 Hz). The saturator puts odd harmonics on it that the clean
+// voice cannot have (a sine and its octave layer make only the 1st and 2nd): the 3rd within 30 dB of the fundamental and
+// the 5th within 40 dB.
+const mtTone = (d, sr, f, a, b) => { let re = 0, im = 0; const n = b - a; for (let i = 0; i < n; i++) { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)), x = d[a + i] * w, ph = 2 * Math.PI * f * (a + i) / sr; re += x * Math.cos(ph); im -= x * Math.sin(ph); } return Math.hypot(re, im) / n; };
+export async function mt5Drive() {
+  if (!G() || !G().render) return { pass: false, why: 'no render' };
+  const bpm = 140, spb = 60 / bpm, s = mtEmptyScore(bpm, 2); s.parts.bass = [{ b: 0, d: 4, p: 40, v: 1 }];
+  const buf = await G().render(s, { rate: 48000 }), sr = buf.sampleRate, d = buf.getChannelData(0), a = Math.round(0.3 * sr), b = Math.round(0.8 * sr), f = mtHz(40);
+  const h = [1, 2, 3, 5].map(k => mtTone(d, sr, f * k, a, b)), rel = h.map(x => +(20 * Math.log10(x / h[0])).toFixed(1));
+  return { pass: rel[2] >= -30 && rel[3] >= -40, fundamentalHz: +f.toFixed(2), harmonicsDb: { h2: rel[1], h3: rel[2], h5: rel[3] } }; }

@@ -50,7 +50,8 @@ project's tempo is set to the chosen tempo exactly (no detection). Bar 1 is samp
 - **Hats with rolls:** eighths and sixteenths, and rolls finer than a sixteenth (32nds, sixteenth triplets, 64th
   ratchets), with a rising level, at least one every two bars in the hooks and the verse; open hat at phrase ends.
 - **808 with glide and drive:** a sine 808 on the chord roots through a saturator (tanh curve, 4x oversampled) on its
-  own bus. A glide note starts at the previous note's pitch and slides to its own over 60 to 120 ms (the sub follows);
+  own bus. A glide note starts at the previous note's pitch and slides to its own over 60 to 120 ms (its octave layer
+  follows);
   every two-bar phrase ends on one, at least two in every eight bars.
 - **Harmony and melody:** one chord a bar on a four-bar cycle chosen by feel (Dark i-VI-iv-V, Emotional i-VI-III-VII,
   Dreamy VI-VII-i-v, each with a seeded variant); a pad; a lead (bell for Dark, pluck for Emotional, soft keys for
@@ -62,11 +63,16 @@ project's tempo is set to the chosen tempo exactly (no detection). Bar 1 is samp
   rate, glides at the stated rate (from pitch ≠ to pitch), snare on beat 3; the same seed gives the same score, another
   seed a different one.
 - `mt2Render` the file: exact length (64 bars at the tempo + 2 s at 48 kHz), peak −1 dBFS ±0.1, nothing over full
-  scale, sound in every section; the same score renders to the same samples twice.
+  scale, sound in every section; the same score renders to the same beat twice, no sample more than -60 dBFS apart
+  (corrected 2026-11-08 on measurement: renders differ in their last bits, Chromium -122 to -132 dBFS; WebKit's differ
+  more, -79 to -102 dBFS for the whole beat, from inside its own rendering of the synth voices, cause not found further;
+  a drum moved by one sample differs by more than -40 dBFS, so the bar still says no note moved). Save the beat is the
+  exact bytes Aura plays; after a reload the remade beat meets the same bar against the first.
 - `mt3Glide` the 808 alone: a glide note's pitch measured at its start and end matches the two notes within 3%, and it
   moves the whole way between.
 - `mt4Rolls` the hats alone: in a roll, onsets land at the roll's spacing within 1 ms.
-- `mt5Drive` the 808 alone: harmonics a clean sine does not have (2nd and 3rd within 30 dB of the fundamental).
+- `mt5Drive` the 808 alone: odd harmonics the clean voice cannot have (it is a sine and its octave layer): the 3rd within
+  30 dB of the fundamental, the 5th within 40 dB.
 - `mt6Door` a fresh page, no file chosen anywhere: Make a beat → the song's beat is the made file, the tempo is the one
   picked exactly, Record is ready.
 - `mt7RecordOver` a recording (the page-made microphone) over the made beat at bar 41 lands on its grid time within

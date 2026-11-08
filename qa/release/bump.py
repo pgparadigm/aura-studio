@@ -8,7 +8,7 @@ usage: qa/release/bump.py OLD NEW [--check]     (--check reports the counts and 
 """
 import os, sys
 
-EXPECT = {'rc/index.html': 13, 'rc/app.js': 1}
+EXPECT = {'rc/index.html': 14, 'rc/app.js': 1}
 
 def main(argv):
     args = [a for a in argv if not a.startswith('--')]
