@@ -516,7 +516,19 @@
   }
   const now=()=>ac.currentTime;
   const INPUT_LAT_EST=0.02;  // Web Audio never exposes input latency; ~20ms is a wired/built-in mic default (Sync slider fine-tunes)
-  const LAT=()=> (ac&&ac.outputLatency?ac.outputLatency:0)+(ac&&ac.baseLatency?ac.baseLatency:0)+INPUT_LAT_EST;
+  // rc.18: the output side of the round trip as the context reports it (a check may set it), and the microphone side,
+  // kept per input device by Check my timing; 37.5 ms until a device has been checked (measured 2026-11-07, Chrome,
+  // MacBook Pro built-in microphone, its speakers into it: the round trip was ~60 ms with 22.8 ms reported for the output).
+  let latTest=null, micDelayTest=null;
+  const outLat=()=> latTest!=null ? latTest : (ac&&ac.outputLatency?ac.outputLatency:0)+(ac&&ac.baseLatency?ac.baseLatency:0);
+  const MIC_DELAY_KEY='aura-mic-delay', MIC_DELAY_DEFAULT=0.0375;
+  function micDeviceId(){ try{ const t=micStream&&micStream.getAudioTracks()[0], s=t&&t.getSettings&&t.getSettings(); return (s&&s.deviceId)||'default'; }catch(e){ return 'default'; } }
+  function micDelayMap(){ try{ const o=JSON.parse(localStorage.getItem(MIC_DELAY_KEY)||'{}'); return (o&&typeof o==='object'&&!Array.isArray(o))?o:{}; }catch(e){ return {}; } }
+  function micDelay(){ if(micDelayTest!=null) return micDelayTest; const e=micDelayMap()[micDeviceId()]; return (e&&Number.isFinite(e.s)&&e.s>=0&&e.s<=0.3)?e.s:MIC_DELAY_DEFAULT; }
+  function micDelayKeep(s, dev){ const o=micDelayMap(); o[dev||micDeviceId()]={s:+(+s).toFixed(5), on:new Date().toISOString().slice(0,10)}; try{ localStorage.setItem(MIC_DELAY_KEY, JSON.stringify(o)); }catch(e){} }
+  const LAT=()=> outLat()+INPUT_LAT_EST;   // a pass from before rc.18 is placed by this, read when it plays (as rc.17 did)
+  let clickNode=null;   // rc.18: Check my timing's clicks, straight to the output (no master processing)
+  function clickBus(){ ensureCtx(); if(!clickNode||clickNode.context!==ac){ clickNode=ac.createGain(); clickNode.connect(ac.destination); } return clickNode; }
   // A new context reports outputLatency 0 for its first instant, then its real value (measured 2026-09-25:
   // Chromium 16 ms after 13-50 ms, WebKit 5.2 ms after 13-66 ms). The export places a take by LAT(), so it
   // waits for that report: an export begun in the first instant placed the take 5-16 ms late. It waits only
@@ -14802,6 +14814,12 @@
     recordFromBlob(blob, headSec){ ensureCtx(); return acceptRecording(blob, headSec); },
     lastAlign(){ return lastAlign?Object.assign({},lastAlign):null; },   // rc.17
     exportVocalShift(){ return exportVocalShift(); },
+    // rc.18 (checks only): the microphone delay and the latency reading, and a microphone that is Aura's own output
+    micDelaySet(s){ micDelayTest=(s==null?null:+s); return micDelay(); },
+    micDelay(){ return micDelay(); },
+    latOverride(s){ latTest=(s==null?null:+s); return outLat(); },
+    loopbackStream(d){ ensureCtx(); const dl=ac.createDelay(1); dl.delayTime.value=Math.max(0,+d||0); const m=ac.createMediaStreamDestination();
+      liveMaster.connect(dl); clickBus().connect(dl); dl.connect(m); return m.stream; },
     async renderDry(id){ const plan=await renderExportBuffer(null,{plan:true}); return renderDryTrack(id, plan.dur); },
     // rc.15: what is sounding now on the live graph, in dBFS: 'beat' (a song kept as it is), 'master', or a channel id
     liveDb(id){ const b=liveBus; if(!b) return null; const an=id==='master'?b.masterAn:id==='beat'?b.sampleAsAn:(b.grp&&b.grp[id]&&b.grp[id].an); if(!an) return null;
