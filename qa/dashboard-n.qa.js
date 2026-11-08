@@ -2545,24 +2545,18 @@ const hBursts = (secs, at) => { const ac = window.__auraVocal.audioContext(), sr
   // ambiguity rule would mistake for a rival (the rule must look for a separate peak)
   at.forEach(t0 => { const i0 = Math.round(t0 * sr), A = Math.round(0.01 * sr); for (let i = i0; i < Math.min(n, i0 + Math.round(0.08 * sr)); i++) { s = (s * 16807) % 2147483647; d[i] = 0.4 * Math.min(1, (i - i0) / A) * (s / 2147483647 * 2 - 1); } });
   return b; };
-export async function h2PlacementKept() {
+// h2 (rc.18, changed on purpose: rc.17's h2PlacementKept held a take to where the recorder's take sat, and the recorder's
+// start is not tied to the audio clock). A take is placed by the capture's own clock: the clip sits at the lag the clock
+// predicts, uncompressed.
+export async function h2PlacementByClock() {
   await settle(300); S().voxSelect('vocals');
   const back = hMic(hBursts(1.0, [0.12, 0.47, 0.71])); try { await cpRec(1.8); await cpRecStop('vocals'); } finally { back(); }
   await settle(200);
-  const al = S().lastAlign(), take = S().voxBuffer('vocals'), clip = S().takeClips()[0];
-  if (!al || !al.lossy || !take || !clip) return { pass: false, why: 'no alignment record, recorder take or take', al: al && { src: al.src, why: al.why } };
-  const a = al.lossy.getChannelData(0), b = take.getChannelData(0), sr = take.sampleRate;
-  // the recorder take's sample i sounds at timeline i/sr - lossyHead; the take's sample j at clip.at + j/sr - clip.from
-  // the lag the check finds: b[i + L] ≈ a[i], over the recorder take's loudest 0.4 s, every lag within ±0.4 s
-  let w0 = 0, best = -1; for (let i = 0; i + 1024 < a.length; i += 512) { let e = 0; for (let k = i; k < i + Math.round(0.4 * sr) && k < a.length; k++) e += a[k] * a[k]; if (e > best) { best = e; w0 = i; } }
-  const W = Math.min(Math.round(0.4 * sr), a.length - w0), R = Math.round(0.4 * sr); let bl = 0, bv = -2;
-  for (let L = -R; L <= R; L++) { let s = 0, ea = 0, eb = 0; for (let k = 0; k < W; k += 2) { const j = w0 + k + L; if (j < 0 || j >= b.length) continue; const x = a[w0 + k], y = b[j]; s += x * y; ea += x * x; eb += y * y; } const v = (ea > 0 && eb > 0) ? s / Math.sqrt(ea * eb) : -1; if (v > bv) { bv = v; bl = L; } }
-  // the app's placement as a lag: the take's sample (i + L) sits at the same timeline second as the recorder's sample i
-  const placedLag = Math.round(((clip.from - clip.at) - al.lossyHead) * sr);
-  const status = ($('recStatus') || {}).textContent || '';
-  const pass = al.src === 'mic' && Math.abs(placedLag - bl) <= 1 && bv > 0.6 && !/compressed/i.test(status);
-  const raw = Object.fromEntries(Object.entries(al).filter(([k]) => k !== 'lossy'));
-  return { pass, src: al.src, appSearch: raw, checkLag: bl, checkNcc: +bv.toFixed(4), placedLag, status };
+  const al = S().lastAlign(), take = S().voxBuffer('vocals'), clip = S().takeClips()[0], status = ($('recStatus') || {}).textContent || '';
+  if (!al || !take || !clip) return { pass: false, why: 'no alignment record or take', al: al && { src: al.src, why: al.why } };
+  const placedLag = Math.round(((clip.from - clip.at) - al.lossyHead) * take.sampleRate);
+  const pass = al.src === 'mic' && al.byClock === true && placedLag === al.predicted && !/compressed/i.test(status);
+  return { pass, src: al.src, byClock: al.byClock, placedLag, predicted: al.predicted, trimmed: al.trimmed, status };
 }
 // h3. Kept at 24-bit: a take comes back from the device store after a reload, and from a .aura file, within half a
 // 24-bit step of what was recorded; the file asks for schema 6, says 24-bit, and validates; a 16-bit take in a schema-5
@@ -2875,3 +2869,40 @@ export async function h2cAlignRule() {
   const pass = one.ok === true && one.lag === L && one.second < one.coarse - 0.05 && rep.ok === false && rep.ambiguous === true;
   return { pass, one, rep };
 }
+
+// ---- rc.18: a real microphone's takes land where they were sung (docs/superpowers/specs/2026-11-07-real-mic-timing-design.md) ----
+// A beat of 3 kHz pips (4 ms, Hann) on every beat, at the context's rate.
+const rPips = (secs, bpm = 140) => { const ac = window.__auraVocal.audioContext(), sr = ac.sampleRate, n = Math.round(secs * sr), b = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: sr });
+  const L = Math.round(0.004 * sr); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let k = 0; k * 60 / bpm < secs - 0.01; k++) { const i0 = Math.round(k * 60 / bpm * sr);
+    for (let j = 0; j < L && i0 + j < n; j++) d[i0 + j] = 0.8 * Math.sin(2 * Math.PI * 3000 * j / sr) * 0.5 * (1 - Math.cos(2 * Math.PI * j / (L - 1))); } } return b; };
+const rWavOf = buf => { const n = buf.length, ch = buf.numberOfChannels, sr = buf.sampleRate, dv = new DataView(new ArrayBuffer(44 + n * ch * 2)); const w = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); dv.setUint32(4, 36 + n * ch * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, ch, true); dv.setUint32(24, sr, true); dv.setUint32(28, sr * ch * 2, true); dv.setUint16(32, ch * 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * ch * 2, true);
+  for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) dv.setInt16(44 + (i * ch + c) * 2, Math.round(Math.max(-1, Math.min(1, buf.getChannelData(c)[i])) * 32767), true); return dv.buffer; };
+// Where each pip sits in a rendered vocal track against its grid time (ms; positive = late), by a matched filter.
+const rPipErrs = (d, sr, from, to, bpm = 140) => { const L = Math.round(0.004 * sr), t = new Float32Array(L); for (let j = 0; j < L; j++) t[j] = Math.sin(2 * Math.PI * 3000 * j / sr) * 0.5 * (1 - Math.cos(2 * Math.PI * j / (L - 1)));
+  const out = []; for (let k = 0; k * 60 / bpm < to; k++) { const g = k * 60 / bpm; if (g < from || g > to) continue; const a = Math.max(0, Math.round((g - 0.09) * sr)), b = Math.min(d.length - L, Math.round((g + 0.12) * sr));
+    let best = -1, bi = -1, sum = 0, cnt = 0; for (let i = a; i < b; i++) { let s = 0; for (let j = 0; j < L; j++) s += d[i + j] * t[j]; s = Math.abs(s); sum += s; cnt++; if (s > best) { best = s; bi = i; } }
+    if (bi >= 0 && best > 6 * (sum / Math.max(1, cnt))) out.push(+((bi / sr - g) * 1000).toFixed(3)); } return out; };
+const rLoopMic = d => { const md = navigator.mediaDevices, orig = md.getUserMedia; md.getUserMedia = async () => S().loopbackStream(d); return () => { md.getUserMedia = orig; }; };
+const rMean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN;
+// r1. Three takes of the same pips (bar 1, then two punch-ins at bar 3), heard through a loopback microphone (Aura's own
+// output): over the punch-in's stretch, each take's pips sit within 1 ms of every other take's. rc.17 placed a take by
+// the recorder's start, which wanders take to take.
+export async function r1Consistent() {
+  await settle(300); if (!S().loopbackStream) return { pass: false, why: 'no loopbackStream hook' };
+  const go = await cpSingOver(cpFile(rWavOf(rPips(14)), 'pips 140bpm.wav')); if (!go.ok) return { pass: false, ...go };
+  S().micDelaySet(0); S().latOverride(0); const back = rLoopMic(0);
+  try { S().voxSelect('vocals'); cpRulerClick(1); await settle(250); await cpRec(8); await cpRecStop('vocals');
+    for (let k = 0; k < 2; k++) { cpRulerClick(3); await settle(250); await cpRec(3); await cpRecStop('vocals'); } } finally { back(); }
+  const ps = S().takePasses(), last = ps[ps.length - 1], part = S().takeClips().find(c => c.from >= last.from - 1e-6 && c.from < last.to);
+  if (ps.length !== 3 || !part) { S().latOverride(null); S().micDelaySet(null); return { pass: false, why: 'not three passes and a punch-in part', passes: ps.length }; }
+  const a = part.at + 0.15, z = part.at + (part.to - part.from) - 0.12, per = [];
+  await hSelectPart(part.id);
+  const diag = [];
+  for (const p of ps) { const pick = document.querySelector(`#saClipBar .sa-takes button[data-pass="${p.id}"]`); if (!pick) { per.push(NaN); diag.push({ pass: p.id, pick: false }); continue; } pick.click(); await settle(300);
+    const dry = await S().renderDry('vocals'), x = dry.getChannelData(0), e = rPipErrs(x, dry.sampleRate, a, z); let pk = 0; for (let i = 0; i < x.length; i++) pk = Math.max(pk, Math.abs(x[i]));
+    per.push(rMean(e)); diag.push({ pass: p.id, pick: true, pips: e.length, errs: e.slice(0, 4), peak: +pk.toFixed(4), secs: +(x.length / dry.sampleRate).toFixed(2) }); }
+  S().latOverride(null); S().micDelaySet(null);
+  const ok = per.every(Number.isFinite), spread = ok ? Math.max(...per) - Math.min(...per) : null;
+  return { pass: ok && spread <= 1, perPassMs: per.map(v => Number.isFinite(v) ? +v.toFixed(3) : null), spreadMs: spread === null ? null : +spread.toFixed(3), span: [+a.toFixed(3), +z.toFixed(3)], diag,
+    passes: ps.map(q => [q.id, +q.at.toFixed(4), +q.from.toFixed(4), +q.to.toFixed(4)]), bar: (document.getElementById('saClipName') || {}).textContent || null }; }

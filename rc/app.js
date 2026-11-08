@@ -1232,20 +1232,23 @@
     releaseMic();   // free the device + clear the browser recording indicator; re-acquired on next take
     const head=musicZeroTime-recStartTime, target=recTarget;   // where musical-0 sits inside the recorder's take; the armed track
     if(!recChunks.length && !cap){ recSay('blocked','Nothing was captured. Check your input level, then press Record again.'); return; }
-    let lossy=null;
-    if(recChunks.length){ try{ lossy=voxMono(await ac.decodeAudioData(await new Blob(recChunks,{type:recChunks[0].type||'audio/webm'}).arrayBuffer())); }catch(e){ console.warn('Aura: the recorder take could not be read', e); } }
-    if(!cap){ lastAlign={src:'rec', why:'no lossless capture'};
+    if(!cap){ lastAlign={src:'rec', why:'no lossless capture'}; let lossy=null;
+      if(recChunks.length){ try{ lossy=voxMono(await ac.decodeAudioData(await new Blob(recChunks,{type:recChunks[0].type||'audio/webm'}).arrayBuffer())); }catch(e){ console.warn('Aura: the recorder take could not be read', e); } }
       if(!lossy){ recSay('blocked','That take could not be read. Press Record to try again.'); return; }
       return acceptTakeBuffer(lossy, head, target, 'compressed: this browser could not record uncompressed', 'rec'); }
-    const pcm=voxMono(cap.buf), predicted=Math.round((recStartTime-cap.t0)*pcm.sampleRate);
-    if(!lossy){ lastAlign={src:'mic', lag:predicted, why:'no recorder take: placed by the clocks'}; return acceptTakeBuffer(pcm, head+predicted/pcm.sampleRate, target, null, 'mic'); }
-    const al=capAlign(lossy, pcm, predicted); lastAlign=Object.assign({predicted, lossy, lossyHead:head, skipped:cap.skipped}, al);   // the recorder's take is kept here for a check only
-    if(al.ok){ capOffset=al.lag-predicted; lastAlign.src='mic'; return acceptTakeBuffer(pcm, head+al.lag/pcm.sampleRate, target, null, 'mic'); }
-    // No timing in the take (a steady tone, silence): placed by the clocks, with the offset the last take that had timing
-    // measured in this session (none yet: 0). Its timing cannot be heard against the recorder's, so it never falls back.
-    if(al.flat || al.why){ const lag=predicted+capOffset; lastAlign.src='mic'; lastAlign.lag=lag; lastAlign.byClock=true; return acceptTakeBuffer(pcm, head+lag/pcm.sampleRate, target, null, 'mic'); }
-    lastAlign.src='rec'; return acceptTakeBuffer(lossy, head, target, 'compressed: the uncompressed recording could not be lined up with it', 'rec');
+    // rc.18: the capture's own clock places the take: its sample 0 sounded at context time cap.t0, so musical zero is
+    // musicZeroTime - t0 into it. (rc.17 matched it to the recorder's take, whose start is not tied to the audio clock: on
+    // a real microphone that moved takes 18.7 ms apart, and through a loopback by whole render quanta.) Leading exact
+    // zeros (a new source node's start, under 200 ms) are dropped and t0 moves with them, so nothing after them moves.
+    const pcm0=voxMono(cap.buf), z=capLeadZeros(pcm0), pcm=z?capTrim(pcm0,z):pcm0, t0=cap.t0+z/pcm0.sampleRate;
+    const lag=Math.round((recStartTime-t0)*pcm.sampleRate);
+    lastAlign={src:'mic', predicted:lag, lag, byClock:true, trimmed:z, skipped:cap.skipped, lossyHead:head};
+    return acceptTakeBuffer(pcm, head+lag/pcm.sampleRate, target, null, 'mic', recLat());
   }
+  const recLat=()=>undefined;   // rc.18: a recorded take's own timing (Task 3 of the rc.18 plan writes it)
+  function capLeadZeros(buf){ const d=buf.getChannelData(0), max=Math.min(d.length, Math.round(0.2*buf.sampleRate)); let i=0; while(i<max&&d[i]===0) i++; return (i<max)?i:0; }
+  function capTrim(buf,z){ const o=new AudioBuffer({length:Math.max(1,buf.length-z), numberOfChannels:buf.numberOfChannels, sampleRate:buf.sampleRate});
+    for(let c=0;c<buf.numberOfChannels;c++) o.copyToChannel(buf.getChannelData(c).subarray(z), c); return o; }
   // What Stop does with the recorded audio. rc.12: it becomes the take of the ACTIVE vocal track only; the
   // other tracks keep theirs. (A fixture calls this with a known file in place of the microphone.)
   // rc.14: a new take is mono, as the app asks the microphone for; Safari's recorder hands over stereo anyway. Near-equal
@@ -14818,8 +14821,10 @@
     micDelaySet(s){ micDelayTest=(s==null?null:+s); return micDelay(); },
     micDelay(){ return micDelay(); },
     latOverride(s){ latTest=(s==null?null:+s); return outLat(); },
+    // what the speakers get: the master after its limiter, the singer's own beat (its as-is path bypasses the master),
+    // and Check my timing's clicks
     loopbackStream(d){ ensureCtx(); const dl=ac.createDelay(1); dl.delayTime.value=Math.max(0,+d||0); const m=ac.createMediaStreamDestination();
-      liveMaster.connect(dl); clickBus().connect(dl); dl.connect(m); return m.stream; },
+      [liveBus&&liveBus.limiter, liveBus&&liveBus.sampleAsAn, clickBus()].forEach(n=>{ if(n) n.connect(dl); }); dl.connect(m); return m.stream; },
     async renderDry(id){ const plan=await renderExportBuffer(null,{plan:true}); return renderDryTrack(id, plan.dur); },
     // rc.15: what is sounding now on the live graph, in dBFS: 'beat' (a song kept as it is), 'master', or a channel id
     liveDb(id){ const b=liveBus; if(!b) return null; const an=id==='master'?b.masterAn:id==='beat'?b.sampleAsAn:(b.grp&&b.grp[id]&&b.grp[id].an); if(!an) return null;

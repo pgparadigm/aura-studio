@@ -196,7 +196,7 @@ module.exports = (job, V) => {
   [['1440', V.w1440], ['390', [390, 844]]].forEach(([w, vp]) => n('clWalk@' + w, { vp, steps: [{ fn: 'clWalk' }] }));
   // rc.17 — the pro hand-off (ids start hoff-, so --only hoff runs them all)
   n('hoff-h1Lossless', { steps: [{ fn: 'h1Lossless' }] });
-  n('hoff-h2PlacementKept', { steps: [{ fn: 'h2PlacementKept' }] });
+  n('hoff-h2PlacementByClock', { steps: [{ fn: 'h2PlacementByClock' }] });   // rc.18: was h2PlacementKept (changed on purpose)
   n('hoff-h2SteadyByClock', { steps: [{ fn: 'h2SteadyByClock' }] });
   n('hoff-h3Store24Setup+reload+h3Store24Check', { steps: [{ fn: 'h3Store24Setup', setup: true }, { reload: true }, { fn: 'h3Store24Check' }] });
   n('hoff-h3Aura', { steps: [{ fn: 'h3Aura' }] });
@@ -209,4 +209,6 @@ module.exports = (job, V) => {
   [['1440', V.w1440], ['390', [390, 844]]].forEach(([w, vp]) => n('hoff-h8Walk@' + w, { vp, steps: [{ fn: 'h8Walk' }] }));
   n('hoff-h9ResetAfterPunch', { steps: [{ fn: 'h9ResetAfterPunch' }] });
   n('hoff-h2cAlignRule', { steps: [{ fn: 'h2cAlignRule' }] });
+  // rc.18 — a real microphone's takes land where they were sung (ids start rmic-)
+  n('rmic-r1Consistent', { steps: [{ fn: 'r1Consistent' }] });
 };
