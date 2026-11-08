@@ -1363,6 +1363,11 @@
           <b>Start with a feeling</b>
           <span>Tell Aura the mood. It builds the whole backing track around it, and you sing.</span>
         </button>
+        <!-- rc.18: Make a beat. Aura's own melodic trap, made on this device; it becomes the song's beat. -->
+        <button class="wopt" data-w="trapbeat">
+          <b>Make a beat</b>
+          <span>Aura makes a 64-bar melodic trap beat: hat rolls, a sliding 808. Then you sing over it.</span>
+        </button>
         <div class="wgroup">
           <h3 class="wglab">Or bring something you already have</h3>
           <div class="wchips" id="wChipsHave"></div>
@@ -1411,6 +1416,34 @@
       <div class="refacts">
         <button class="refbtn" id="crGo">Create it</button>
         <button class="refbtn ghost" id="crCancel">Not now</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- rc.18: Make a beat. Three choices; Aura writes 64 bars of melodic trap on this device, renders them to a WAV and makes
+       that WAV the song's beat (a new song, by the Sing over my beat rule). The beat is a file, so it records, exports and
+       goes into FL Studio like any beat. -->
+  <div class="welcome" id="beatSheet" role="dialog" aria-modal="true" aria-labelledby="beatTitle">
+    <div class="wcard createcard">
+      <button type="button" class="ghost wclose" id="bsClose" aria-label="Close without making a beat">✕</button>
+      <h2 id="beatTitle">Make a beat</h2>
+      <p>Melodic trap, 64 bars: intro, hook, verse, hook, outro, with hat rolls and a sliding 808. Aura makes it on this device, then you sing over it.</p>
+      <div class="createq">
+        <h3 id="bsFeelL">How should it feel?</h3>
+        <div class="createopts" id="bsFeel" role="radiogroup" aria-labelledby="bsFeelL"></div>
+      </div>
+      <div class="createq">
+        <h3 id="bsTempoL">How fast?</h3>
+        <div class="createopts" id="bsTempo" role="radiogroup" aria-labelledby="bsTempoL"></div>
+      </div>
+      <div class="createq">
+        <h3 id="bsKeyL">Which key? (minor)</h3>
+        <div class="createopts" id="bsKey" role="radiogroup" aria-labelledby="bsKeyL"></div>
+      </div>
+      <p class="refhint" id="bsSay" role="status" aria-live="polite"></p>
+      <div class="refacts">
+        <button class="refbtn" id="bsGo">Make the beat</button>
+        <button class="refbtn ghost" id="bsCancel">Not now</button>
       </div>
     </div>
   </div>

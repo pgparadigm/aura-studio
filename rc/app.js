@@ -230,6 +230,9 @@
   const song=new Array(SONG_SLOTS).fill(null);
   // rc.15: the singer's own file this project is built on ({name, dur, size}), or null. See singOverMyBeat().
   let beat=null;
+  // rc.18: how Aura made a beat ({v, seed, feel, bpm, key}), checked field by field; anything else is not one
+  const beatGenOf=g=>(g&&Number.isInteger(g.v)&&g.v>0&&Number.isInteger(g.seed)&&g.seed>0&&g.seed<1000000&&['dark','emotional','dreamy'].includes(g.feel)
+    &&[130,140,150].includes(g.bpm)&&Number.isInteger(g.key)&&g.key>=0&&g.key<12)?{v:g.v,seed:g.seed,feel:g.feel,bpm:g.bpm,key:g.key}:null;
   // rc.16 (Philip, 2026-11-06: "140 must stay 140, not 71"): one journal of what was done, in order, so ↶ undoes the last
   // thing whatever it was. 'p' is a project step (in `hist`); {t:'clip', id} a step in that track's own take history (a
   // clip edit or a punch-in); {t:'take', id, prev, after} a first take (the track before it and after it). ↶ used to fall
@@ -5261,6 +5264,80 @@
     });
   }
 
+  // ---------- Make a beat (rc.18): Aura's own melodic trap, a file it writes and the song is made on ----------
+  // docs/superpowers/specs/2026-11-08-melodic-trap-design.md. The generator is rc/beatgen.js (window.AuraBeatGen): this
+  // is its sheet, and the hand-off of what it renders to the Sing over my beat path.
+  const BEAT_FEELS=[{id:'dark',name:'Dark'},{id:'emotional',name:'Emotional'},{id:'dreamy',name:'Dreamy'}];
+  const BEAT_KEY_NAMES=['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
+  const beatChoice={feel:'emotional', bpm:140, key:'auto'};
+  let beatBusy=false, bsPrevFocus=null;
+  const mmss=s=>Math.floor(s/60)+':'+String(Math.round(s%60)).padStart(2,'0');
+  function renderBeatSheet(){
+    const G=window.AuraBeatGen, tempos=G?G.TEMPOS:[130,140,150];
+    const rows=[['bsFeel',BEAT_FEELS,'feel'],['bsTempo',tempos.map(t=>({id:t,name:t+' BPM'})),'bpm'],
+      ['bsKey',[{id:'auto',name:'Aura picks'}].concat(BEAT_KEY_NAMES.map((n,i)=>({id:i,name:n}))),'key']];
+    rows.forEach(([hid,list,k])=>{ const host=document.getElementById(hid); if(!host) return; host.innerHTML='';
+      list.forEach(o=>{ const b=document.createElement('button'); b.type='button'; b.className='createopt'; b.dataset.k=k; b.dataset.v=String(o.id);
+        b.setAttribute('role','radio'); b.setAttribute('aria-checked',String(String(beatChoice[k])===String(o.id))); b.textContent=o.name; b.disabled=beatBusy; host.appendChild(b); }); });
+    const say=document.getElementById('bsSay'), go=document.getElementById('bsGo');
+    if(go){ go.disabled=beatBusy||!G; go.textContent=beatBusy?'Making your beat…':'Make the beat'; }
+    if(say && !beatBusy) say.textContent=!G?'The beat maker did not load in this browser. Reload the page to try again.'
+      : BEAT_FEELS.find(f=>f.id===beatChoice.feel).name+', '+beatChoice.bpm+' BPM, '+(beatChoice.key==='auto'?'Aura picks the key':BEAT_KEY_NAMES[beatChoice.key]+' minor')
+        +'. 64 bars, '+mmss(64*4*60/beatChoice.bpm)+'. It becomes a new song; one you have open goes to Recents first if it has takes.';
+  }
+  function openBeatSheet(opener){ const w=document.getElementById('beatSheet'); if(!w) return;
+    bsPrevFocus=(opener&&opener.nodeType===1)?opener:document.activeElement;
+    renderBeatSheet(); w.classList.add('on');
+    const card=w.querySelector('.createcard'); if(card){ card.scrollTop=0; card.setAttribute('tabindex','-1'); card.focus(); } }
+  function closeBeatSheet(){ const w=document.getElementById('beatSheet'); if(!w||!w.classList.contains('on')||beatBusy) return;
+    w.classList.remove('on'); setWelcomeInert(!!document.querySelector('.welcome.on'));
+    const back=bsPrevFocus; bsPrevFocus=null; refocus(back); }
+  // Writes the score, renders it (48 kHz, 24-bit), and makes the file the song's beat. Nothing changes until it is made.
+  async function makeBeat(choice){
+    const G=window.AuraBeatGen; if(!G) throw new Error('the beat maker did not load');
+    const seed=1+((crypto&&crypto.getRandomValues)?crypto.getRandomValues(new Uint32Array(1))[0]:Math.floor(Math.random()*4294967295))%999999;
+    const sc=G.score({seed, feel:choice.feel, bpm:+choice.bpm, key:choice.key==='auto'?undefined:+choice.key});
+    const buf=await G.render(sc,{rate:48000});
+    const file=new File([encodeWav24(buf)], sc.name, {type:'audio/wav'});
+    await singOverMyBeat(file, {bpm:sc.bpm, gen:{v:G.VERSION, seed:sc.seed, feel:sc.feel, bpm:sc.bpm, key:sc.key}});
+    return sc; }
+  // The song's beat is one Aura made, and its file is here (after a reload, once it has been made again).
+  function madeBeatHere(){ return !!(beat&&beat.gen&&smp&&smp.file&&smp.file.name===beat.name); }
+  // A made beat comes back by itself. The project keeps how Aura made it (beat.gen); after a reload, Open Recent or a share
+  // link Aura makes it again from that (the same score rendered again: within -60 dBFS of the first, no note moved, mt2 and
+  // mt9) and puts it back into the same song, as the beat lane's Load again does with a file. A song made by another
+  // version of the generator cannot be promised the same beat, so its lane asks for the file as it does for any beat.
+  let beatRemaking=null;
+  const remakeable=b=>!!(b&&b.gen&&window.AuraBeatGen&&b.gen.v===window.AuraBeatGen.VERSION);
+  function remakeBeatIfMade(){
+    const G=window.AuraBeatGen, b=beat; if(!remakeable(b)||madeBeatHere()||beatRemaking) return;
+    beatRemaking=(async()=>{
+      try{ try{ renderStudioArrangement(); }catch(e){}
+        const sc=G.score(b.gen); if(sc.name!==b.name) return;      // not the beat this song was made on: the lane asks for it
+        const buf=await G.render(sc,{rate:48000});
+        if(beat!==b) return;                                         // the song changed while it was being made
+        await reattachBeat(new File([encodeWav24(buf)], sc.name, {type:'audio/wav'}));
+      }catch(e){ console.error(e); toast('Aura could not make your beat again in this browser. Load the file from the beat lane.',8000); }
+      finally{ beatRemaking=null; try{ renderStudioArrangement(); }catch(e){} } })(); }
+  // Save the beat: the very file Aura is playing (the same object, so the same bytes), under its own name.
+  function saveMadeBeat(){ if(!madeBeatHere()){ toast('The song\'s beat is not one Aura made, so there is nothing to save here.'); return; }
+    downloadFile(smp.file.name, smp.file, 'audio/wav'); toast('Saved '+smp.file.name+': 64 bars, 48 kHz, 24-bit. It starts on bar 1, so in FL Studio put it at bar 1.', 6000); }
+  function wireBeatSheet(){
+    const w=document.getElementById('beatSheet'); if(!w) return;
+    w.addEventListener('click',e=>{ if(e.target===w){ closeBeatSheet(); return; }
+      const b=e.target.closest('.createopt'); if(!b||beatBusy) return;
+      beatChoice[b.dataset.k]=b.dataset.k==='key'?(b.dataset.v==='auto'?'auto':+b.dataset.v):(b.dataset.k==='bpm'?+b.dataset.v:b.dataset.v); renderBeatSheet(); });
+    w.addEventListener('keydown',e=>{ if(e.key==='Tab') trapTab(w,e); });
+    document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&w.classList.contains('on')){ e.preventDefault(); closeBeatSheet(); } });
+    const go=document.getElementById('bsGo');
+    if(go) go.addEventListener('click',async()=>{ if(beatBusy) return; beatBusy=true; renderBeatSheet();
+      const say=document.getElementById('bsSay'); if(say) say.textContent='Making your beat on this device: 64 bars, rendered, then loaded as the song. This takes a few seconds.';
+      try{ await makeBeat(beatChoice); beatBusy=false; closeBeatSheet(); }
+      catch(e){ console.error(e); beatBusy=false; renderBeatSheet(); if(say) say.textContent='Aura could not make the beat in this browser ('+(e&&e.message||e)+'). Nothing has changed.'; } });
+    const no=document.getElementById('bsCancel'); if(no) no.addEventListener('click',closeBeatSheet);
+    const x=document.getElementById('bsClose'); if(x) x.addEventListener('click',closeBeatSheet);
+  }
+
   // ---------- Create something (UI) ----------
   const createChoice = { lane:'reggaeton', tempo:'mid', mood:'romantic', start:'aura' };
   function renderCreateSheet(){
@@ -5354,7 +5431,7 @@
 
   function wireCraftUI(){
     wireRightsAndFinish(); wireIntention(); wireArchitect(); wireTransitions(); wireEmotionMap();
-    wireMixCheck(); wireLyricStudio(); wireVocalCoach(); wireFindSound(); wireCreate();
+    wireMixCheck(); wireLyricStudio(); wireVocalCoach(); wireFindSound(); wireCreate(); wireBeatSheet();
   }
 
   // ---------- mixer UI ----------
@@ -6141,7 +6218,7 @@
       ...(energyDoc.touched ? { en: energyOut() } : {}),
       // rc.15 `beat`: the singer's own file this project is built on (its name, length and size; never its audio).
       // Additive and optional: written only for such a project, so every other project saves exactly as before.
-      ...(beat ? { beat: { name: beat.name, dur: beat.dur, size: beat.size } } : {}),
+      ...(beat ? { beat: { name: beat.name, dur: beat.dur, size: beat.size, ...(beat.gen ? { gen: beat.gen } : {}) } } : {}),   // rc.18: gen, how Aura made it
       // While an energy preview plays, the previewed section's notes are the ones remembered when it
       // started (enSerialPat, with `lo` above), so an autosave mid-preview saves the original.
       pat:patterns.map((p,i)=>{ const sv=enSerialPat(i); return ALL_IDS.map(id=>maskOf(sv?sv.lanes[id]:p[id])); }),
@@ -6221,7 +6298,8 @@
     // Every route that replaces the whole project passes through here — Open Recent, a share link,
     // the autosave restore. Any import still in flight belongs to the project being replaced.
     cancelImportJob();
-    beat=(o.beat&&typeof o.beat.name==='string') ? {name:o.beat.name.slice(0,200), dur:Math.max(0,+o.beat.dur||0), size:Math.max(0,+o.beat.size||0)} : null;
+    beat=(o.beat&&typeof o.beat.name==='string') ? {name:o.beat.name.slice(0,200), dur:Math.max(0,+o.beat.dur||0), size:Math.max(0,+o.beat.size||0), ...(beatGenOf(o.beat.gen)?{gen:beatGenOf(o.beat.gen)}:{})} : null;
+    if(beat&&beat.gen) setTimeout(remakeBeatIfMade,60);   // rc.18: a beat Aura made comes back by itself
     if(o.k!=null) setKey(o.k, null);
     if(o.m) setKey(null, o.m);
     if(o.bpm){ bpmEl.value=o.bpm; bpmVal.textContent=o.bpm; }
@@ -11993,21 +12071,22 @@
     const id=voxActive, fromSec=startBar*secPerBar();
     const ok=await acceptRecording(file, -fromSec, id, 0);   // rc.18: its pass's timing is 0, so it sits exactly here
     if(ok) toast(file.name+' is on the '+voxName(id)+' track from bar '+(startBar+1)+'.'); }
-  async function singOverMyBeat(file){
+  // rc.18: `made` is a beat Aura made ({bpm, gen}): the tempo is the one it was made at, exactly, and the project keeps how.
+  async function singOverMyBeat(file, made){
     if(!file) return;
     stop(); await voxFlush().catch(()=>{});
     if(voxOwner && voxWithTakes().length) await voxKeepBeforeLink(voxOwner, JSON.stringify(serialize()), 'Before your beat');
     newProjectNow({empty:true});
     await loadSampleFile(file);
     if(!smp.buf || smp.name!==file.name) return;            // it did not decode, or another file took its place: loadSampleFile said why
-    beat={name:file.name, dur:+smp.buf.duration.toFixed(3), size:file.size};
+    beat={name:file.name, dur:+smp.buf.duration.toFixed(3), size:file.size, ...(made&&made.gen?{gen:made.gen}:{})};
     mix.sample.mute=0; sampleIncluded=true; impMuteOwner=null;
-    smp.sugBpm=beatTempoSuggest(file.name);   // rc.16: what the grid counts (the name's tempo, else what Aura heard)
+    smp.sugBpm=made&&made.bpm?made.bpm:beatTempoSuggest(file.name);   // rc.16: what the grid counts (the name's tempo, else what Aura heard); rc.18: a made beat's own
     if(smp.sugBpm){ const tb=Math.max(60,Math.min(160,Math.round(smp.sugBpm))); bpmEl.value=String(tb); bpmVal.textContent=String(tb); refreshSmpRate(); }
     applyAllGroupsLive(); syncMixerUI();
     try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); }
     hist.past.length=0; hist.future.length=0; uj.past.length=0; uj.future.length=0; hist.last=snapshot(); autosave(); paintBeatTempo();
-    toast('Your beat is the song: '+file.name+', as it is. Press ● to sing over it.'); }
+    toast(made?'Your beat is made and is the song: '+file.name+'. Press ● to sing over it.':'Your beat is the song: '+file.name+', as it is. Press ● to sing over it.'); }
   // The grid's tempo for a my-beat project: what Aura heard, its double (or half, past 160), or the number typed from
   // FL Studio. One undo step each. The beat plays as it is whatever this says; the grid, ruler and count-in follow it.
   const clampBpm=v=>Math.max(60,Math.min(160,Math.round(+v||0)));
@@ -13670,6 +13749,7 @@
     open:   ()=>{ setMode(false); const f=document.getElementById('auraFile'); if(f) f.click(); },
     demo:   ()=>{ setMode(false); loadDemo(); document.querySelector('.wtab[data-v="rack"]').click(); },
     create: ()=>openCreate(),
+    trapbeat: ()=>openBeatSheet(),   // rc.18: Make a beat
     genre:  ()=>{ openCreate(); const g=document.getElementById('crLane');
                   if(g){ const b=g.querySelector('button'); if(b) b.focus(); } },
     sound:  ()=>{ setMode(true); showView('smp'); scrollTo('findSoundCard')(); },
@@ -13963,10 +14043,12 @@
       {label:'Open Project…', hint:'',            run:()=>fi.click()},
       {label:'New Project',   hint:'',            run:()=>newProject()},
       {label:'Sing over my beat…', hint:'',       run:()=>pickMyBeat()},
+      {label:'Make a beat…', hint:'',             run:()=>openBeatSheet(projX)},   // rc.18
+      {label:'Save the beat (WAV)', hint:'',      run:()=>saveMadeBeat(), id:'pmSaveBeat'},   // rc.18: shown when the song's beat is one Aura made
       {label:'Import a vocal…', hint:'',          run:()=>pickTakeFile()},
       {label:'Export as…', hint:'',               run:()=>openXp()},   // rc.16
       {label:'Start something new…', hint:'',     run:()=>openWelcome()}
-    ].forEach(it=>{ const b=document.createElement('button'); b.type='button'; b.className='projmi';
+    ].forEach(it=>{ const b=document.createElement('button'); b.type='button'; b.className='projmi'; if(it.id){ b.id=it.id; b.hidden=true; }
       b.setAttribute('role','menuitem'); b.setAttribute('aria-label',it.label);
       const s=document.createElement('span'); s.textContent=it.label; b.appendChild(s);
       if(it.hint){ const k=document.createElement('kbd'); k.textContent=it.hint; b.appendChild(k); }
@@ -13978,6 +14060,7 @@
     function openPM(from){ pmFrom=from||projX; const r=pmFrom.getBoundingClientRect();
       pmenu.style.left=Math.min(innerWidth-220,Math.max(8,r.left))+'px';
       pmenu.style.top=(r.bottom+6)+'px'; pmenu.hidden=false;
+      const sb=document.getElementById('pmSaveBeat'); if(sb) sb.hidden=!madeBeatHere();   // rc.18
       pmFrom.setAttribute('aria-expanded','true');
       const f=pmenu.querySelector('.projmi:not([hidden])'); if(f) f.focus(); }
     function closePM(){ pmenu.hidden=true; pmFrom.setAttribute('aria-expanded','false'); }
@@ -14427,6 +14510,8 @@
       sheetBody.appendChild(msRow('New Project','',()=>newProject()));
       sheetBody.appendChild(msRow('Start something new…','',()=>openWelcome()));
       sheetBody.appendChild(msRow('Sing over my beat…','',()=>pickMyBeat()));
+      sheetBody.appendChild(msRow('Make a beat…','',()=>openBeatSheet()));   // rc.18
+      if(madeBeatHere()) sheetBody.appendChild(msRow('Save the beat (WAV)','',()=>saveMadeBeat()));
       sheetBody.appendChild(msRow('Import a vocal…','',()=>pickTakeFile()));
       sheetBody.appendChild(msRow('Export as…','',()=>openXp()));   // rc.16
       sheetBody.appendChild(msRow('Open Project…','',()=>fi.click()));
@@ -14755,6 +14840,7 @@
     sampleMuted(){ return !!(mix.sample&&mix.sample.mute); },
     setSampleMuted(m){ mix.sample.mute=m?1:0; applyGroupLive('sample'); syncMixerUI(); },
     hasSample(){ return !!smp.buf; },
+    beatFile(){ return (smp&&smp.file)||null; },   // rc.18: the file the song's beat is (a made beat's own WAV)
     // The reference is resampled to the project tempo on playback, which shifts every frequency in
     // it. A test looking for a known tone has to know that, or it measures silence at the original
     // pitch and concludes nothing leaked when plenty did.
@@ -15483,6 +15569,8 @@
       // runs. An empty audio lane still shows nothing (B3).
       if(lane.vox || lane.id==='atmosphere'){
         if(lane.has()) (lane.vox?dashVoiceClips:dashAtmosClip)(body, lane, used);
+        else if(lane.id==='atmosphere' && beat && remakeable(beat)){ const sp=document.createElement('span'); sp.className='sa-beatback'; sp.id='beatRemaking';   // rc.18
+          sp.setAttribute('role','status'); sp.textContent='Aura is making your beat again ('+beat.name+')…'; body.appendChild(sp); }
         else if(lane.id==='atmosphere' && beat){ const bb=document.createElement('button'); bb.type='button'; bb.id='beatBack'; bb.className='sa-beatback';   // rc.15
           bb.textContent='Load '+beat.name+' again (your beat is not kept on this device)'; bb.setAttribute('aria-label','Load your beat, '+beat.name+', again');
           bb.addEventListener('click',e=>{ e.stopPropagation(); pickBeatBack(); }); body.appendChild(bb); }

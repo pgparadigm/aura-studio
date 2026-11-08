@@ -3161,3 +3161,135 @@ export async function mt5Drive() {
   const buf = await G().render(s, { rate: 48000 }), sr = buf.sampleRate, d = buf.getChannelData(0), a = Math.round(0.3 * sr), b = Math.round(0.8 * sr), f = mtHz(40);
   const h = [1, 2, 3, 5].map(k => mtTone(d, sr, f * k, a, b)), rel = h.map(x => +(20 * Math.log10(x / h[0])).toFixed(1));
   return { pass: rel[2] >= -30 && rel[3] >= -40, fundamentalHz: +f.toFixed(2), harmonicsDb: { h2: rel[1], h3: rel[2], h5: rel[3] } }; }
+// mt6. From the first surface, no file anywhere: the Welcome's Make a beat door opens the sheet; Dark, 150, A minor;
+// Make the beat → the song's beat is the file Aura made (its name, its length), the tempo is 150 exactly (not detected),
+// the project keeps how it was made (beat.gen), the beat plays in the song, the sheet has closed and Record is ready.
+// No file input is ever clicked.
+const mtFileClicks = () => { const o = HTMLInputElement.prototype.click; let n = 0;
+  HTMLInputElement.prototype.click = function () { if (this.type === 'file') { n++; return; } return o.call(this); };
+  return { count: () => n, restore: () => { HTMLInputElement.prototype.click = o; } }; };
+const mtWait = async (f, ms) => { const t = performance.now(); while (performance.now() - t < ms) { try { if (f()) return true; } catch (e) {} await settle(100); } return false; };
+const mtChip = (host, v) => [...document.querySelectorAll('#' + host + ' .createopt')].find(b => b.dataset.v === String(v));
+export async function mt6Door() {
+  await settle(300); const fc = mtFileClicks();
+  try {
+    S().openWelcome(); await settle(300);
+    const door = document.querySelector('#welcome [data-w="trapbeat"]');
+    if (!door || !shown(door)) return { pass: false, why: 'no Make a beat door on the Welcome' };
+    door.click(); await settle(400);
+    const sheet = $('beatSheet'); if (!sheet || !sheet.classList.contains('on')) return { pass: false, why: 'the Make a beat sheet did not open' };
+    const counts = { feel: document.querySelectorAll('#bsFeel .createopt').length, tempo: document.querySelectorAll('#bsTempo .createopt').length, key: document.querySelectorAll('#bsKey .createopt').length };
+    for (const [h, v] of [['bsFeel', 'dark'], ['bsTempo', 150], ['bsKey', 9]]) { const c = mtChip(h, v); if (!c) return { pass: false, why: 'no chip ' + h + '=' + v, counts }; c.click(); await settle(80); }
+    const t0 = performance.now(); $('bsGo').click();
+    const made = await mtWait(() => S().hasSample() && JSON.parse(S().snapshot()).beat && JSON.parse(S().snapshot()).beat.gen, 90000);
+    const ms = Math.round(performance.now() - t0); await settle(500);
+    const snap = JSON.parse(S().snapshot()), b = snap.beat || {}, g = b.gen || {};
+    const want = made ? G().score({ seed: g.seed, feel: 'dark', bpm: 150, key: 9 }) : null;
+    const rec = $('recX');
+    const res = { made, ms, counts, name: b.name, wantName: want && want.name, dur: b.dur, wantDur: want && +(want.lengthSec + 2).toFixed(3), bpm: snap.bpm, gen: g,
+      sampleOn: made && !S().sampleMuted(), sheetClosed: !sheet.classList.contains('on'), recReady: !!rec && !rec.disabled, fileClicks: fc.count() };
+    res.pass = made && counts.feel === 3 && counts.tempo === 3 && counts.key === 13 && res.name === res.wantName && Math.abs(res.dur - res.wantDur) <= 0.002 && snap.bpm === 150
+      && g.v === G().VERSION && g.feel === 'dark' && g.bpm === 150 && g.key === 9 && Number.isInteger(g.seed) && res.sampleOn && res.sheetClosed && res.recReady && res.fileClicks === 0;
+    return res;
+  } finally { fc.restore(); } }
+// mt7. Recording over a made beat at bar 41 (past the old 32-bar song), the way a singer does it: Check my timing first,
+// then the take. The microphone is Aura's own output through a known delay (80 ms, a loopback, which has its own latency in
+// each engine besides, as a device does), so the take holds the beat itself, and lined up
+// against the made file there its best lag is within 1 ms (the take's clip holds bar 41 onward). The master puts the made beat at 0 samples (bars 9-10).
+const mtMake = async choice => { S().openWelcome(); await settle(300); const door = document.querySelector('#welcome [data-w="trapbeat"]'); if (!door) return false;
+  door.click(); await settle(300);
+  for (const [h, v] of [['bsFeel', choice.feel], ['bsTempo', choice.bpm], ['bsKey', choice.key]]) { const c = mtChip(h, v); if (c) { c.click(); await settle(60); } }
+  $('bsGo').click(); const ok = await mtWait(() => S().hasSample() && (JSON.parse(S().snapshot()).beat || {}).gen, 90000); await settle(600); return ok; };
+const mtLag = (x, y, a, n, maxLag) => { let best = 0, bv = -Infinity; for (let L = -maxLag; L <= maxLag; L++) { let s = 0; for (let i = 0; i < n; i++) s += x[a + i + L] * y[a + i]; if (s > bv) { bv = s; best = L; } } return best; };
+const mtDecodeAt = async (file, rate) => { const c = new OfflineAudioContext(2, 1, rate); return c.decodeAudioData(await file.arrayBuffer()); };
+export async function mt7RecordOver() {
+  await settle(300); if (!S().beatFile || !S().loopbackStream || !S().timingCheck) return { pass: false, why: 'no beatFile, loopbackStream or timingCheck hook' };
+  const bpm = 140, bar41 = 40 * 4 * 60 / bpm; S().micDelaySet(null); S().latOverride(0); const back = rLoopMic(0.08); let check = null, made = false, clip = null;
+  try { check = await S().timingCheck();
+    made = await mtMake({ feel: 'emotional', bpm, key: 9 });
+    if (made) { S().voxSelect('vocals'); cpRulerClick(41); await settle(250); await cpRec(4); await cpRecStop('vocals'); clip = (S().takeClips() || [])[0] || null; } }
+  finally { back(); }
+  if (!made || !clip) { S().latOverride(null); return { pass: false, why: made ? 'no take' : 'the beat was not made', check }; }
+  const f = S().beatFile(), dry = await S().renderDry('vocals'), sr = dry.sampleRate, beatD = await mtDecodeAt(f, sr);
+  const takeLag = mtLag(dry.getChannelData(0), beatD.getChannelData(0), Math.round((bar41 + 0.4) * sr), Math.round(1 * sr), Math.round(0.01 * sr));
+  const m = await S().renderExport(), beatM = await mtDecodeAt(f, m.sampleRate), msr = m.sampleRate;
+  const masterLag = mtLag(m.getChannelData(0), beatM.getChannelData(0), Math.round(8 * 4 * 60 / bpm * msr), Math.round(1 * msr), Math.round(0.01 * msr));
+  S().latOverride(null);
+  // the clip begins at its transport's start (Aura's lead-in before the start point) and holds bar 41 onward
+  const clipOk = clip.at <= bar41 && clip.at > bar41 - 0.5 && clip.at + (clip.to - clip.from) >= bar41 + 3.5;
+  return { pass: !!check && check.ok === true && clipOk && Math.abs(takeLag) <= sr * 0.001 && masterLag === 0, check, clipAt: +clip.at.toFixed(5), bar41: +bar41.toFixed(5),
+    takeLagSamples: takeLag, takeLagMs: +(takeLag / sr * 1000).toFixed(3), masterLagSamples: masterLag, rates: { dry: sr, master: msr } }; }
+// mt8. Save the beat, from the project menu (the More sheet on a phone): absent until the song's beat is one Aura made;
+// then it writes the exact bytes Aura plays, under the beat's name, as a 48 kHz, stereo, 24-bit PCM WAV; and bar 1 is
+// sample 0 in that file (bar 9's first hit, where the drums come in, at its grid time within 1 ms).
+const mtMenuItem = async re => { const phone = innerWidth < 768;
+  const opener = phone ? $('mMore') : $('projX'); if (!opener) return { phone, item: null };
+  opener.click(); await settle(350);
+  const items = phone ? [...document.querySelectorAll('.msrow')] : [...document.querySelectorAll('#projmenu .projmi')];
+  return { phone, item: items.find(b => re.test(b.textContent) && shown(b)) || null }; };
+const mtCloseMenus = async () => { key('Escape', { target: document.body }); await settle(250); };
+export async function mt8SaveWav() {
+  await settle(300);
+  const before = await mtMenuItem(/save the beat/i); await mtCloseMenus();
+  if (before.item) return { pass: false, why: 'Save the beat shows before any beat is made', phone: before.phone };
+  if (!await mtMake({ feel: 'dreamy', bpm: 130, key: 2 })) return { pass: false, why: 'the beat was not made' };
+  const blobs = [], names = [], CU = URL.createObjectURL, AC = HTMLAnchorElement.prototype.click;
+  URL.createObjectURL = function (b) { if (b instanceof Blob) blobs.push(b); return CU.call(URL, b); };
+  HTMLAnchorElement.prototype.click = function () { if (this.download) { names.push(this.download); return; } return AC.call(this); };
+  let after = null;
+  try { after = await mtMenuItem(/save the beat/i); if (after.item) { after.item.click(); await mtWait(() => blobs.length > 0, 8000); } }
+  finally { URL.createObjectURL = CU; HTMLAnchorElement.prototype.click = AC; }
+  await mtCloseMenus();
+  if (!after || !after.item || !blobs.length) return { pass: false, why: 'no Save the beat item, or nothing written', phone: after && after.phone };
+  const f = S().beatFile(), got = new Uint8Array(await blobs[0].arrayBuffer()), plays = new Uint8Array(await f.arrayBuffer());
+  let same = got.length === plays.length; for (let i = 0; same && i < got.length; i++) if (got[i] !== plays[i]) same = false;
+  const dv = new DataView(got.buffer), tag = o => String.fromCharCode(...got.slice(o, o + 4));
+  const header = { riff: tag(0), wave: tag(8), fmt: dv.getUint16(20, true), ch: dv.getUint16(22, true), rate: dv.getUint32(24, true), bits: dv.getUint16(34, true) };
+  const buf = await mtDecodeAt(new File([got], 'x.wav'), 48000), bar9 = 8 * 4 * 60 / 130;
+  const on = mtOnsets(buf, bar9 - 0.05, bar9 + 0.05), hitErrMs = on.length ? +((on[0] - bar9) * 1000).toFixed(3) : null;
+  const pass = same && names[0] === f.name && header.riff === 'RIFF' && header.wave === 'WAVE' && header.fmt === 1 && header.ch === 2 && header.rate === 48000 && header.bits === 24
+    && hitErrMs !== null && Math.abs(hitErrMs) <= 1;
+  return { pass, phone: after.phone, same, name: names[0], beatName: f.name, bytes: got.length, header, bar9HitErrMs: hitErrMs }; }
+// mt9. After a reload the made beat is back by itself: no file asked for (the beat lane's Load again never shows), the
+// same name, length and tempo, and the same beat, made again from how the project says it was made: every sampled point
+// (one in 997, both channels) within -60 dBFS of the first (mt2's bar: no note moved).
+const MT9 = 'mt9-fingerprint';
+const mtSparse = buf => { const out = []; for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i += 997) out.push(d[i]); } return out; };
+export async function mt9Make() {
+  await settle(300); if (!await mtMake({ feel: 'emotional', bpm: 140, key: 4 })) return { pass: false, why: 'the beat was not made' };
+  const f = S().beatFile(), buf = await mtDecodeAt(f, 48000), snap = JSON.parse(S().snapshot());
+  localStorage.setItem(MT9, JSON.stringify({ name: f.name, length: buf.length, bpm: snap.bpm, gen: snap.beat.gen, pts: mtSparse(buf) }));
+  await settle(5000);   // the autosave (every 4 s, and on unload)
+  return { pass: true, name: f.name }; }
+export async function mt9Back() {
+  const was = JSON.parse(localStorage.getItem(MT9) || 'null'); if (!was) return { pass: false, why: 'no fingerprint from before the reload' };
+  const t0 = performance.now(), back = await mtWait(() => S().hasSample() && S().beatFile() && S().beatFile().name === was.name, 45000), ms = Math.round(performance.now() - t0);
+  const askBtn = $('beatBack'), asked = !!askBtn && shown(askBtn), snap = JSON.parse(S().snapshot());
+  if (!back) return { pass: false, why: 'the beat did not come back', asked, beat: snap.beat, hasSample: S().hasSample() };
+  const buf = await mtDecodeAt(S().beatFile(), 48000), pts = mtSparse(buf); let worst = 0;
+  if (pts.length === was.pts.length) for (let i = 0; i < pts.length; i++) worst = Math.max(worst, Math.abs(pts[i] - was.pts[i])); else worst = Infinity;
+  const worstDb = worst ? +(20 * Math.log10(worst)).toFixed(1) : null;
+  return { pass: !asked && buf.length === was.length && snap.bpm === was.bpm && JSON.stringify(snap.beat.gen) === JSON.stringify(was.gen) && worst <= Math.pow(10, -60 / 20),
+    backInMs: ms, asked, name: S().beatFile().name, length: buf.length, wasLength: was.length, bpm: snap.bpm, worstDb, points: pts.length }; }
+// mt10. Make another: with a made beat and a take on it, Make a beat… from the project menu opens the sheet on the last
+// choices; Make the beat makes a different beat on those choices (a new seed) as a new song with no takes, and the song
+// with the take is in Recent projects first, its beat still the first one.
+export async function mt10Another() {
+  await settle(300); const choice = { feel: 'dark', bpm: 150, key: 7 };
+  if (!await mtMake(choice)) return { pass: false, why: 'the first beat was not made' };
+  const first = JSON.parse(S().snapshot()).beat; S().voxSelect('vocals');
+  const back = hMic(hNoise(4)); try { cpRulerClick(1); await settle(250); await cpRec(1.5); await cpRecStop('vocals'); } finally { back(); }
+  const tookTake = (S().takePasses() || []).length > 0;
+  const m = await mtMenuItem(/make a beat/i); if (!m.item) { await mtCloseMenus(); return { pass: false, why: 'no Make a beat… in the project menu', phone: m.phone }; }
+  m.item.click(); await settle(400);
+  const checked = h => { const c = document.querySelector('#' + h + ' .createopt[aria-checked="true"]'); return c ? c.dataset.v : null; };
+  const kept = { feel: checked('bsFeel'), bpm: checked('bsTempo'), key: checked('bsKey') };
+  $('bsGo').click();
+  const made = await mtWait(() => { const b = JSON.parse(S().snapshot()).beat; return S().hasSample() && b && b.gen && b.gen.seed !== first.gen.seed && S().beatFile() && S().beatFile().name === b.name; }, 90000);
+  await settle(1500);
+  const second = JSON.parse(S().snapshot()).beat || {}, recents = (() => { try { return JSON.parse(S().recentsRaw() || '[]'); } catch (e) { return []; } })();
+  const kept1 = recents.find(r => /before your beat/i.test(r.name || '') && r.state && r.state.beat && r.state.beat.name === first.name);
+  const res = { tookTake, kept, made, first: first.name, second: second.name, secondGen: second.gen, takesNow: (S().takePasses() || []).length, inRecents: kept1 ? kept1.name : null, recents: recents.map(r => r.name).slice(0, 5) };
+  res.pass = tookTake && kept.feel === 'dark' && kept.bpm === '150' && kept.key === '7' && made && second.gen.feel === 'dark' && second.gen.bpm === 150 && second.gen.key === 7
+    && second.gen.seed !== first.gen.seed && second.name !== first.name && res.takesNow === 0 && !!kept1;
+  return res; }

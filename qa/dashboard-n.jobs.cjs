@@ -226,4 +226,11 @@ module.exports = (job, V) => {
   n('mt-mt3Glide', { steps: [{ fn: 'mt3Glide' }] });
   n('mt-mt4Rolls', { steps: [{ fn: 'mt4Rolls' }] });
   n('mt-mt5Drive', { steps: [{ fn: 'mt5Drive' }] });
+  n('mt-mt6Door', { steps: [{ fn: 'mt6Door' }] });
+  n('mt-mt7RecordOver', { steps: [{ fn: 'mt7RecordOver' }] });
+  n('mt-mt8SaveWav@1440', { steps: [{ fn: 'mt8SaveWav' }] });
+  n('mt-mt8SaveWav@390', { vp: [390, 844], steps: [{ fn: 'mt8SaveWav' }] });
+  n('mt-mt9Make+reload+mt9Back', { steps: [{ fn: 'mt9Make', setup: true }, { reload: true }, { fn: 'mt9Back' }] });
+  n('mt-mt10Another@1440', { steps: [{ fn: 'mt10Another' }] });
+  n('mt-mt10Another@390', { vp: [390, 844], steps: [{ fn: 'mt10Another' }] });
 };
