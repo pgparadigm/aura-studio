@@ -540,7 +540,7 @@
   // that never reports a latency costs nothing once its context has run.
   const latencyPending=()=> !!(ac && !(ac.outputLatency>0) && ac.currentTime<1);
   async function latencySettled(){ const t0=performance.now(); while(latencyPending() && performance.now()-t0<1000) await new Promise(r=>setTimeout(r,10)); }
-  let playing=false, timer=null, nextTime=0, step=0, slotIndex=0, musicZeroTime=0, playFromTime=0;
+  let playing=false, timer=null, nextTime=0, step=0, slotIndex=0, musicZeroTime=0, playFromTime=0, lastStartNow=0;
   let playedOnce=false;   // S15: this page has played; until then the Master's File line is not measured (readouts quiet until Play)
   const LOOKAHEAD=.1, INTERVAL=25;
   const secondsPerStep=()=>(60/(+bpmEl.value))/4;
@@ -565,7 +565,8 @@
   function start(withCue){
     ensureCtx(); meterReset(); clearTimeout(timer); stopTake(); stopPreview(); playing=true; playedOnce=true; step=0; slotIndex=mode==='song'?startBar:0;  // idempotent: never leave a second scheduler loop running
     if(document.body.classList.contains('beginner')){ try{ localStorage.removeItem('aura-beginner'); }catch(e){} document.body.classList.remove('beginner'); }   // S15: the first Play ends the beginner's screen
-    let t0=now()+.12;
+    const startNow=now(); lastStartNow=startNow;   // rc.18: the reading the transport is scheduled from (Record keeps it)
+    let t0=startNow+.12;
     // withCue is the recording path. A count-in is a RECORDING aid — 'get ready to sing' —
     // and running it on plain Play meant every audition of a loop waited a full bar of
     // clicks before a sound. Pressing Play is now instant; Record still counts you in.
@@ -1166,7 +1167,7 @@
     const BLOCK=4096;
     class AuraCapture extends AudioWorkletProcessor{
       constructor(){ super(); this.on=false; this.buf=null; this.n=0; this.ch=0; this.at=0;
-        this.port.onmessage=e=>{ if(e.data==='start'){ this.on=true; this.buf=null; this.n=0; this.ch=0; }
+        this.port.onmessage=e=>{ if(e.data==='start'){ this.on=true; this.buf=null; this.n=0; this.ch=0; this.n0=false; }
           else if(e.data==='stop'){ if(this.on) this.flush(); this.on=false; this.port.postMessage({done:true}); } }; }
       flush(){ if(this.buf&&this.n){ const out=this.buf.map(a=>a.slice(0,this.n)); this.port.postMessage({frame:this.at, ch:out}, out.map(a=>a.buffer)); }
         this.buf=null; this.n=0; }
@@ -1174,7 +1175,8 @@
         if(!this.on) return true;
         const inp=inputs[0]||[], len=inp.length?inp[0].length:128;
         if(!this.ch) this.ch=Math.max(1,inp.length);              // the channel count is the first quantum's
-        if(!this.buf){ this.buf=[]; for(let c=0;c<this.ch;c++) this.buf.push(new Float32Array(BLOCK)); this.at=currentFrame; this.n=0; }
+        if(!this.buf){ if(!this.n0){ this.n0=true; this.port.postMessage({begin:currentFrame}); }   // rc.18: the frame it began on, once per run
+          this.buf=[]; for(let c=0;c<this.ch;c++) this.buf.push(new Float32Array(BLOCK)); this.at=currentFrame; this.n=0; }
         // A quantum with no input is kept as silence (the new block is zeroed): the take's timeline never slips.
         for(let c=0;c<this.ch;c++){ const src=inp[Math.min(c,inp.length-1)]; if(src) this.buf[c].set(src.subarray(0,Math.min(len,BLOCK-this.n)),this.n); }
         this.n+=len; if(this.n>=BLOCK) this.flush();
@@ -1197,8 +1199,8 @@
     catch(e){ console.warn('Aura: the lossless recorder could not attach', e); capNode=null; return false; } }
   function capDetach(){ if(!capNode) return; try{ capNode.disconnect(); capNode.__z.disconnect(); }catch(e){} capNode=null; }
   function capStart(){ capRun=null; if(!capNode) return false;
-    const run={blocks:[], done:null, sr:ac.sampleRate}; run.doneP=new Promise(r=>{ run.done=r; });
-    capNode.port.onmessage=e=>{ if(e.data&&e.data.done) run.done(); else if(e.data&&e.data.ch) run.blocks.push(e.data); };
+    const run={blocks:[], done:null, sr:ac.sampleRate}; run.doneP=new Promise(r=>{ run.done=r; }); run.begunP=new Promise(r=>{ run.begun=r; });
+    capNode.port.onmessage=e=>{ if(e.data&&e.data.done) run.done(); else if(e.data&&e.data.begin!=null) run.begun(e.data.begin); else if(e.data&&e.data.ch) run.blocks.push(e.data); };
     capNode.port.postMessage('start'); capRun=run; return true; }
   // The capture as one buffer at the context's rate, and the context time of its first sample; null if there was none.
   async function capStop(){ const run=capRun; capRun=null; if(!run||!capNode) return null;
@@ -1259,9 +1261,14 @@
     mediaRecorder.ondataavailable=e=>{ if(e.data&&e.data.size) recChunks.push(e.data); };
     mediaRecorder.onstop=onRecStop;
     recording=true; recTarget=voxActive; recBtn.classList.add('on'); recBtn.textContent='■ Stop'; syncRecUI(true);
+    // rc.18: the lossless capture starts FIRST and the transport once it is running, so the capture always holds the
+    // transport's first sample; the take is then trimmed to begin exactly there (onRecStop). It began at the next render
+    // block after Record, one to four blocks late, so takes from one bar began apart and missed the transport's start.
+    if(capStart()) await Promise.race([capRun.begunP, new Promise(r=>setTimeout(r,250))]);
     start(true);                       // backing + count-in; sets musicZeroTime
-    recStartTime=now();                // vocal sample 0 ≈ this audio time
-    mediaRecorder.start(); capStart();  // rc.17: the lossless capture, from the same moment
+    recStartTime=lastStartNow;         // vocal sample 0 is this audio time: the reading the transport was scheduled from,
+                                       // so a take's pre-roll is exactly the transport's (a second reading could fall a block later)
+    mediaRecorder.start();
     startMeter();
     recSay('live',countInEl.checked?'Count-in. Get ready to sing, then press Stop when you are done.':'Sing now. Press Stop when you are done.');
   }
@@ -1285,9 +1292,11 @@
     // musicZeroTime - t0 into it. (rc.17 matched it to the recorder's take, whose start is not tied to the audio clock: on
     // a real microphone that moved takes 18.7 ms apart, and through a loopback by whole render quanta.) Leading exact
     // zeros (a new source node's start, under 200 ms) are dropped and t0 moves with them, so nothing after them moves.
-    const pcm0=voxMono(cap.buf), z=capLeadZeros(pcm0), pcm=z?capTrim(pcm0,z):pcm0, t0=cap.t0+z/pcm0.sampleRate;
+    // rc.18: the capture began before the transport (startRecording); it is trimmed to begin on the transport's start
+    const pcmC=voxMono(cap.buf), k=Math.round((recStartTime-cap.t0)*pcmC.sampleRate), kk=(k>0&&k<pcmC.length-1)?k:0, pcmT=kk?capTrim(pcmC,kk):pcmC, tT=cap.t0+kk/pcmC.sampleRate;
+    const pcm0=pcmT, z=capLeadZeros(pcm0), pcm=z?capTrim(pcm0,z):pcm0, t0=tT+z/pcm0.sampleRate;
     const lag=Math.round((recStartTime-t0)*pcm.sampleRate);
-    lastAlign={src:'mic', predicted:lag, lag, byClock:true, trimmed:z, skipped:cap.skipped, lossyHead:head};
+    lastAlign={src:'mic', predicted:lag, lag, byClock:true, trimmed:z, toTransport:kk, skipped:cap.skipped, lossyHead:head};
     return acceptTakeBuffer(pcm, head+lag/pcm.sampleRate, target, null, 'mic', recLat());
   }
   // rc.18: a recorded take's timing, kept with it: the output side read when it stops, the microphone side as it was
@@ -1338,7 +1347,7 @@
         // and the take's own overlap rule (takeCrossfades) fades the two parts across it, so a voice sounding through a
         // punch point is not cut mid-wave (a click), and the join keeps its crossfade if the parts are moved later.
         const a=-head, b=-head+joined.len, X=Math.min(PUNCH_XF, joined.len/4);
-        vocalBuffer=joined.buf; takePunchOut(a+X, b-X);
+        vocalBuffer=joined.buf; takePunchOut(a+X, b-X, a);
         take.clips.push({ id:++take.seq, from:joined.offset, to:joined.offset+joined.len, at:a, gain:1, fadeIn:0, fadeOut:0 }); take.sel=null;
         take.passes=take.passes.concat([{ id:take.passes.reduce((m,q)=>Math.max(m,q.id),0)+1, from:joined.offset, to:joined.offset+joined.len, at:a, src, ...latF }]); });   // rc.17: the punch-in's pass
       ujPush({t:'clip', id}); }
@@ -1922,9 +1931,14 @@
     return out.slice(0, TAKE_ENV_MAX); }
   // rc.15 punch-in: nothing of the track's clips sounds in [a, b) of the timeline any more. A clip inside it goes, a clip
   // across one edge is trimmed to it, a clip across both is cut in two around it. Run inside withTrack, after a checkpoint.
-  function takePunchOut(a, b){
-    const keep=[];
-    for(const c of take.clips){ const len=takeOutLen(c), ca=c.at, ce=ca+len, r=takeRateOf(c);
+  // rc.18: `a0` is where the new part itself starts. A clip that starts there, later, or within a crossfade's length before
+  // it (two punch-ins from the same bar start a render block or two apart, in their pre-roll) was not sounding before the
+  // punch point, so none of it is kept under the new part's start: its edge is its own start. (A second punch-in
+  // from the same bar starts exactly where the first did now that both are placed by the clock; rc.15 to rc.17 kept 10 ms
+  // of the first under the second's start, a third voice at the join.)
+  function takePunchOut(a, b, a0){
+    const keep=[], a1=a;
+    for(const c of take.clips){ const len=takeOutLen(c), ca=c.at, ce=ca+len, r=takeRateOf(c), a=(a0!=null && ca>=a0-PUNCH_XF-TAKE_MIN) ? Math.min(a1, ca) : a1;
       if(ce<=a+TAKE_MIN || ca>=b-TAKE_MIN){ keep.push(c); continue; }             // clear of it
       if(ca>=a-TAKE_MIN && ce<=b+TAKE_MIN) continue;                               // under it: gone
       if(ca<a && ce>b){ const fL=(a-ca)/len, fR=(b-ca)/len;                        // across it: cut in two

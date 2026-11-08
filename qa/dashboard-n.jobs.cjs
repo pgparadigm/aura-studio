@@ -215,6 +215,8 @@ module.exports = (job, V) => {
   n('rmic-r5FileExact', { steps: [{ fn: 'r5FileExact' }] });
   n('rmic-r3NoHole', { steps: [{ fn: 'r3NoHole' }] });
   n('rmic-r6JoinFlat', { steps: [{ fn: 'r6JoinFlat' }] });
+  n('rmic-r7RepunchFlat', { steps: [{ fn: 'r7RepunchFlat' }] });
+  n('rmic-r8StartsAtTransport', { steps: [{ fn: 'r8StartsAtTransport' }] });
   n('rmic-r4Check', { firstRun: true, steps: [{ fn: 'r4Check' }] });
   n('rmic-r4Refused', { firstRun: true, steps: [{ fn: 'r4Refused' }] });
 };

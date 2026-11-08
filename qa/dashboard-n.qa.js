@@ -3001,3 +3001,37 @@ export async function r4Refused() {
   let res = null; try { res = await S().timingCheck(); } finally { md.getUserMedia = orig; }
   const say = ($('timingSay') || {}).textContent || '';
   return { pass: !!res && res.ok === false && /speakers up/i.test(say) && localStorage.getItem('aura-mic-delay') === null, res, say }; }
+// r7. A second punch-in from the same bar (the normal way to try a line again; with placement by the clock the two now
+// start at the same moment): its joins keep the power whole across ALL the takes under them (within 1 dB), and nothing
+// of the first punch-in sounds under the second's start (rc.15 to rc.18-before kept 10 ms of the replaced punch-in there,
+// a third voice at the join, and a part a check or a tap could take for the new one).
+export async function r7RepunchFlat() {
+  await settle(300); const hooks = !!S().latOverride; if (hooks) { S().latOverride(0); S().micDelaySet(0); }
+  const md = navigator.mediaDevices, orig = md.getUserMedia, o2 = new AudioContext(); await o2.resume();
+  const dc = o2.createConstantSource(); dc.offset.value = 0.3; dc.start();
+  md.getUserMedia = async () => { const d = o2.createMediaStreamDestination(); dc.connect(d); return d.stream; };
+  try { S().voxSelect('vocals'); cpRulerClick(1); await settle(250); await cpRec(5.5); await cpRecStop('vocals');
+    for (const secs of [1.6, 1.2]) { cpRulerClick(2); await settle(250); await cpRec(secs); await cpRecStop('vocals'); } }
+  finally { md.getUserMedia = orig; o2.close(); }
+  const ps = S().takePasses(); if (ps.length !== 3) { if (hooks) { S().latOverride(null); S().micDelaySet(null); } return { pass: false, why: 'not three passes', passes: ps.length }; }
+  const passOf = c => ps.find(p => c.from >= p.from - 1e-6 && c.from < p.to - 1e-6), cl = S().takeClips();
+  const p3 = ps[2], part = cl.find(c => Math.abs(c.from - p3.from) < 1e-6), a = part.at, e = part.at + (part.to - part.from);
+  const under = cl.filter(c => passOf(c) && passOf(c).id === 2 && c.at < a + 0.02 && c.at + (c.to - c.from) > a).map(c => [c.id, +c.at.toFixed(4), +((c.to - c.from) * 1000).toFixed(2)]);
+  const gains = []; for (const p of ps) { const mine = cl.filter(c => passOf(c) && passOf(c).id === p.id).map(c => c.id), rest = cl.filter(c => !mine.includes(c.id)).map(c => c.id);
+    rest.forEach(id => S().takeGain(id, 0)); gains.push((await S().renderDry('vocals')).getChannelData(0).slice()); rest.forEach(id => S().takeGain(id, 1)); }
+  const sr = window.__auraVocal.audioContext().sampleRate;
+  const joins = [a, e].map(t => { let w = 0, wAt = null; for (let i = Math.max(0, Math.round((t - 0.03) * sr)); i < Math.min(gains[0].length, Math.round((t + 0.03) * sr)); i++) {
+    const pw = gains.reduce((s, g) => s + (g[i] / 0.3) ** 2, 0); if (pw < 1e-4) continue; const db = 10 * Math.log10(pw); if (Math.abs(db) > Math.abs(w)) { w = db; wAt = i / sr; } }
+    return { at: +t.toFixed(4), worstDb: +w.toFixed(2), worstAt: wAt === null ? null : +wAt.toFixed(4) }; });
+  if (hooks) { S().latOverride(null); S().micDelaySet(null); }
+  return { pass: under.length === 0 && joins.every(j => Math.abs(j.worstDb) <= 1), firstPunchUnderSecond: under, joins, passes: ps.map(p => [p.id, +p.at.toFixed(4)]) }; }
+// r8. Every take begins exactly where its transport began (to half a sample), so takes from the same bar begin at the same
+// moment: a take from bar 1 and two punch-ins at bar 3. The capture started at the next render block after Record, one to
+// four blocks (2.9 ms each) from the transport's start, so two punch-ins from one bar began apart, and choosing one for the
+// other's part left a sliver of the other at its head (h5Comp, h5Shorter in WebKit).
+export async function r8StartsAtTransport() {
+  await settle(300); S().voxSelect('vocals'); const sr = window.__auraVocal.audioContext().sampleRate, rows = [];
+  const back = hMic(hNoise(8)); try { for (const [bar, secs] of [[1, 3], [3, 1.6], [3, 1.4]]) { cpRulerClick(bar); await settle(250); await cpRec(secs); await cpRecStop('vocals');
+    const al = S().lastAlign() || {}, ps = S().takePasses(), p = ps[ps.length - 1]; rows.push({ bar, at: p.at, transport: -al.lossyHead, offSamples: +((p.at + al.lossyHead) * sr).toFixed(2), lag: al.lag }); } } finally { back(); }
+  const same = Math.abs(rows[1].at - rows[2].at) * sr;
+  return { pass: rows.length === 3 && rows.every(r => Math.abs(r.offSamples) <= 0.5) && same <= 0.5, rows: rows.map(r => ({ ...r, at: +r.at.toFixed(6), transport: +r.transport.toFixed(6) })), punchInsApartSamples: +same.toFixed(2) }; }
