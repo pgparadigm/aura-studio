@@ -2981,3 +2981,23 @@ export async function r6JoinFlat() {
   let lin = 0; for (let i = 0; i < both.length; i++) lin = Math.max(lin, Math.abs(both[i] - ro[i] - ri[i]));
   if (hooks) { S().latOverride(null); S().micDelaySet(null); }
   return { pass: worst.length === 2 && oldIds.length === 2 && worst.every(j => Math.abs(j.worstDb) <= 1) && lin < 1e-4, joins: worst, linearity: +lin.toExponential(2), oldParts: oldIds.length, newParts: newIds.length }; }
+// r4. Check my timing: the microphone is Aura's own output through a known delay (80 ms); the check measures the round
+// trip, keeps the microphone's side for that microphone, says so, and the next take of the pips lands within 1 ms of the
+// grid.
+export async function r4Check() {
+  await settle(300); if (!S().timingCheck) return { pass: false, why: 'no timingCheck hook' };
+  S().micDelaySet(null); S().latOverride(0); const back = rLoopMic(0.08); let res = null, errs = [], go = null;
+  try { res = await S().timingCheck();
+    go = await cpSingOver(cpFile(rWavOf(rPips(8)), 'pips 140bpm.wav'));
+    if (go.ok) { S().voxSelect('vocals'); cpRulerClick(1); await settle(250); await cpRec(4); await cpRecStop('vocals');
+      const dry = await S().renderDry('vocals'); errs = rPipErrs(dry.getChannelData(0), dry.sampleRate, 0.3, 3.6); } } finally { back(); S().latOverride(null); }
+  const say = ($('timingSay') || {}).textContent || '', kept = localStorage.getItem('aura-mic-delay');
+  return { pass: !!res && res.ok === true && !!go && go.ok && errs.length >= 5 && errs.every(e => Math.abs(e) <= 1) && /placed/i.test(say) && !!kept,
+    res, errsMs: errs, say, kept, micDelayNow: S().micDelay() }; }
+// r4b. With nothing to hear (a silent microphone) the check refuses, says what to do, and keeps nothing.
+export async function r4Refused() {
+  await settle(300); if (!S().timingCheck) return { pass: false, why: 'no timingCheck hook' };
+  const md = navigator.mediaDevices, orig = md.getUserMedia; md.getUserMedia = async () => window.__auraVocal.audioContext().createMediaStreamDestination().stream;
+  let res = null; try { res = await S().timingCheck(); } finally { md.getUserMedia = orig; }
+  const say = ($('timingSay') || {}).textContent || '';
+  return { pass: !!res && res.ok === false && /speakers up/i.test(say) && localStorage.getItem('aura-mic-delay') === null, res, say }; }

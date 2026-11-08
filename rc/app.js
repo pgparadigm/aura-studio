@@ -522,7 +522,11 @@
   let latTest=null, micDelayTest=null;
   const outLat=()=> latTest!=null ? latTest : (ac&&ac.outputLatency?ac.outputLatency:0)+(ac&&ac.baseLatency?ac.baseLatency:0);
   const MIC_DELAY_KEY='aura-mic-delay', MIC_DELAY_DEFAULT=0.0375;
-  function micDeviceId(){ try{ const t=micStream&&micStream.getAudioTracks()[0], s=t&&t.getSettings&&t.getSettings(); return (s&&s.deviceId)||'default'; }catch(e){ return 'default'; } }
+  // The microphone, by its name: a device id can change per stream (Chromium gives every page-made stream a new one), and
+  // Chrome's 'default' id follows whichever microphone the system picks. "Default - " is dropped so the system default and
+  // the same microphone chosen by name are one entry. No name (no permission yet): its id, else 'default'.
+  function micDeviceId(){ try{ const t=micStream&&micStream.getAudioTracks()[0], s=t&&t.getSettings&&t.getSettings(), n=t&&String(t.label||'').replace(/^Default\s*-\s*/i,'').trim();
+    return n||(s&&s.deviceId)||'default'; }catch(e){ return 'default'; } }
   function micDelayMap(){ try{ const o=JSON.parse(localStorage.getItem(MIC_DELAY_KEY)||'{}'); return (o&&typeof o==='object'&&!Array.isArray(o))?o:{}; }catch(e){ return {}; } }
   function micDelay(){ if(micDelayTest!=null) return micDelayTest; const e=micDelayMap()[micDeviceId()]; return (e&&Number.isFinite(e.s)&&e.s>=0&&e.s<=0.3)?e.s:MIC_DELAY_DEFAULT; }
   function micDelayKeep(s, dev){ const o=micDelayMap(); o[dev||micDeviceId()]={s:+(+s).toFixed(5), on:new Date().toISOString().slice(0,10)}; try{ localStorage.setItem(MIC_DELAY_KEY, JSON.stringify(o)); }catch(e){} }
@@ -1101,6 +1105,37 @@
   async function micWarm(){ if(!micAnalyser) return; const b=new Float32Array(micAnalyser.fftSize), t0=performance.now(); let heard=false;
     while(!heard && performance.now()-t0<500){ micAnalyser.getFloatTimeDomainData(b); for(let i=0;i<b.length;i++) if(b[i]!==0){ heard=true; break; } if(!heard) await new Promise(r=>setTimeout(r,10)); }
     if(heard) await new Promise(r=>setTimeout(r,100)); }
+  // rc.18 CHECK MY TIMING. Aura plays 8 clicks (3 kHz, 4 ms, 250 ms apart) straight to the output, the microphone hears them
+  // through the lossless capture, and each is found by a matched filter. The round trip is the median of (heard - played);
+  // the microphone's side is that minus the output latency read now, kept for this microphone and used for every take it
+  // sings. Refused, with what to do, when under 6 clicks are heard, they disagree by over 2 ms, or the delay is not 0-300 ms.
+  async function timingCheck(){
+    const say=t=>{ const el=document.getElementById('timingSay'); if(el) el.textContent=t; };
+    if(recording) return {ok:false, why:'recording'};
+    stop(); if(!(await ensureMic())) return {ok:false, why:'no microphone'};
+    const dev=micDeviceId(); await micWarm(); await latencySettled();
+    const mon=monitorGain?monitorGain.gain.value:0; if(monitorGain) monitorGain.gain.value=0;   // no feedback while it listens
+    const done=()=>{ if(monitorGain) monitorGain.gain.value=mon; releaseMic(); };
+    if(!capStart()){ done(); say('This browser cannot run the check.'); return {ok:false, why:'no capture'}; }
+    say('Listening for eight clicks…');
+    const sr=ac.sampleRate, N=8, L=Math.round(0.004*sr), T0=ac.currentTime+0.4, ts=[];
+    const tpl=new Float32Array(L); for(let j=0;j<L;j++) tpl[j]=Math.sin(2*Math.PI*3000*j/sr)*0.5*(1-Math.cos(2*Math.PI*j/(L-1)));
+    const clickBuf=new AudioBuffer({length:L, numberOfChannels:1, sampleRate:sr}); clickBuf.copyToChannel(tpl.map(v=>v*0.5),0);
+    for(let k=0;k<N;k++){ const t=T0+k*0.25, src=ac.createBufferSource(); src.buffer=clickBuf; src.connect(clickBus()); src.start(t); ts.push(t); }
+    await new Promise(r=>setTimeout(r, Math.max(0, Math.round((T0-ac.currentTime+(N-1)*0.25+0.45)*1000))));
+    const cap=await capStop(), outNow=outLat(); done();
+    const fail=why=>{ say('Aura could not hear the clicks clearly. Turn your speakers up, or hold your headphones to the microphone, then try again.'); return {ok:false, why}; };
+    if(!cap) return fail('nothing captured');
+    const x=cap.buf.getChannelData(0), rts=[];
+    for(const t of ts){ const a=Math.max(0,Math.round((t-cap.t0)*sr)), b=Math.min(x.length-L, a+Math.round(0.32*sr)); let best=-1, bi=-1, sum=0, n=0;
+      for(let i=a;i<b;i++){ let v=0; for(let j=0;j<L;j++) v+=x[i+j]*tpl[j]; v=Math.abs(v); sum+=v; n++; if(v>best){ best=v; bi=i; } }
+      if(n && bi>=0 && best>8*(sum/n)) rts.push(cap.t0+bi/sr-t); }
+    if(rts.length<6) return fail('heard '+rts.length+' of '+N);
+    const srt=rts.slice().sort((p,q)=>p-q), rt=srt[srt.length>>1], spread=srt[srt.length-1]-srt[0], md=rt-outNow;
+    if(spread>0.002) return fail('the clicks disagree by '+(spread*1000).toFixed(1)+' ms');
+    if(!(md>=0&&md<=0.3)) return fail('a delay of '+(md*1000).toFixed(1)+' ms is out of range');
+    micDelayKeep(md, dev); say('Timing set: takes from this microphone are placed '+Math.round(rt*1000)+' ms earlier, to match what you heard.');
+    return {ok:true, rt:+rt.toFixed(5), micDelay:+md.toFixed(5), heard:rts.length, spreadMs:+(spread*1000).toFixed(3), dev}; }
   async function ensureMic(){
     if(micStream) return true;
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ recSay('blocked','Recording is not supported in this browser'); return false; }
@@ -10973,6 +11008,7 @@
     if(vt) vt.addEventListener('click',e=>{ const b=e.target.closest('button[data-vox]'); if(!b||recording) return; voxSelect(b.dataset.vox); }); paintVoxTrack(); }
   ['voxNoticeSave','voxNoticeShellSave'].forEach(id=>{ const b=document.getElementById(id); if(b) b.addEventListener('click',()=>saveProject(false)); });
   syncEl.addEventListener('input',()=>{ syncVal.textContent=syncEl.value+' ms'; });
+  { const tc=document.getElementById('timingCheck'); if(tc) tc.addEventListener('click',()=>{ tc.disabled=true; timingCheck().finally(()=>{ tc.disabled=false; }); }); }   // rc.18
   monitorEl.addEventListener('change',()=>{ if(monitorGain) monitorGain.gain.value=monitorEl.checked?0.9:0; });
   document.getElementById('vibes').addEventListener('click',e=>{ const b=e.target.closest('.vibe'); if(b) applyVibe(b.dataset.k); });
   window.addEventListener('keydown',e=>{
@@ -14567,6 +14603,7 @@
     label($('recBtn'),'Record vocals'); label($('playTake'),'Play your take with the music');
     label($('clearTake'),'Delete your take'); label($('vocalVol'),'Vocal volume');
     label($('sync'),'Nudge vocal timing in milliseconds');
+    label($('timingCheck'),'Check my timing: Aura plays eight clicks and listens for them');
     $('slots').setAttribute('role','list'); $('slots').setAttribute('aria-label','Song arrangement, 32 bars');
     document.querySelectorAll('#slots .slot').forEach(s=>{ s.setAttribute('role','listitem'); s.tabIndex=0;
       s.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); s.click(); } }); });
@@ -14852,6 +14889,7 @@
     micDelaySet(s){ micDelayTest=(s==null?null:+s); return micDelay(); },
     micDelay(){ return micDelay(); },
     latOverride(s){ latTest=(s==null?null:+s); return outLat(); },
+    timingCheck(){ return timingCheck(); },
     // what the speakers get: the master after its limiter, the singer's own beat (its as-is path bypasses the master),
     // and Check my timing's clicks
     loopbackStream(d){ ensureCtx(); const dl=ac.createDelay(1); dl.delayTime.value=Math.max(0,+d||0); const m=ac.createMediaStreamDestination();

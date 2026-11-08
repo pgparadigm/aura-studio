@@ -196,6 +196,7 @@
   body.shell .toast{bottom:var(--toast-bottom)}
 
   .vrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}
+  .tsay{font-size:12px;opacity:.85}   /* rc.18: what Check my timing found */
   .rec{background:linear-gradient(180deg,#ff5c8a,#e0326b);border-color:transparent;font-weight:600;min-width:120px}
   .rec.on{background:linear-gradient(180deg,#ff2d2d,#c40000);animation:pulse 1s infinite}
   @keyframes pulse{50%{box-shadow:0 0 0 6px rgba(255,45,45,.18)}}
