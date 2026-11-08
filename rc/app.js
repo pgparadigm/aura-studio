@@ -1093,6 +1093,14 @@
     if(state==='prompt'){ recSay('ready','Ready. No take yet. Your browser will ask for the microphone when you press Record.'); return; }
     recSay('ready','Ready. No take yet. Press Record to start.');
   }
+  // rc.18 (measured 2026-11-07): a MediaStreamAudioSourceNode made on a newly opened microphone feeds zeros into the graph
+  // before the microphone's sound (52.2 ms on Chrome with the MacBook's microphone, 3 of 3), and the first blocks after can
+  // arrive unevenly (a 10 ms gap after the first 10 ms, in the harness). A take started then began with a hole, and a punch-in's
+  // part started on it. Record starts once a sample has arrived and 100 ms more have passed (a silent input still records:
+  // at most 500 ms of waiting).
+  async function micWarm(){ if(!micAnalyser) return; const b=new Float32Array(micAnalyser.fftSize), t0=performance.now(); let heard=false;
+    while(!heard && performance.now()-t0<500){ micAnalyser.getFloatTimeDomainData(b); for(let i=0;i<b.length;i++) if(b[i]!==0){ heard=true; break; } if(!heard) await new Promise(r=>setTimeout(r,10)); }
+    if(heard) await new Promise(r=>setTimeout(r,100)); }
   async function ensureMic(){
     if(micStream) return true;
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ recSay('blocked','Recording is not supported in this browser'); return false; }
@@ -1207,6 +1215,7 @@
   async function startRecording(){
     if(recording) return;
     if(!(await ensureMic())) return;
+    await micWarm();          // rc.18: the microphone's sound is arriving, steadily, before the take starts
     recMicDelay=micDelay();   // rc.18: the microphone that sings this take
     if(!window.MediaRecorder){ recSay('blocked','Recording is not supported in this browser'); return; }
     recChunks=[]; const mime=pickMime();
@@ -1741,11 +1750,12 @@
      stored on the clip because it is a RELATIONSHIP: move either part and the crossfade has to
      change with them, and a stored number would go stale the moment a clip was dragged.
 
-     Each clip's effective fades become max(its own fade, half the overlap it shares). Half, because
-     both sides ramp: the outgoing part is already falling while the incoming one rises, so a full
-     overlap-length fade on each would dip the sum in the middle. Equal-gain rather than equal-power
-     is deliberate — the two parts are the SAME voice a moment apart, so they correlate, and
-     equal-power would bulge where equal-gain stays level. */
+     rc.18: both sides ramp over the WHOLE overlap, at the same time (rc.13 to rc.17 gave each half of it, one after the
+     other, so mid-join both stood at full: +6 dB for the same voice, +3 dB for two takes, the "bump" rc.17 named). The
+     law follows what is under the join. The same recording at the same alignment (a part split and re-overlapped) is the
+     same samples on both sides, so the hand-over is equal-gain and the sum is the recording itself. Anything else (a
+     punch-in against the take it replaces, two takes in a comp, a part moved against itself) is two different
+     performances: equal-power, so the level holds (g_out^2 + g_in^2 = 1). `law:<id>` and `law:in:<id>` say which. */
   function takeCrossfades(){
     const cf = new Map();
     const ord = take.clips.slice().sort((a,b) => a.at - b.at);
@@ -1755,9 +1765,10 @@
       const ov = aEnd - b.at;
       if(ov <= 0.001) continue;
       // Never longer than either part, or a clip would be entirely inside its own fade.
-      const half = Math.min(ov, takeOutLen(a), takeOutLen(b)) / 2;
-      cf.set(a.id, Math.max(cf.get(a.id) || 0, half));            // a fades OUT over it
-      cf.set('in:' + b.id, Math.max(cf.get('in:' + b.id) || 0, half));   // b fades IN over it
+      const len = Math.min(ov, takeOutLen(a), takeOutLen(b));
+      const pa = takePassOf(a), same = !!pa && pa === takePassOf(b) && Math.abs((a.at - a.from) - (b.at - b.from)) < 1e-6 && takeRateOf(a) === 1 && takeRateOf(b) === 1;
+      if(len > (cf.get(a.id) || 0)){ cf.set(a.id, len); cf.set('law:' + a.id, same ? 'eg' : 'ep'); }               // a fades OUT over it
+      if(len > (cf.get('in:' + b.id) || 0)){ cf.set('in:' + b.id, len); cf.set('law:in:' + b.id, same ? 'eg' : 'ep'); }   // b fades IN over it
     }
     return cf;
   }
@@ -1805,8 +1816,12 @@
       // A crossfade is a fade the singer did not type, so it takes effect only where it is LONGER
       // than the one they did. Asking for a 1s fade and getting 40ms because two parts happen to
       // touch would be the edit overriding the person.
-      const fi = Math.min(Math.max(c.fadeIn || 0, cf.get('in:' + c.id) || 0), outLen / 2);
-      const fo = Math.min(Math.max(c.fadeOut || 0, cf.get(c.id) || 0), outLen / 2);
+      const cfi = cf.get('in:' + c.id) || 0, cfo = cf.get(c.id) || 0;
+      const fi = Math.min(Math.max(c.fadeIn || 0, cfi), outLen / 2);
+      const fo = Math.min(Math.max(c.fadeOut || 0, cfo), outLen / 2);
+      // rc.18: a crossfade between two performances is equal-power (a fade the singer typed stays linear)
+      const epIn = cfi > (c.fadeIn || 0) && cf.get('law:in:' + c.id) === 'ep', epOut = cfo > (c.fadeOut || 0) && cf.get('law:' + c.id) === 'ep';
+      const fadeShape = (u, ep) => ep ? Math.sin(Math.max(0, Math.min(1, u)) * Math.PI / 2) : Math.max(0, Math.min(1, u));
       // rc.17, whole-sample placement only: the gain HOLDS the fade's opening value before its first event. A source started
       // on a whole sample can begin one sample before an event at that same time takes effect, and that sample then played
       // at the node's default gain of 1 (a one-sample click at a crossfaded join, measured: 0.25). Live and the export keep
@@ -1825,8 +1840,8 @@
         const shaped = f => {
           let v = gv * takeEnvAt(env, f);
           const tIn = f * outLen, tOut = outLen - tIn;
-          if(fi > 0 && tIn < fi) v *= tIn / fi;
-          if(fo > 0 && tOut < fo) v *= Math.max(0, tOut / fo);
+          if(fi > 0 && tIn < fi) v *= fadeShape(tIn / fi, epIn);
+          if(fo > 0 && tOut < fo) v *= fadeShape(tOut / fo, epOut);
           return Math.max(0.0001, v);
         };
         // Sample the combined curve at the envelope's own points plus the fade boundaries, so no
@@ -1835,6 +1850,7 @@
         env.forEach(p => marks.add(Math.max(0, Math.min(1, p.t))));
         if(fi > 0) marks.add(Math.min(1, fi / outLen));
         if(fo > 0) marks.add(Math.max(0, 1 - fo / outLen));
+        for(let k = 1; k < 16; k++){ if(epIn) marks.add(Math.min(1, fi / outLen * k / 16)); if(epOut) marks.add(Math.max(0, 1 - fo / outLen * k / 16)); }   // rc.18: the curve, sampled
         const ms = [...marks].sort((a,b) => a-b);
         g.gain.setValueAtTime(shaped(ms[0]), at(ms[0]));
         for(let i = 1; i < ms.length; i++) g.gain.linearRampToValueAtTime(shaped(ms[i]), at(ms[i]));
@@ -1842,9 +1858,13 @@
         // 0.0001 rather than 0: an exponential ramp to true zero is undefined, and a linear ramp
         // from true zero clicks on some devices. This is inaudible and well-behaved on both.
         g.gain.setValueAtTime(fi > 0 ? 0.0001 : gv, when);
-        if(fi > 0) g.gain.linearRampToValueAtTime(gv, when + fi);
+        // rc.18: an equal-power crossfade is 16 straight segments of the curve (ramps, never a value curve: a curve may
+        // not touch another event, and the two fades of a short part meet)
+        if(fi > 0){ if(epIn){ for(let k = 1; k <= 16; k++) g.gain.linearRampToValueAtTime(Math.max(0.0001, gv * fadeShape(k / 16, true)), when + fi * k / 16); }
+                    else g.gain.linearRampToValueAtTime(gv, when + fi); }
         if(fo > 0){ g.gain.setValueAtTime(gv, when + outLen - fo);
-                    g.gain.linearRampToValueAtTime(0.0001, when + outLen); }
+                    if(epOut){ for(let k = 1; k <= 16; k++) g.gain.linearRampToValueAtTime(Math.max(0.0001, gv * fadeShape(1 - k / 16, true)), when + outLen - fo + fo * k / 16); }
+                    else g.gain.linearRampToValueAtTime(0.0001, when + outLen); }
       }
       src.start(when, off, bufLen);
       out.push(src);

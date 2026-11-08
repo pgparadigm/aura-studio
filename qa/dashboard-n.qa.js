@@ -2933,3 +2933,51 @@ export async function r5FileExact() {
   const f0 = await first(); S().latOverride(0.12); const f1 = await first(); setSync(50); const f2 = await first(); setSync(0); S().latOverride(null);
   const want = Math.round(2 * 4 * 60 / bpm * sr);
   return { pass: [f0, f1, f2].every(f => f === want), want, at: [f0, f1, f2], bpm, sr, lat: (S().takePasses()[0] || {}).lat }; }
+// r3. No hole at a punch-in, and the punch-in's own sound starts at the punch point: a steady tone from a SECOND audio
+// context is the microphone (each Record opens it anew, as a device is opened); a take from bar 1, a punch-in at bar 2.
+// No run of exact zeros of 1 ms or more in the dry file between its first and last sound (rc.17: a new source node's
+// start-up zeros were the punch-in's first samples), and the punch-in's part starts within 1 ms of bar 2 (dropping the
+// zeros alone would start it ~50 ms late and lose a singer's attack).
+export async function r3NoHole() {
+  await settle(300); const hooks = !!S().latOverride; if (hooks) { S().latOverride(0); S().micDelaySet(0); }
+  // one second context, made now (WebKit leaves a context made later, away from the gesture, suspended); every Record gets a
+  // new stream from it, so Aura builds a new source node each time, as it does for a device
+  const md = navigator.mediaDevices, orig = md.getUserMedia, o2 = new AudioContext(), others = [o2]; await o2.resume();
+  const osc = o2.createOscillator(), og = o2.createGain(); osc.frequency.value = 330; og.gain.value = 0.3; osc.connect(og); osc.start();
+  md.getUserMedia = async () => { const d = o2.createMediaStreamDestination(); og.connect(d); return d.stream; };
+  const bar2 = 4 * 60 / JSON.parse(S().snapshot()).bpm;
+  try { S().voxSelect('vocals'); cpRulerClick(1); await settle(250); await cpRec(3); await cpRecStop('vocals'); cpRulerClick(2); await settle(250); await cpRec(1.5); await cpRecStop('vocals'); }
+  finally { md.getUserMedia = orig; }
+  const dry = await S().renderDry('vocals'), x = dry.getChannelData(0), sr = dry.sampleRate; let a = 0, b = x.length - 1; while (a < x.length && x[a] === 0) a++; while (b > 0 && x[b] === 0) b--;
+  let run = 0, worst = 0, at = -1; for (let i = a; i <= b; i++) { if (x[i] === 0) { run++; if (run > worst) { worst = run; at = i - run + 1; } } else run = 0; }
+  const ps = S().takePasses(), p1 = ps[1], part = p1 ? S().takeClips().find(c => Math.abs(c.from - p1.from) < 1e-6) : null;
+  others.forEach(o => o.close()); if (hooks) { S().latOverride(null); S().micDelaySet(null); }
+  const lateMs = part ? +((part.at - bar2) * 1000).toFixed(2) : null;
+  return { pass: ps.length === 2 && worst < sr / 1000 && lateMs !== null && lateMs <= 1, passes: ps.length, worstZeroRunMs: +(worst / sr * 1000).toFixed(2), zeroRunAt: +(at / sr).toFixed(4),
+    punchPartLateMs: lateMs, trimmed: (S().lastAlign() || {}).trimmed, hooks }; }
+// r6. A punch-in's joins keep the level flat: the old take and the punch-in are DIFFERENT performances, so across each
+// join the two sides' gains must keep the power whole (g_old^2 + g_new^2 within 1 dB of 1). Each side's gain is read on
+// its own (the other side's parts at clip gain 0) with a steady 0.3 as the microphone. rc.17 faded each side over half the
+// overlap, one after the other, so mid-join both stood at full: +3 dB for different takes (the "bump" rc.17 named).
+export async function r6JoinFlat() {
+  await settle(300); const hooks = !!S().latOverride; if (hooks) { S().latOverride(0); S().micDelaySet(0); }
+  const md = navigator.mediaDevices, orig = md.getUserMedia, o2 = new AudioContext(), others = [o2]; await o2.resume();
+  const dc = o2.createConstantSource(); dc.offset.value = 0.3; dc.start();
+  md.getUserMedia = async () => { const d = o2.createMediaStreamDestination(); dc.connect(d); return d.stream; };
+  const said = [];
+  try { S().voxSelect('vocals'); cpRulerClick(1); await settle(250); await cpRec(5.5); await cpRecStop('vocals'); said.push([S().takePasses().length, ($('recStatus') || {}).textContent || '', JSON.stringify(S().lastAlign() || {}).slice(0, 160)]);
+    cpRulerClick(2); await settle(250); await cpRec(1.2); await cpRecStop('vocals'); said.push([S().takePasses().length, ($('recStatus') || {}).textContent || '', JSON.stringify(S().lastAlign() || {}).slice(0, 160)]); }
+  finally { md.getUserMedia = orig; others.forEach(o => o.close()); }
+  const ps = S().takePasses(); if (ps.length !== 2) { if (hooks) { S().latOverride(null); S().micDelaySet(null); } return { pass: false, why: 'not two passes', passes: ps.length, said }; }
+  const cl = S().takeClips(), inP = c => c.from >= ps[1].from - 1e-6 && c.from < ps[1].to, newIds = cl.filter(inP).map(c => c.id), oldIds = cl.filter(c => !inP(c)).map(c => c.id);
+  const part = cl.find(c => Math.abs(c.from - ps[1].from) < 1e-6), joins = part ? [part.at, part.at + (part.to - part.from)] : [];
+  const render = async () => (await S().renderDry('vocals')).getChannelData(0).slice();
+  const setG = (ids, g) => ids.forEach(id => S().takeGain(id, g));
+  setG(newIds, 0); const ro = await render(); setG(newIds, 1); setG(oldIds, 0); const ri = await render(); setG(oldIds, 1);
+  const sr = window.__auraVocal.audioContext().sampleRate, both = await render();
+  const worst = joins.map(t => { let w = 0, wAt = null; for (let i = Math.max(0, Math.round((t - 0.03) * sr)); i < Math.min(ro.length, Math.round((t + 0.03) * sr)); i++) {
+    const go = ro[i] / 0.3, gn = ri[i] / 0.3; if (go < 0.01 && gn < 0.01) continue; const db = 10 * Math.log10(go * go + gn * gn); if (Math.abs(db) > Math.abs(w)) { w = db; wAt = i / sr; } }
+    return { at: +t.toFixed(4), worstDb: +w.toFixed(2), worstAt: wAt === null ? null : +wAt.toFixed(4) }; });
+  let lin = 0; for (let i = 0; i < both.length; i++) lin = Math.max(lin, Math.abs(both[i] - ro[i] - ri[i]));
+  if (hooks) { S().latOverride(null); S().micDelaySet(null); }
+  return { pass: worst.length === 2 && oldIds.length === 2 && worst.every(j => Math.abs(j.worstDb) <= 1) && lin < 1e-4, joins: worst, linearity: +lin.toExponential(2), oldParts: oldIds.length, newParts: newIds.length }; }

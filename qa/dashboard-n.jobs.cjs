@@ -213,4 +213,6 @@ module.exports = (job, V) => {
   n('rmic-r1Consistent', { steps: [{ fn: 'r1Consistent' }] });
   n('rmic-r2KeptTiming', { steps: [{ fn: 'r2KeptTiming' }] });
   n('rmic-r5FileExact', { steps: [{ fn: 'r5FileExact' }] });
+  n('rmic-r3NoHole', { steps: [{ fn: 'r3NoHole' }] });
+  n('rmic-r6JoinFlat', { steps: [{ fn: 'r6JoinFlat' }] });
 };
