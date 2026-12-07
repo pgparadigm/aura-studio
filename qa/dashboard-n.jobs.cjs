@@ -235,6 +235,8 @@ module.exports = (job, V) => {
   n('mt-mt9Make+reload+mt9Back', { steps: [{ fn: 'mt9Make', setup: true }, { reload: true }, { fn: 'mt9Back' }] });
   n('mt-mt10Another@1440', { steps: [{ fn: 'mt10Another' }] });
   n('mt-mt10Another@390', { vp: [390, 844], steps: [{ fn: 'mt10Another' }] });
+  n('mt-mt11NoMidRenderWiring', { steps: [{ fn: 'mt11NoMidRenderWiring' }] });
+  n('mt-mt12PiecesWhole', { steps: [{ fn: 'mt12PiecesWhole' }] });
   // rc.18 visual and functional lock (ids start vl-)
   each('vl1DoorsLand');
   n('vl-vl2MadeBeatReads@1440', { steps: [{ fn: 'vl2MadeBeatReads' }] });

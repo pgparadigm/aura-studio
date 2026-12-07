@@ -74,6 +74,17 @@ first):
   report is still late. And Record does not start a take on a sound engine that is not running (WebKit keeps one
   suspended without a person's gesture): it says "Aura's sound did not start" at once, instead of "That take could not
   be read" after the singing.
+- **The beat maker cannot crash Safari's tab the way it could.** WebKit's offline renderer crashed twice on 2026-12-07 while
+  making a beat (both reports: a race in its summing junctions while the graph was changed from JavaScript mid-render, which
+  the generator did every 4 s). The beat now renders in pieces that are wired whole before they render and never touched
+  while they do (the 808 whole, the rest in 4-bar pieces added together): a beat takes 4.3 s in WebKit, 8.9 s in Chromium
+  (3.1 and 6.3 before). On the way: one raw sample at a hat's start was the loudest in a beat (a gain sits at full until its
+  first instruction), so the whole beat came out 3.3 dB down; every envelope and pitch now starts at its first value.
+  Against one long render the pieces match to -79 dB or better part by part; the one difference left is the bell's phase in
+  notes that start exactly on a whole second (the engines start an FM note exactly on a sample by another path): same
+  sample, same level.
+- **Making a beat starts Aura's sound in the click.** WebKit starts a sound engine only within a person's gesture, and a
+  beat takes seconds to make: started afterwards, the engine stayed off and the first take had nothing to record.
 
 ## 13.9.0-rc.17 — the pro hand-off: lossless recording, dry comped takes, comping
 

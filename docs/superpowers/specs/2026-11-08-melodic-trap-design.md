@@ -23,7 +23,13 @@ editable on the grid. Its controls are the three choices and Make another.
 
 1. **`rc/beatgen.js`**, `window.AuraBeatGen` (no DOM, no network, loaded before `app.js` like the knowledge modules):
    `score(opts)` → the whole 64 bars as events, pure and deterministic from a seed; `render(score, {rate, only})` → an
-   `AudioBuffer` from an `OfflineAudioContext` (`only` renders one part, for the checks). No compressor or limiter
+   `AudioBuffer` (`only` renders one part, for the checks). **Corrected 2026-12-07:** it renders in offline contexts that
+   are wired whole before they render and never touched while they do: the 808 in one context (its saturator is not
+   linear), everything else in 4-bar pieces, each starting on a render block of the whole, 2048 samples before its first
+   note, with a 3.5 s tail, added into the whole. The first version paused one long render every 4 s to wire in the next
+   notes, and WebKit's offline renderer crashed twice on that (a race in its summing junctions, `__cxa_pure_virtual` in
+   `AudioSummingJunction::updateRenderingState`). Every envelope and pitch starts at its note's first value (a parameter
+   sits at its default until its first instruction, and one raw sample was the loudest in the beat). No compressor or limiter
    (no lookahead, so nothing is late); the finished render is scaled by one factor to a peak of −1 dBFS.
 2. **The sheet** `#beatSheet`, built like Create something: Feel (Dark, Emotional, Dreamy), Tempo (130, 140, 150, counted
    the way FL counts trap), Key (Aura picks, or one of the 12 minor keys); **Make the beat** and **Not now**. While it

@@ -15,6 +15,9 @@
 // once, outside iCloud, at ~/.local/share/aura-qa (override with AURA_QA_PW). See docs/QA-RUNNER.md.
 'use strict';
 const path = require('path'), fs = require('fs'), http = require('http');
+// 2026-12-07: macOS purges ~/Library/Caches when the disk is nearly full (com.apple.cache_delete.CriticalPurge, disk 95%):
+// it deleted the test browsers mid-run. They live beside the runner instead; an explicit PLAYWRIGHT_BROWSERS_PATH still wins.
+if (!process.env.PLAYWRIGHT_BROWSERS_PATH) { const b = path.join(process.env.HOME, '.local/share/aura-qa/browsers'); if (fs.existsSync(b)) process.env.PLAYWRIGHT_BROWSERS_PATH = b; }
 const PW = process.env.AURA_QA_PW || path.join(process.env.HOME, '.local/share/aura-qa/node_modules/playwright-core');
 const { chromium, webkit } = require(PW);
 

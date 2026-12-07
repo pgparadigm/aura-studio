@@ -1260,6 +1260,7 @@
     document.body.classList.toggle('recording-now',on); }   // background motion drops back while recording
   async function startRecording(){
     if(recording) return;
+    try{ ensureCtx(); }catch(e){}   // rc.18: in the click, before any wait (WebKit starts a sound engine only within the gesture)
     if(!(await ensureMic())) return;
     // rc.18: a take is only started on a running sound engine. WebKit keeps a context suspended without a person's
     // gesture, and a loaded machine can be slow to start one; recording on a stopped engine captured nothing and said so
@@ -5342,7 +5343,9 @@
     w.addEventListener('keydown',e=>{ if(e.key==='Tab') trapTab(w,e); });
     document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&w.classList.contains('on')){ e.preventDefault(); closeBeatSheet(); } });
     const go=document.getElementById('bsGo');
-    if(go) go.addEventListener('click',async()=>{ if(beatBusy) return; beatBusy=true; renderBeatSheet();
+    // rc.18: the sound engine is started in the click itself. WebKit starts one only within a person's gesture, and the
+    // beat takes seconds to make: started after it, the engine stayed off and the first take had no sound to record.
+    if(go) go.addEventListener('click',async()=>{ if(beatBusy) return; try{ ensureCtx(); }catch(e){} beatBusy=true; renderBeatSheet();
       const say=document.getElementById('bsSay'); if(say) say.textContent='Making your beat on this device: 64 bars, rendered, then loaded as the song. This takes a few seconds.';
       try{ await makeBeat(beatChoice); beatBusy=false; renderBeatSheet(); closeBeatSheet(); }
       catch(e){ console.error(e); beatBusy=false; renderBeatSheet(); if(say) say.textContent='Aura could not make the beat in this browser ('+(e&&e.message||e)+'). Nothing has changed.'; } });

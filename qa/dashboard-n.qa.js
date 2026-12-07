@@ -3399,3 +3399,29 @@ export async function vl6PianoHint() {
   const r = h.getBoundingClientRect();
   let clipR = innerWidth, clipL = 0, a = h.parentElement; while (a && a !== document.body) { const cs = getComputedStyle(a); if (/(auto|scroll|hidden)/.test(cs.overflowX)) { const q = a.getBoundingClientRect(); clipR = Math.min(clipR, q.right); clipL = Math.max(clipL, q.left); } a = a.parentElement; }
   return { pass: r.left >= clipL - 0.5 && r.right <= clipR + 0.5 && r.width > 100, left: Math.round(r.left), right: Math.round(r.right), clipL: Math.round(clipL), clipR: Math.round(clipR), vw: innerWidth }; }
+// mt11. The beat renderer never changes its graph while a render runs. WebKit's offline renderer crashed twice on
+// 2026-12-07 (both reports: thread "offline renderer", __cxa_pure_virtual in AudioSummingJunction::updateRenderingState,
+// from handleDirtyAudioSummingJunctions): the race is between the renderer and connections made from JavaScript while it
+// runs, and the generator made them every 4 s (it paused the render and wired in the next notes). Here every
+// OfflineAudioContext the generator makes is watched: no suspend() is asked for, and no connect() reaches a context whose
+// render has started.
+export async function mt11NoMidRenderWiring() {
+  if (!G() || !G().render) return { pass: false, why: 'no render' };
+  const OAC = window.OfflineAudioContext, NP = AudioNode.prototype, conn = NP.connect, sus = OAC.prototype.suspend, sr = OAC.prototype.startRendering;
+  const started = new WeakSet(); let suspends = 0, lateConnects = 0, renders = 0;
+  OAC.prototype.suspend = function () { suspends++; return sus.apply(this, arguments); };
+  OAC.prototype.startRendering = function () { started.add(this); renders++; return sr.apply(this, arguments); };
+  NP.connect = function () { if (this.context && started.has(this.context)) lateConnects++; return conn.apply(this, arguments); };
+  let ok = false; try { const s = G().score(MT_OPTS); const b = await G().render(s, { rate: 48000 }); ok = b && b.length === Math.round(s.lengthSec * 48000) + 96000; }
+  finally { OAC.prototype.suspend = sus; OAC.prototype.startRendering = sr; NP.connect = conn; }
+  return { pass: ok && suspends === 0 && lateConnects === 0 && renders >= 1, suspends, lateConnects, renders, rendered: ok }; }
+// mt12. Rendered in pieces, the beat is the beat rendered whole: the hats and the 808 (the parts a piece's edge can touch:
+// many short notes, a saturator) match a one-context render to -60 dBFS. Found 2026-12-07: a note moved into a piece is
+// placed a floating-point hair earlier against its first gain instruction, and a gain sits at full until its first
+// instruction, so one raw sample sounded (a spike at 82.5 s); the render, scaled to its loudest sample, came out 3.3 dB down.
+export async function mt12PiecesWhole() {
+  if (!G() || !G().render) return { pass: false, why: 'no render' };
+  const s = G().score(MT_OPTS), rows = {};
+  for (const part of ['hat', 'bass']) { const whole = await G().render(s, { rate: 48000, only: part, pieceBars: 64 }), pieces = await G().render(s, { rate: 48000, only: part });
+    const d = mtMaxDiff(whole, pieces); rows[part] = d ? +mtDb(d).toFixed(1) : null; }
+  return { pass: Object.values(rows).every(v => v === null || v <= -60), maxDiffDb: rows }; }

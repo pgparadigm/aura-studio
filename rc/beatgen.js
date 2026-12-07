@@ -144,7 +144,7 @@
   // No compressor or limiter anywhere (they look ahead, so they delay what passes through); the finished render is
   // scaled by one factor to a peak of -1 dBFS. Noise and the reverb's impulse come from the seed, so a score renders to
   // the same samples every time. `only` renders a list of parts (the checks hear one part at a time).
-  const TAIL = 2, PEAK = Math.pow(10, -1 / 20);
+  const TAIL = 2, PEAK = Math.pow(10, -1 / 20), PIECE_BARS = 4, PIECE_TAIL = 3.5, PIECE_LEAD = 2048;
   const hz = m => 440 * Math.pow(2, (m - 69) / 12);
   const DRIVE = { dark: 3.2, emotional: 2.4, dreamy: 1.8 };
   function driveCurve(k) { const n = 2048, c = new Float32Array(n), norm = Math.tanh(k); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(k * x) / norm; } return c; }
@@ -156,89 +156,120 @@
   async function render(sc, opts) {
     opts = opts || {};
     const rate = opts.rate || 48000, only = opts.only ? new Set([].concat(opts.only)) : null, want = k => !only || only.has(k);
-    const spb = 60 / sc.bpm, len = Math.round(sc.lengthSec * rate) + TAIL * rate;
-    const ctx = new OfflineAudioContext(2, len, rate), T = b => b * spb;
-    const noise = noiseBuffer(ctx, sc.seed, 1.5), rn = rngOf(sc.seed, 131);
-    const out = ctx.createGain(); out.gain.value = 1; out.connect(ctx.destination);
-    const drums = ctx.createGain(); drums.gain.value = 0.9; drums.connect(out);
-    const verb = ctx.createConvolver(); verb.normalize = true; verb.buffer = impulse(ctx, sc.seed, 2.2);
-    const verbBack = ctx.createGain(); verbBack.gain.value = 0.32; verb.connect(verbBack); verbBack.connect(out);
-    // the 808's own bus: gain into the saturator (4x oversampled), then a gentle top cut
-    const b808 = ctx.createGain(); b808.gain.value = 0.9;
-    const sat = ctx.createWaveShaper(); sat.curve = driveCurve(DRIVE[sc.feel] || 2.4); sat.oversample = '4x';
-    const b808lp = ctx.createBiquadFilter(); b808lp.type = 'lowpass'; b808lp.frequency.value = 5200; b808lp.Q.value = 0.5;
-    const b808out = ctx.createGain(); b808out.gain.value = 0.62; b808.connect(sat); sat.connect(b808lp); b808lp.connect(b808out); b808out.connect(out);
-    // the music (pad, lead, counter-line): opened from a filtered intro into the first hook, closed again over the outro
-    const music = ctx.createGain(); music.gain.value = 0.55;
-    const mlp = ctx.createBiquadFilter(); mlp.type = 'lowpass'; mlp.Q.value = 0.7;
-    mlp.frequency.setValueAtTime(900, 0); mlp.frequency.exponentialRampToValueAtTime(14000, T(32));
-    mlp.frequency.setValueAtTime(14000, T(224)); mlp.frequency.exponentialRampToValueAtTime(1200, T(256));
-    music.connect(mlp); mlp.connect(out);
-    const mverb = ctx.createGain(); mverb.gain.value = 0.5; mlp.connect(mverb); mverb.connect(verb);
-    // a dotted-eighth echo on the lead
-    const dly = ctx.createDelay(2); dly.delayTime.value = T(0.75); const fb = ctx.createGain(); fb.gain.value = 0.32;
-    const dlp = ctx.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 3800; const dsend = ctx.createGain(); dsend.gain.value = 0.22;
-    dsend.connect(dly); dly.connect(dlp); dlp.connect(fb); fb.connect(dly); dlp.connect(music);
-
-    const env = (g, t, peak, a, d) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0008, t + a + d); };
-    const noiseHit = (t, dur, type, f, q, peak, a, d, dest, pan) => {
-      const src = ctx.createBufferSource(); src.buffer = noise; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
-      const g = ctx.createGain(); env(g, t, peak, a, d); src.connect(fl); fl.connect(g);
-      if (pan) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(dest); } else g.connect(dest);
-      src.start(t, rn() * 1.2, dur); src.stop(t + dur); return g; };
-    const P = sc.parts, items = [], add = (t, make) => items.push({ t, make });
-    if (want('kick')) for (const e of P.kick) add(T(e.b), () => { const t = T(e.b), o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.09); env(g, t, 0.95 * e.v, 0.002, 0.26);
-      o.connect(g); g.connect(drums); o.start(t); o.stop(t + 0.32); noiseHit(t, 0.012, 'highpass', 2500, 0.7, 0.18 * e.v, 0.0005, 0.008, drums); });
-    if (want('snare')) for (const e of P.snare) add(T(e.b), () => { const t = T(e.b);
-      const sg = noiseHit(t, 0.26, 'bandpass', 1900, 0.8, 0.55 * e.v, 0.001, 0.19, drums); const s2 = ctx.createGain(); s2.gain.value = 0.2; sg.connect(s2); s2.connect(verb);
-      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(190, t); o.frequency.exponentialRampToValueAtTime(150, t + 0.08);
-      env(g, t, 0.4 * e.v, 0.001, 0.1); o.connect(g); g.connect(drums); o.start(t); o.stop(t + 0.14); });
-    if (want('clap')) for (const e of P.clap) add(T(e.b), () => { const t = T(e.b);
-      for (const [dt, lv] of [[0, 0.5], [0.011, 0.45], [0.022, 0.6]]) noiseHit(t + dt, dt === 0.022 ? 0.2 : 0.02, 'bandpass', 1250, 1.1, lv * e.v, 0.0008, dt === 0.022 ? 0.15 : 0.012, drums); });
-    if (want('hat')) for (const e of P.hat) add(T(e.b), () => { const t = T(e.b), d = e.roll ? 0.022 : 0.042;
-      noiseHit(t, d + 0.02, 'highpass', 7200, 0.9, 0.3 * e.v, 0.0008, d, drums, e.roll ? 0.12 : -0.08); });
-    if (want('openhat')) for (const e of P.openhat) add(T(e.b), () => noiseHit(T(e.b), 0.34, 'highpass', 6500, 0.8, 0.26 * e.v, 0.002, 0.28, drums, 0.15));
-    if (want('bass')) for (const e of P.bass) add(T(e.b), () => {
-      const t = T(e.b), dur = T(e.d), o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), g2 = ctx.createGain();
+    const spb = 60 / sc.bpm, len = Math.round(sc.lengthSec * rate) + TAIL * rate, T = b => b * spb;
+    const rn = rngOf(sc.seed, 131), P = sc.parts, voice = sc.feel === 'dark' ? 'bell' : sc.feel === 'dreamy' ? 'keys' : 'pluck';
+    // The music's filter, by absolute time: opened from a filtered intro into the first hook, closed again over the outro.
+    const mlpAt = x => x <= 0 ? 900 : x < T(32) ? 900 * Math.pow(14000 / 900, x / T(32)) : x < T(224) ? 14000
+      : x < T(256) ? 14000 * Math.pow(1200 / 14000, (x - T(224)) / (T(256) - T(224))) : 1200;
+    // One graph: its own context and only the buses it needs (the 808's has the 808 bus; a piece has the rest). A is its
+    // start in the beat (seconds, on a render block of the whole).
+    function piece(n, A, is808) {
+      const ctx = new OfflineAudioContext(2, n, rate), g = { ctx };
+      const out = ctx.createGain(); out.gain.value = 1; out.connect(ctx.destination);
+      if (is808) {
+        // the 808's own bus: gain into the saturator (4x oversampled), then a gentle top cut
+        g.b808 = ctx.createGain(); g.b808.gain.value = 0.9;
+        const sat = ctx.createWaveShaper(); sat.curve = driveCurve(DRIVE[sc.feel] || 2.4); sat.oversample = '4x';
+        const b808lp = ctx.createBiquadFilter(); b808lp.type = 'lowpass'; b808lp.frequency.value = 5200; b808lp.Q.value = 0.5;
+        const b808out = ctx.createGain(); b808out.gain.value = 0.62; g.b808.connect(sat); sat.connect(b808lp); b808lp.connect(b808out); b808out.connect(out);
+        return g; }
+      g.noise = noiseBuffer(ctx, sc.seed, 1.5);
+      g.drums = ctx.createGain(); g.drums.gain.value = 0.9; g.drums.connect(out);
+      g.verb = ctx.createConvolver(); g.verb.normalize = true; g.verb.buffer = impulse(ctx, sc.seed, 2.2);
+      const verbBack = ctx.createGain(); verbBack.gain.value = 0.32; g.verb.connect(verbBack); verbBack.connect(out);
+      // the music (pad, lead, counter-line) through the filter's sweep, as the whole beat has it from this piece's start
+      g.music = ctx.createGain(); g.music.gain.value = 0.55;
+      const mlp = ctx.createBiquadFilter(); mlp.type = 'lowpass'; mlp.Q.value = 0.7; const f = mlp.frequency;
+      f.setValueAtTime(mlpAt(A), 0);
+      if (A < T(32)) f.exponentialRampToValueAtTime(14000, T(32) - A);
+      if (A < T(224)) f.setValueAtTime(14000, Math.max(0, T(224) - A));
+      if (A < T(256)) f.exponentialRampToValueAtTime(1200, T(256) - A);
+      g.music.connect(mlp); mlp.connect(out);
+      const mverb = ctx.createGain(); mverb.gain.value = 0.5; mlp.connect(mverb); mverb.connect(g.verb);
+      // a dotted-eighth echo on the lead
+      const dly = ctx.createDelay(2); dly.delayTime.value = T(0.75); const fb = ctx.createGain(); fb.gain.value = 0.32;
+      const dlp = ctx.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 3800; g.dsend = ctx.createGain(); g.dsend.gain.value = 0.22;
+      g.dsend.connect(dly); dly.connect(dlp); dlp.connect(fb); fb.connect(dly); dlp.connect(g.music);
+      return g; }
+    // A gain is at full until its first instruction; a note's source can begin a sample before an instruction placed at
+    // the same time (floating point), and that one raw sample was the loudest in the beat (2026-12-07). So it starts silent.
+    const env = (gn, t, peak, a, d) => { gn.gain.value = 0; gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(peak, t + a); gn.gain.exponentialRampToValueAtTime(0.0008, t + a + d); };
+    const noiseHit = (g, t, dur, type, f, q, peak, a, d, dest, pan) => { const ctx = g.ctx;
+      const src = ctx.createBufferSource(); src.buffer = g.noise; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+      const gn = ctx.createGain(); env(gn, t, peak, a, d); src.connect(fl); fl.connect(gn);
+      if (pan) { const p = ctx.createStereoPanner(); p.pan.value = pan; gn.connect(p); p.connect(dest); } else gn.connect(dest);
+      src.start(t, rn() * 1.2, dur); src.stop(t + dur); return gn; };
+    // Every note: its start in the beat (seconds) and a maker that builds it into a piece's graph at time t there.
+    const items = [], add = (at, make, whole) => items.push({ at, make, whole: !!whole });
+    if (want('kick')) for (const e of P.kick) add(T(e.b), (g, t) => { const ctx = g.ctx, o = ctx.createOscillator(), gn = ctx.createGain();
+      o.frequency.value = 165; o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.09); env(gn, t, 0.95 * e.v, 0.002, 0.26);
+      o.connect(gn); gn.connect(g.drums); o.start(t); o.stop(t + 0.32); noiseHit(g, t, 0.012, 'highpass', 2500, 0.7, 0.18 * e.v, 0.0005, 0.008, g.drums); });
+    if (want('snare')) for (const e of P.snare) add(T(e.b), (g, t) => { const ctx = g.ctx;
+      const sg = noiseHit(g, t, 0.26, 'bandpass', 1900, 0.8, 0.55 * e.v, 0.001, 0.19, g.drums); const s2 = ctx.createGain(); s2.gain.value = 0.2; sg.connect(s2); s2.connect(g.verb);
+      const o = ctx.createOscillator(), gn = ctx.createGain(); o.type = 'triangle'; o.frequency.value = 190; o.frequency.setValueAtTime(190, t); o.frequency.exponentialRampToValueAtTime(150, t + 0.08);
+      env(gn, t, 0.4 * e.v, 0.001, 0.1); o.connect(gn); gn.connect(g.drums); o.start(t); o.stop(t + 0.14); });
+    if (want('clap')) for (const e of P.clap) add(T(e.b), (g, t) => {
+      for (const [dt, lv] of [[0, 0.5], [0.011, 0.45], [0.022, 0.6]]) noiseHit(g, t + dt, dt === 0.022 ? 0.2 : 0.02, 'bandpass', 1250, 1.1, lv * e.v, 0.0008, dt === 0.022 ? 0.15 : 0.012, g.drums); });
+    if (want('hat')) for (const e of P.hat) add(T(e.b), (g, t) => { const d = e.roll ? 0.022 : 0.042;
+      noiseHit(g, t, d + 0.02, 'highpass', 7200, 0.9, 0.3 * e.v, 0.0008, d, g.drums, e.roll ? 0.12 : -0.08); });
+    if (want('openhat')) for (const e of P.openhat) add(T(e.b), (g, t) => noiseHit(g, t, 0.34, 'highpass', 6500, 0.8, 0.26 * e.v, 0.002, 0.28, g.drums, 0.15));
+    if (want('bass')) for (const e of P.bass) add(T(e.b), (g, t) => { const ctx = g.ctx;
+      const dur = T(e.d), o = ctx.createOscillator(), o2 = ctx.createOscillator(), gn = ctx.createGain(), g2 = ctx.createGain();
       for (const [osc, mul] of [[o, 1], [o2, 2]]) {
+        osc.frequency.value = hz(Number.isFinite(e.g) ? e.g : e.p) * mul;   // every parameter starts at its note's first value
         if (Number.isFinite(e.g)) { osc.frequency.setValueAtTime(hz(e.g) * mul, t); osc.frequency.exponentialRampToValueAtTime(hz(e.p) * mul, t + T(e.gd)); }
         else osc.frequency.setValueAtTime(hz(e.p) * mul, t);
       }
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.9 * e.v, t + 0.004); g.gain.setTargetAtTime(0.55 * e.v, t + 0.004, 0.9);
-      g.gain.setValueAtTime(0.55 * e.v, t + dur); g.gain.linearRampToValueAtTime(0, t + dur + 0.05);
-      g2.gain.value = 0.12; o.connect(g); o2.connect(g2); g2.connect(g); g.connect(b808);
-      o.start(t); o2.start(t); o.stop(t + dur + 0.06); o2.stop(t + dur + 0.06); });
-    if (want('pad')) for (const e of P.pad) add(T(e.b), () => { const t = T(e.b), dur = T(e.d);
-      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1500; f.Q.value = 0.4; const g = ctx.createGain();
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.1 * e.v, t + 0.35); g.gain.setValueAtTime(0.1 * e.v, t + dur - 0.05); g.gain.linearRampToValueAtTime(0, t + dur + 0.5);
-      f.connect(g); g.connect(music);
-      e.ps.forEach((m, i) => { for (const det of [-7, 7]) { const o = ctx.createOscillator(), p = ctx.createStereoPanner(); o.type = 'sawtooth'; o.frequency.value = hz(m); o.detune.value = det;
+      gn.gain.value = 0; gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.9 * e.v, t + 0.004); gn.gain.setTargetAtTime(0.55 * e.v, t + 0.004, 0.9);
+      gn.gain.setValueAtTime(0.55 * e.v, t + dur); gn.gain.linearRampToValueAtTime(0, t + dur + 0.05);
+      g2.gain.value = 0.12; o.connect(gn); o2.connect(g2); g2.connect(gn); gn.connect(g.b808);
+      o.start(t); o2.start(t); o.stop(t + dur + 0.06); o2.stop(t + dur + 0.06); }, true);   // whole: one saturator hears every 808 note
+    if (want('pad')) for (const e of P.pad) add(T(e.b), (g, t) => { const ctx = g.ctx, dur = T(e.d);
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1500; f.Q.value = 0.4; const gn = ctx.createGain();
+      gn.gain.value = 0; gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.1 * e.v, t + 0.35); gn.gain.setValueAtTime(0.1 * e.v, t + dur - 0.05); gn.gain.linearRampToValueAtTime(0, t + dur + 0.5);
+      f.connect(gn); gn.connect(g.music);
+      e.ps.forEach(m => { for (const det of [-7, 7]) { const o = ctx.createOscillator(), p = ctx.createStereoPanner(); o.type = 'sawtooth'; o.frequency.value = hz(m); o.detune.value = det;
         p.pan.value = det < 0 ? -0.45 : 0.45; o.connect(p); p.connect(f); o.start(t); o.stop(t + dur + 0.55); } }); });
-    const voice = sc.feel === 'dark' ? 'bell' : sc.feel === 'dreamy' ? 'keys' : 'pluck';
-    const lead = (e, lv) => { const t = T(e.b), f0 = hz(e.p), g = ctx.createGain();
+    const lead = (g, t, e) => { const ctx = g.ctx, lv = e.v, f0 = hz(e.p), gn = ctx.createGain();
       if (voice === 'bell') { const c = ctx.createOscillator(), m = ctx.createOscillator(), mg = ctx.createGain(); m.frequency.value = f0 * 3.5;
-        mg.gain.setValueAtTime(f0 * 2.2, t); mg.gain.exponentialRampToValueAtTime(f0 * 0.05, t + 0.6); m.connect(mg); mg.connect(c.frequency); c.frequency.value = f0;
-        env(g, t, 0.22 * lv, 0.002, 1.3); c.connect(g); c.start(t); m.start(t); c.stop(t + 1.4); m.stop(t + 1.4); }
+        mg.gain.value = f0 * 2.2; mg.gain.setValueAtTime(f0 * 2.2, t); mg.gain.exponentialRampToValueAtTime(f0 * 0.05, t + 0.6); m.connect(mg); mg.connect(c.frequency); c.frequency.value = f0;
+        env(gn, t, 0.22 * lv, 0.002, 1.3); c.connect(gn); c.start(t); m.start(t); c.stop(t + 1.4); m.stop(t + 1.4); }
       else if (voice === 'keys') { const a = ctx.createOscillator(), b = ctx.createOscillator(), bg = ctx.createGain(); a.type = 'triangle'; a.frequency.value = f0; b.frequency.value = f0 * 2; bg.gain.value = 0.3;
-        env(g, t, 0.24 * lv, 0.012, 1.5); a.connect(g); b.connect(bg); bg.connect(g); a.start(t); b.start(t); a.stop(t + 1.6); b.stop(t + 1.6); }
+        env(gn, t, 0.24 * lv, 0.012, 1.5); a.connect(gn); b.connect(bg); bg.connect(gn); a.start(t); b.start(t); a.stop(t + 1.6); b.stop(t + 1.6); }
       else { const o = ctx.createOscillator(), f = ctx.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.value = f0; f.type = 'lowpass'; f.Q.value = 2;
-        f.frequency.setValueAtTime(4200, t); f.frequency.exponentialRampToValueAtTime(700, t + 0.28); env(g, t, 0.17 * lv, 0.002, 0.62);
-        o.connect(f); f.connect(g); o.start(t); o.stop(t + 0.7); }
-      g.connect(music); g.connect(dsend); };
-    if (want('lead')) for (const e of P.lead) add(T(e.b), () => lead(e, e.v));
-    if (want('counter')) for (const e of P.counter) add(T(e.b), () => lead(e, e.v));
-    // Each note is made just before it plays: the render pauses every 4 s and makes the next 4 s of notes. A note made
-    // early stays in the graph and is visited on every block until it starts (5,000 notes x 112 s made this 89 s long).
-    items.sort((a, c) => a.t - c.t);
-    const W = 4, LEAD = 0.25, secs = len / rate; let next = 0;
-    const makeUntil = until => { while (next < items.length && items[next].t < until) items[next++].make(); };
-    makeUntil(W + LEAD);
-    for (let k = 1; k * W < secs; k++) ctx.suspend(k * W).then(() => { makeUntil((k + 1) * W + LEAD); ctx.resume(); });
-
-    const buf = await ctx.startRendering();
-    let peak = 0; for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > peak) peak = a; } }
-    if (peak > 0) { const k = PEAK / peak; for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= k; } }
+        f.frequency.value = 4200; f.frequency.setValueAtTime(4200, t); f.frequency.exponentialRampToValueAtTime(700, t + 0.28); env(gn, t, 0.17 * lv, 0.002, 0.62);
+        o.connect(f); f.connect(gn); o.start(t); o.stop(t + 0.7); }
+      gn.connect(g.music); gn.connect(g.dsend); };
+    if (want('lead')) for (const e of P.lead) add(T(e.b), (g, t) => lead(g, t, e));
+    if (want('counter')) for (const e of P.counter) add(T(e.b), (g, t) => lead(g, t, e));
+    items.sort((a, c) => a.at - c.at);
+    // Rendered in pieces of PIECE_BARS bars, each a context of its own wired whole before it renders and never touched while
+    // it does: WebKit's offline renderer crashed (2026-12-07, a race in its summing junctions) when the graph was changed
+    // from JavaScript during a render, which the generator did every 4 s. Each piece renders its notes plus a tail long
+    // enough for the reverb, the echo and the releases, and is added into the whole at its own sample. A note sits on the
+    // same sample as in one render (the piece starts on a render block of the whole; the note is placed relative to it). The pieces stay
+    // small so each render visits few notes (5,000 notes in one graph made a render 89 s long).
+    const buf = new AudioBuffer({ length: len, numberOfChannels: 2, sampleRate: rate }), L = buf.getChannelData(0), R = buf.getChannelData(1);
+    const pieceSecs = T(4 * (opts.pieceBars || PIECE_BARS)), musicEnd = sc.lengthSec;
+    const addIn = (b, off) => { const bl = b.getChannelData(0), br = b.getChannelData(1), m = Math.min(b.length, len - off); for (let i = 0; i < m; i++) { L[off + i] += bl[i]; R[off + i] += br[i]; } };
+    // The 808 is rendered whole, in a context of its own wired before it renders: its saturator is not linear, and two
+    // notes saturated in two pieces and then added reached twice the level one saturator allows at the join (a peak the
+    // music never had; the whole render was scaled down around it). It is ~140 notes, so one graph stays small.
+    const whole = items.filter(i => i.whole), rest = items.filter(i => !i.whole);
+    if (whole.length) { const g = piece(len, 0, true); for (const it of whole) it.make(g, it.at); addIn(await g.ctx.startRendering(), 0); }
+    let next = 0;
+    for (let p0 = 0; p0 < musicEnd - 1e-9; p0 += pieceSecs) {
+      // a piece starts on a 128-sample render block of the whole: the engines handle a note by its place in the block, so a
+      // piece started mid-block rendered its notes differently (-4 dB against one render); on a block, -266 dB (identical)
+      // ...and it begins PIECE_LEAD samples before its first note: a note whose modulation starts in a context's first render
+      // block rendered differently (the bell's FM, -24 dB at every piece that opens on a note)
+      const off = Math.max(0, Math.floor((p0 * rate - PIECE_LEAD) / 128) * 128), A = off / rate, last = p0 + pieceSecs >= musicEnd - 1e-9;
+      const n = Math.min(len - off, Math.round((Math.min(p0 + pieceSecs, musicEnd) - A + PIECE_TAIL) * rate)), g = piece(last ? len - off : n, A);
+      while (next < rest.length && (last || rest[next].at < p0 + pieceSecs)) { rest[next].make(g, rest[next].at - A); next++; }
+      addIn(await g.ctx.startRendering(), off);
+    }
+    let peak = 0; for (const d of [L, R]) for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > peak) peak = a; }
+    if (peak > 0) { const k = PEAK / peak; for (const d of [L, R]) for (let i = 0; i < d.length; i++) d[i] *= k; }
     return buf;
   }
 
