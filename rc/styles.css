@@ -778,6 +778,10 @@
   .refbtn.sndrec{background:linear-gradient(180deg,var(--violet-500),var(--violet-700));
     border-color:var(--violet-400);color:#fff;font-weight:600}
   .refbtn.sndrec .recdot{color:var(--rec,#FF6B9A)}
+  /* rc.18: a sheet's main action (Make the beat, Create it) filled like Record a sound; Not now stays quiet */
+  .refbtn.primary{background:linear-gradient(180deg,var(--violet-500),var(--violet-700));border-color:var(--violet-400);color:#fff;font-weight:600}
+  .refbtn.primary:hover{border-color:var(--magenta-300)}
+  .refbtn.primary:disabled{opacity:.62;cursor:progress}
   .refbtn.sndrec:hover{border-color:var(--violet-300,#c9b6ff)}
   .refbtn.sndrec.on{background:rgba(255,107,154,.18);border-color:#FF6B9A;color:#FFD7E4}
   /* Pads wrap and never shrink below a thumb. A 4-across grid at 320px still leaves 60px per pad. */
@@ -1414,6 +1418,8 @@
     .prhead h3{position:sticky;left:0;z-index:1;background:linear-gradient(90deg,var(--surface-1) 78%,transparent);
       padding-right:var(--space-2)}
     .prhead .hint{display:none}
+    /* rc.18: the first hint pinned to the roll's left edge: centred on a roll wider than the phone it ran off the right */
+    .prempty{left:8px;transform:none;max-width:min(36ch,calc(100vw - 132px))}
     .prhead .ctrl{padding-block:2px}
     /* Guided keeps its rail on phones — but the rail is progress, not navigation. The bottom
        nav stays, or Guided would have no way to reach Vocals, Song or Export on a phone. */

@@ -369,8 +369,9 @@ async function openPanel() { const p = $('inspect');
   if (innerWidth < 1400 && p && !p.classList.contains('open') && $('tgInspect')) { $('tgInspect').click(); await settle(450); }
   return innerWidth >= 1400 ? 'column' : p && p.classList.contains('open') ? 'drawer, open' : 'drawer, closed'; }
 const secStarts = () => [...document.querySelectorAll('#saSecs .sa-sec[data-start]')].map(b => +b.dataset.start);
-// The section the card names, as the bar it starts on (0-based), read from "NAME · BARS a – b".
-const cardStart = () => { const x = (($('drSecMeta') || {}).textContent || '').match(/BARS\s+(\d+)\s*[–-]/); return x ? +x[1] - 1 : null; };
+// The section the card names, as the bar it starts on (0-based), read from "NAME · BARS a – b" (or "NAME · BAR a" for one
+// bar, rc.18).
+const cardStart = () => { const x = (($('drSecMeta') || {}).textContent || '').match(/BARS?\s+(\d+)(?:\s*[–-]|\s*$)/); return x ? +x[1] - 1 : null; };
 // On the demo song (sections 0,1,1,2,2,1,2,2: five runs), since a new project has one section and nothing to step to.
 export async function n6PrevNext() { await settle(500); const m = await import('./dashboard-b.qa.js'); await m.loadDemoArrangement(); await settle(600);
   const how = await openPanel();
@@ -3053,6 +3054,30 @@ export async function r9ClockSteps() {
   const apart = rows.length === 3 ? +(Math.abs(rows[1].at - rows[2].at) * sr).toFixed(2) : null;
   return { pass: rows.length === 3 && reads > 0 && rows.every(r => Math.abs(r.offSamples) <= 0.5) && apart <= 0.5,
     rows: rows.map(r => ({ ...r, at: +r.at.toFixed(6) })), punchInsApartSamples: apart, reads }; }
+// r10. A capture that reports late still gives the lossless take. On a loaded machine (load average 49, then 268 under a
+// stress test, 2026-12-07) the capture's "done" missed Stop's 3 s wait; Aura then threw away every block it had already
+// received, fell back to the browser recorder's compressed take, and in WebKit that could not be read: "That take could
+// not be read" (3 of 3 under stress). Here the wait is cut to 1 ms through a hook (the done message is always "late"):
+// the take still comes from the lossless capture, whole, and the line does not say it was compressed.
+export async function r10CaptureLate() {
+  await settle(300); if (!S().capStopWait) return { pass: false, why: 'no capStopWait hook' };
+  S().voxSelect('vocals'); const back = hMic(hNoise(4)); let status = '', align = null, len = null;
+  try { cpRulerClick(1); await settle(250); await cpRec(1.6); S().capStopWait(1); await cpRecStop('vocals');
+    status = (($('recStatus') || {}).textContent || '').trim(); align = S().lastAlign(); const b = S().voxBuffer('vocals'); len = b ? +(b.duration).toFixed(3) : null; }
+  finally { back(); S().capStopWait(null); }
+  return { pass: !!align && align.src === 'mic' && len !== null && len >= 1.2 && !/compressed|could not be read/i.test(status), align, takeSeconds: len, status: status.slice(0, 90) }; }
+// r11. Record does not start a take on silence. If the audio context will not run (WebKit keeps it suspended without a
+// person's gesture; found under stress 2026-12-07: the clock read 0 at Record and 0 at Stop 1.56 s later, nothing was
+// captured, and only Stop said "That take could not be read"), Record says at once that Aura's sound did not start and
+// does not enter recording; nothing is sung into nothing. Here the context is suspended and resume() does nothing.
+export async function r11SoundStarts() {
+  await settle(300); const ac = window.__auraVocal.audioContext(); S().voxSelect('vocals');
+  const back = hMic(hNoise(3)); const res0 = ac.resume; await ac.suspend(); ac.resume = () => Promise.resolve();
+  let said = '', on = null;
+  try { const ci = $('countin'); if (ci && ci.checked) ci.click(); $('recX').click(); await settle(3500);
+    said = (($('recStatus') || {}).textContent || '').trim(); on = $('recX').classList.contains('on'); if (on) { $('recX').click(); await settle(1500); } }
+  finally { ac.resume = res0; await ac.resume(); back(); }
+  return { pass: on === false && /sound did not start/i.test(said) && !/could not be read/i.test(said), recording: on, said: said.slice(0, 100) }; }
 // ---------------------------------------------------------------------------------------------------------------------
 // rc.18 — Make a beat: Aura's own melodic trap (docs/superpowers/specs/2026-11-08-melodic-trap-design.md). Ids start mt-.
 const G = () => window.AuraBeatGen;
@@ -3223,7 +3248,8 @@ export async function mt7RecordOver() {
 // then it writes the exact bytes Aura plays, under the beat's name, as a 48 kHz, stereo, 24-bit PCM WAV; and bar 1 is
 // sample 0 in that file (bar 9's first hit, where the drums come in, at its grid time within 1 ms).
 const mtMenuItem = async re => { const phone = innerWidth < 768;
-  const opener = phone ? $('mMore') : $('projX'); if (!opener) return { phone, item: null };
+  // the opener a person can see: the More sheet on a phone; on a desktop the project name's chevron (#projX is the classic header's)
+  const opener = phone ? $('mMore') : [$('projMenuBtn'), $('projX')].find(b => b && shown(b)); if (!opener) return { phone, item: null };
   opener.click(); await settle(350);
   const items = phone ? [...document.querySelectorAll('.msrow')] : [...document.querySelectorAll('#projmenu .projmi')];
   return { phone, item: items.find(b => re.test(b.textContent) && shown(b)) || null }; };
@@ -3278,7 +3304,8 @@ export async function mt10Another() {
   await settle(300); const choice = { feel: 'dark', bpm: 150, key: 7 };
   if (!await mtMake(choice)) return { pass: false, why: 'the first beat was not made' };
   const first = JSON.parse(S().snapshot()).beat; S().voxSelect('vocals');
-  const back = hMic(hNoise(4)); try { cpRulerClick(1); await settle(250); await cpRec(1.5); await cpRecStop('vocals'); } finally { back(); }
+  const said = [], say = t => said.push(t + ': ' + ((($('recStatus') || {}).textContent || '').trim().slice(0, 70)) + ' | rec ' + (($('recX') || {}).classList || { contains: () => null }).contains('on'));
+  const back = hMic(hNoise(4)); try { cpRulerClick(1); await settle(250); say('before'); await cpRec(1.5); say('recording'); await cpRecStop('vocals'); say('stopped'); said.push('align: ' + JSON.stringify(S().lastAlign() || null).slice(0, 160)); } finally { back(); }
   const tookTake = (S().takePasses() || []).length > 0;
   const m = await mtMenuItem(/make a beat/i); if (!m.item) { await mtCloseMenus(); return { pass: false, why: 'no Make a beat… in the project menu', phone: m.phone }; }
   m.item.click(); await settle(400);
@@ -3289,7 +3316,86 @@ export async function mt10Another() {
   await settle(1500);
   const second = JSON.parse(S().snapshot()).beat || {}, recents = (() => { try { return JSON.parse(S().recentsRaw() || '[]'); } catch (e) { return []; } })();
   const kept1 = recents.find(r => /before your beat/i.test(r.name || '') && r.state && r.state.beat && r.state.beat.name === first.name);
-  const res = { tookTake, kept, made, first: first.name, second: second.name, secondGen: second.gen, takesNow: (S().takePasses() || []).length, inRecents: kept1 ? kept1.name : null, recents: recents.map(r => r.name).slice(0, 5) };
+  const res = { said, tookTake, kept, made, first: first.name, second: second.name, secondGen: second.gen, takesNow: (S().takePasses() || []).length, inRecents: kept1 ? kept1.name : null, recents: recents.map(r => r.name).slice(0, 5) };
   res.pass = tookTake && kept.feel === 'dark' && kept.bpm === '150' && kept.key === '7' && made && second.gen.feel === 'dark' && second.gen.bpm === 150 && second.gen.key === 7
     && second.gen.seed !== first.gen.seed && second.name !== first.name && res.takesNow === 0 && !!kept1;
   return res; }
+// ---------------------------------------------------------------------------------------------------------------------
+// rc.18 visual and functional lock (ids start vl-).
+// vl1. Every Welcome door lands on what it names, on screen, in the studio (desktop) and on the phone dashboard: Build a
+// beat and Start with chords on the beat grid, Write a melody on the piano roll, Write a lyric on the lyrics, Find a sound
+// on the sound search, Record a sound on its Record button; never "not available yet". rc.17's doors opened the classic
+// views, which exist only on the 481-767 px screen, so in the studio and on the phone they showed nothing they named.
+const VL_DOORS = [['beat', 'grid'], ['chords', 'grid'], ['melody', 'piano'], ['lyrics', 'lyrics'], ['sound', '#sndSearch'], ['snd', '#dashRecord']];
+export async function vl1DoorsLand() {
+  await settle(300); const rows = [];
+  for (const [k, want] of VL_DOORS) {
+    S().openWelcome(); await settle(350);
+    const door = document.querySelector('#welcome [data-w="' + k + '"]'); if (!door) { rows.push({ k, ok: false, why: 'no door' }); continue; }
+    door.click(); await settle(700);
+    const toastEl = $('toast'), said = toastEl && toastEl.classList.contains('on') ? toastEl.textContent : (toastEl ? toastEl.textContent : '');
+    let ok, seen;
+    if (want.startsWith('#')) { const el = document.querySelector(want); seen = !!el && shown(el); ok = seen; }
+    else { const tab = document.querySelector('#studioETabs .etab[data-ed="' + want + '"]'), host = $('studioEdHost');
+      seen = !!tab && tab.getAttribute('aria-selected') === 'true' && !!host && shown(host); ok = seen; }
+    const notAvail = /not available/i.test(said);
+    rows.push({ k, want, seen, notAvail, said: (said || '').slice(0, 70), ok: ok && !notAvail });
+    await settle(200);
+  }
+  return { pass: rows.every(r => r.ok), rows }; }
+// vl2. A song made on a made beat reads as one: the song's key is the beat's (minor), so the coach and Stay in key are right;
+// the section row shows the beat's own sections (Intro, Hook, Verse, Hook, Outro, at bars 1, 9, 25, 41, 57), not "No
+// sections yet", and a section sets where Play and Record start; the lane the beat plays in is named Beat, not
+// Atmosphere; the card says it is the song's beat and in the track (rc.17 said "It is not in your track or your export
+// until you include it below" beside a badge saying it was).
+export async function vl2MadeBeatReads() {
+  await settle(300); if (!await mtMake({ feel: 'dark', bpm: 140, key: 3 })) return { pass: false, why: 'the beat was not made' };
+  if (innerWidth < 481) { const t = document.querySelector('#phoneTabs [data-p="arrange"]'); if (t) t.click(); await settle(300); }
+  const snap = JSON.parse(S().snapshot()), secs = [...document.querySelectorAll('#saSecs .sa-sec')];
+  const names = secs.map(b => b.textContent.trim().split(/\s+/)[0]);
+  const lefts = secs.map(b => parseFloat(b.style.left));
+  const used = (() => { const r = $('saRuler'); return r ? r.querySelectorAll('.sa-rtick').length : 0; })();
+  const barsAt = lefts.map(l => Math.round(l / 100 * used) + 1);
+  const hook = secs[1]; let startAfter = null; if (hook) { hook.click(); await settle(300); startAfter = (S().startBar ? S().startBar() : null); }
+  const laneBtn = document.querySelector('.sa-lane[data-lane="atmosphere"] .nm'), lane = laneBtn ? laneBtn.textContent.trim() : null;
+  const title = ($('refTitle') || {}).textContent || '', note = ($('refNote') || {}).textContent || '', badge = ($('refBadge') || {}).textContent || '';
+  const res = { key: snap.k, mode: snap.m, names, barsAt, used, startAfterHook: startAfter, lane, title, note: note.slice(0, 90), badge };
+  res.pass = snap.k === 3 && snap.m === 'minor' && JSON.stringify(names) === JSON.stringify(['Intro', 'Hook', 'Verse', 'Hook', 'Outro'])
+    && JSON.stringify(barsAt) === JSON.stringify([1, 9, 25, 41, 57]) && startAfter === 8 && lane === 'Beat'
+    && /your beat/i.test(title) && !/not in your track/i.test(note) && /in your track/i.test(note) && /^in your track$/i.test(badge.trim());
+  return res; }
+// vl3. A section one bar long reads "BAR 1" in the Shape panel, not "BARS 1 – 1" (the finished example's intro).
+export async function vl3OneBar() {
+  await settle(300); S().openWelcome(); await settle(300); const d = document.querySelector('#welcome [data-w="demo"]'); if (!d) return { pass: false, why: 'no demo door' };
+  d.click(); await mtWait(() => /Aura Demo/.test(document.body.textContent), 8000); await settle(1500);
+  const metas = [...document.querySelectorAll('*')].filter(e => e.children.length === 0 && /·\s*BARS?\s/.test(e.textContent)).map(e => e.textContent.trim());
+  return { pass: metas.length > 0 && metas.every(t => !/BARS (\d+) – \1(?!\d)/.test(t)) && metas.some(t => /BAR 1$/.test(t) || /BARS \d+ – \d+/.test(t)), metas: metas.slice(0, 4) }; }
+// vl4. The beat sheet's main action looks like one (filled, as Record a sound is; Not now stays quiet), and while a beat is
+// being made Not now and ✕ are disabled (they did nothing then), until the song is made and the sheet closes.
+export async function vl4SheetActions() {
+  await settle(300); S().openWelcome(); await settle(300); document.querySelector('#welcome [data-w="trapbeat"]').click(); await settle(400);
+  const bg = id => getComputedStyle($(id)).backgroundImage, goBg = bg('bsGo'), noBg = bg('bsCancel'), crBg = bg('crGo');
+  $('bsGo').click(); await settle(120);
+  const busy = { cancel: $('bsCancel').disabled, close: $('bsClose').disabled, go: $('bsGo').disabled };
+  const done = await mtWait(() => !$('beatSheet').classList.contains('on') && S().hasSample(), 90000);
+  const after = { cancel: $('bsCancel').disabled, close: $('bsClose').disabled };
+  return { pass: /gradient/.test(goBg) && !/gradient/.test(noBg) && /gradient/.test(crBg) && busy.cancel && busy.close && busy.go && done && !after.cancel && !after.close,
+    goFilled: /gradient/.test(goBg), cancelFilled: /gradient/.test(noBg), createFilled: /gradient/.test(crBg), busy, done, after }; }
+// vl5. On a phone the first-visit tour's cards never cover Play, Record, Export or Ask (the transport above the tabs): every
+// step's card sits clear of it (rc.17 put the card over the bar, "Pla" showing under its corner).
+export async function vl5TourClear() {
+  await settle(800); const rows = []; const tr = $('phoneTransport'); if (!tr) return { pass: false, why: 'no phone transport' };
+  for (let k = 0; k < 8; k++) { const card = $('auraTour'); if (!card || card.hidden) break; await settle(250);
+    const a = card.getBoundingClientRect(), b = tr.getBoundingClientRect(), overlap = !(a.bottom <= b.top || a.top >= b.bottom || a.right <= b.left || a.left >= b.right);
+    rows.push({ step: ($('auraTourCount') || {}).textContent, cardBottom: Math.round(a.bottom), barTop: Math.round(b.top), overlap });
+    const nx = $('auraTourNext'); if (!nx) break; nx.click(); await settle(300); }
+  return { pass: rows.length >= 3 && rows.every(r => !r.overlap), rows }; }
+// vl6. On a phone the piano roll's first hint ("Tap anywhere to add a note…") is whole on screen (rc.17 centred it on the
+// roll's full width, wider than the screen, so it ran off the right edge).
+export async function vl6PianoHint() {
+  await settle(300); const t = document.querySelector('#phoneTabs [data-p="mix"]'); if (t) t.click(); await settle(250);
+  const e = document.querySelector('#studioETabs .etab[data-ed="piano"]'); if (e) e.click(); await settle(500);
+  const h = $('prEmpty'); if (!h || h.hidden) return { pass: false, why: 'no hint shown', hidden: h && h.hidden };
+  const r = h.getBoundingClientRect();
+  let clipR = innerWidth, clipL = 0, a = h.parentElement; while (a && a !== document.body) { const cs = getComputedStyle(a); if (/(auto|scroll|hidden)/.test(cs.overflowX)) { const q = a.getBoundingClientRect(); clipR = Math.min(clipR, q.right); clipL = Math.max(clipL, q.left); } a = a.parentElement; }
+  return { pass: r.left >= clipL - 0.5 && r.right <= clipR + 0.5 && r.width > 100, left: Math.round(r.left), right: Math.round(r.right), clipL: Math.round(clipL), clipR: Math.round(clipR), vw: innerWidth }; }

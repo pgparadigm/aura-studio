@@ -4,6 +4,77 @@ The `/rc/` build only (`https://pgparadigm.github.io/aura-studio/rc/`). The root
 release here passed the full regression in Chromium and WebKit from a frozen copy, with the export and saved state
 matching f304607. Plan: `docs/superpowers/plans/2026-10-25-aura-north-star.md`.
 
+## 13.9.0-rc.18 — a real microphone's takes land where they were sung, and Aura makes its own beat
+
+Philip, 2026-11-07, on a pasted brief ("Finish it to 100% without waiting on a user test today"): "Verify first"; on the
+fixes: "Approve as proposed"; on the timing: "Add 'Check my timing'". Spec:
+`docs/superpowers/specs/2026-11-07-real-mic-timing-design.md`; plan: `docs/superpowers/plans/2026-11-07-real-mic-timing-rc18.md`.
+
+What a real microphone found in rc.17 (Philip's Chrome, the MacBook's speakers into its built-in microphone, the live
+`/rc/`): takes sat 22 to 45 ms early against the beat and moved up to 18.7 ms take to take; every take began with 52 ms of
+exact zeros, so a punch-in left a 42 to 45 ms hole of silence at its join; the export read the latency when it exported.
+The dry file was the take's own samples, the stem carried the compressor's 6 ms and the dry file did not, and the master
+put the beat at 0.000 ms: those hold.
+
+- **Placed by its own clock.** A take is placed by the lossless capture's own clock, not by matching it to the browser
+  recorder's take, whose start is not tied to the audio clock. The capture now starts just before the transport and
+  every take begins exactly on the transport's first sample, so takes from the same bar begin at the same moment. The
+  recorder's take is decoded only where the lossless capture cannot start (the take line still says it is compressed).
+- **Timing kept with the take.** Each new take keeps its timing when it is recorded: the output latency read when it
+  stops and the microphone's delay as Record was pressed. Live, the master, the stems and the dry files place every part
+  by its own take's timing, so a later reading (or other headphones) never moves it. A vocal file imported at the start
+  point sits there exactly, to the sample, whatever the reading or Sync says. Projects made before rc.18 play and export
+  as rc.17 placed them. The `.aura` stays schema 6 (a take's timing is an optional field).
+- **Check my timing.** Beside Sync. Aura plays eight clicks, hears them through the microphone, and keeps that
+  microphone's delay for every take it sings ("Timing set: takes from this microphone are placed 60 ms earlier, to match
+  what you heard."). Speakers on, or headphones held to the microphone, for three seconds. If it cannot hear them clearly
+  it says so and keeps nothing. Until a microphone has been checked Aura uses 37.5 ms, measured on a MacBook Pro's
+  built-in microphone in Chrome. Kept per microphone by its name.
+- **No hole at a punch-in.** Record waits until the microphone's sound is arriving steadily (its first sample and 100 ms
+  more; half a second at most), so a take never starts on the silence a newly opened microphone sends first.
+- **Joins hold their level.** At a punch-in and between takes in a comp, both sides now hand over across the whole
+  overlap, equal-power between two performances and equal-gain within one. rc.13 to rc.17 faded each side over half the
+  overlap one after the other, so mid-join both stood at full: +3 dB between two takes, +6 dB for the same voice. A
+  second punch-in from the same bar no longer keeps 10 ms of the first under its start.
+
+**Make a beat** (Philip, 2026-11-08: "Melodic trap beat maker. Write the short spec, then build it. Hat rolls, 808 glide,
+64-bar structure, WAV output Aura can load and record over. No external beat required for the first surface."). Spec:
+`docs/superpowers/specs/2026-11-08-melodic-trap-design.md`.
+
+- **On the Welcome and in the project menu** (desktop and phone): Make a beat. Three choices (Dark, Emotional or Dreamy;
+  130, 140 or 150 BPM; a minor key, or Aura picks), then Aura writes a 64-bar melodic trap beat on the device: intro 8,
+  hook 16, verse 16, hook 16, outro 8, with hat rolls (32nds, sixteenth triplets, 64th ratchets, at least one every two
+  bars), an 808 that slides into the next note at the end of every phrase, saturated on its own bus, chords, a pad and a
+  lead. It renders it (48 kHz, 24-bit, a few seconds) and the song is made on it by the Sing over my beat rule: the file
+  as it is, the tempo it was made at, exactly.
+- **It is a file.** It records, punches in, comps and exports like any beat, and goes into FL Studio at bar 1 (bar 1 is
+  sample 0). **Save the beat (WAV)** in the project menu writes the very file Aura plays. After a reload Aura makes it
+  again from how the project says it was made and puts it back by itself; no file is asked for.
+- **Not on the grid.** The beat is not editable on Aura's sixteen-step grid (the grid has no sub-steps for rolls, and
+  songs stop at 32 bars inside the saved format); its controls are the three choices and Make a beat again.
+
+**Visual and functional lock** (Philip, 2026-11-08: "Every screen, control, and state that a user touches must look
+finished"; found by a tour of every screen at 390 and 1440 px in both engines, 198 shots, and fixed, each check red
+first):
+
+- **The Welcome's doors land where they say.** In the studio and on the phone, Build a beat and Start with chords open the
+  beat grid, Write a melody the piano roll, Write a lyric the lyrics, Find a sound the sound search, Record a sound its
+  Record button. rc.17 opened the classic views, which exist only between 481 and 767 px, so elsewhere these doors
+  showed nothing they named, and three said "That panel is not available yet in this project".
+- **A song made on a made beat reads as one.** Its key is the beat's (the coach and Stay in key read it); the section
+  row shows the beat's Intro, Hook, Verse, Hook and Outro, and a section sets where Play and Record start; the beat's
+  lane is called Beat; the card says it is your beat and in your track (rc.17 said "It is not in your track or your
+  export until you include it below" beside a badge saying it was).
+- **Finished details.** The sheets' main actions are filled (Make the beat, Create it); Not now and ✕ are off while a
+  beat is being made; on the phone the tour's cards stay above Play and Record, and the piano roll's first hint stays on
+  screen; a one-bar section reads "BAR 1"; the lyrics note's placeholder fits.
+- **A take is never lost to a busy machine.** Stop waited 3 s for the lossless capture to report; on a loaded machine
+  (load average 49, 2026-12-07) it reported later, every block already received was thrown away, and the browser
+  recorder's take could not be read: the take was lost. Now Stop waits up to 10 s and keeps the blocks it has if the
+  report is still late. And Record does not start a take on a sound engine that is not running (WebKit keeps one
+  suspended without a person's gesture): it says "Aura's sound did not start" at once, instead of "That take could not
+  be read" after the singing.
+
 ## 13.9.0-rc.17 — the pro hand-off: lossless recording, dry comped takes, comping
 
 Philip, 2026-11-06: "build the pro hand-off before more aura trap-beat work: lossless recording, dry takes in the

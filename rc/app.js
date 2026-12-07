@@ -1186,7 +1186,8 @@
         return true; } }
     registerProcessor('aura-capture', AuraCapture);
   }
-  let capNode=null, capCtx=null, capReady=null, capRun=null, capStopP=null, capOffset=0;   // capOffset: samples, the last confident match's lag past the clocks
+  let capNode=null, capCtx=null, capReady=null, capRun=null, capStopP=null, capOffset=0, capStopWaitTest=null;
+  let capDiag={};   // rc.18: what the lossless capture did on the last take (attach, start, begin, stop), for lastAlign when it falls back   // capOffset: samples, the last confident match's lag past the clocks
   function capLoad(){ if(capReady && capCtx===ac) return capReady;
     capCtx=ac;
     if(!ac.audioWorklet || typeof AudioWorkletNode!=='function') return (capReady=Promise.resolve(false));
@@ -1194,22 +1195,27 @@
         try{ await ac.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); } return true; }
       catch(e){ console.warn('Aura: the lossless recorder could not start; takes come from the browser recorder', e); return false; } })();
     return capReady; }
-  async function capAttach(){ capNode=null;
-    try{ if(!(await capLoad()) || !micSource) return false;
+  async function capAttach(){ capNode=null; capDiag={};
+    try{ const loaded=await capLoad(); if(!loaded||!micSource){ capDiag.attach=!loaded?'no worklet':'no microphone source'; return false; }
       const node=new AudioWorkletNode(ac,'aura-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
       // Its output is silence into a zero gain: connected, so the graph always pulls it (as the meter's is).
-      const z=ac.createGain(); z.gain.value=0; micSource.connect(node); node.connect(z); z.connect(ac.destination); node.__z=z; capNode=node; return true; }
-    catch(e){ console.warn('Aura: the lossless recorder could not attach', e); capNode=null; return false; } }
+      const z=ac.createGain(); z.gain.value=0; micSource.connect(node); node.connect(z); z.connect(ac.destination); node.__z=z; capNode=node; capDiag.attach='ok'; return true; }
+    catch(e){ console.warn('Aura: the lossless recorder could not attach', e); capDiag.attach='error: '+(e&&e.name||e); capNode=null; return false; } }
   function capDetach(){ if(!capNode) return; try{ capNode.disconnect(); capNode.__z.disconnect(); }catch(e){} capNode=null; }
-  function capStart(){ capRun=null; if(!capNode) return false;
+  function capStart(){ capRun=null; capDiag.started=!!capNode; capDiag.clock0=+ac.currentTime.toFixed(3); capDiag.wall0=Math.round(performance.now()); if(!capNode) return false;
     const run={blocks:[], done:null, sr:ac.sampleRate}; run.doneP=new Promise(r=>{ run.done=r; }); run.begunP=new Promise(r=>{ run.begun=r; });
     capNode.port.onmessage=e=>{ if(e.data&&e.data.done) run.done(); else if(e.data&&e.data.begin!=null) run.begun(e.data.begin); else if(e.data&&e.data.ch) run.blocks.push(e.data); };
-    capNode.port.postMessage('start'); capRun=run; return true; }
+    run.begunP.then(()=>{ capDiag.begun=true; }); capNode.port.postMessage('start'); capRun=run; return true; }
   // The capture as one buffer at the context's rate, and the context time of its first sample; null if there was none.
-  async function capStop(){ const run=capRun; capRun=null; if(!run||!capNode) return null;
+  async function capStop(){ const run=capRun; capRun=null; capDiag.stop={run:!!run, node:!!capNode, clockRan:+(ac.currentTime-(capDiag.clock0||0)).toFixed(3), wallRan:+((performance.now()-(capDiag.wall0||0))/1000).toFixed(3), ctx:ac.state}; if(!run||!capNode) return null;
     capNode.port.postMessage('stop');
-    const ok=await Promise.race([run.doneP.then(()=>true), new Promise(r=>setTimeout(()=>r(false),3000))]);
-    if(!ok || !run.blocks.length) return null;
+    // rc.18: on a loaded machine the capture's done can come seconds late (load average 49 on 2026-12-07: it missed a 3 s
+    // wait, every block already received was thrown away, and the browser recorder's take could not be read: the take was
+    // lost). Wait longer, and if it is still late keep the blocks that are here: they are the take, all but the last block
+    // after Stop. Only a capture with no blocks at all falls back to the recorder's take.
+    const ok=await Promise.race([run.doneP.then(()=>true), new Promise(r=>setTimeout(()=>r(false),capStopWaitTest!=null?capStopWaitTest:10000))]);
+    capDiag.stop.done=ok; capDiag.stop.blocks=run.blocks.length; capDiag.begun=!!capDiag.begun;
+    if(!run.blocks.length) return null;
     // The blocks are joined END TO END, as the stream delivered them. Right after a context starts, Chromium can skip this
     // node's process() for a few render quanta (measured 2026-11-06: a block stamped 4608 frames after the one before it,
     // not 4096) while the stream itself loses nothing (the samples continue seamlessly across it). Placing blocks by their
@@ -1218,7 +1224,7 @@
     const last=run.blocks[run.blocks.length-1], skipped=(last.frame-f0)-(n-last.ch[0].length);
     const buf=new AudioBuffer({length:Math.max(1,n), numberOfChannels:nc, sampleRate:run.sr}); let at=0;
     for(const b of run.blocks){ for(let c=0;c<nc;c++) buf.copyToChannel(b.ch[Math.min(c,b.ch.length-1)], c, at); at+=b.ch[0].length; }
-    return {buf, t0:f0/run.sr, skipped}; }
+    return {buf, t0:f0/run.sr, skipped, late:!ok}; }
   // Where the lossless capture sits against the recorder's decoded take: lossless[i+lag] is lossy[i]. A waveform alone
   // cannot say: a held note repeats every period, and a steady tone matched 113 ms and 494 ms off on two identical punch-ins
   // (h4, 2026-11-06). So the match is made on the LOUDNESS ENVELOPE first (an onset does not repeat), on the stretch of the
@@ -1255,6 +1261,11 @@
   async function startRecording(){
     if(recording) return;
     if(!(await ensureMic())) return;
+    // rc.18: a take is only started on a running sound engine. WebKit keeps a context suspended without a person's
+    // gesture, and a loaded machine can be slow to start one; recording on a stopped engine captured nothing and said so
+    // only at Stop ("That take could not be read"; 2026-12-07, the clock 0 at Record and 0 at Stop). Say it now instead.
+    if(ac.state!=='running'){ try{ await Promise.race([ac.resume(), new Promise(r=>setTimeout(r,1500))]); }catch(e){}
+      if(ac.state!=='running'){ releaseMic(); const m='Aura’s sound did not start, so nothing would be recorded. Press Record again.'; recSay('blocked',m); toast(m); return; } }
     await micWarm();          // rc.18: the microphone's sound is arriving, steadily, before the take starts
     recMicDelay=micDelay();   // rc.18: the microphone that sings this take
     if(!window.MediaRecorder){ recSay('blocked','Recording is not supported in this browser'); return; }
@@ -1287,10 +1298,10 @@
     releaseMic();   // free the device + clear the browser recording indicator; re-acquired on next take
     const head=musicZeroTime-recStartTime, target=recTarget;   // where musical-0 sits inside the recorder's take; the armed track
     if(!recChunks.length && !cap){ recSay('blocked','Nothing was captured. Check your input level, then press Record again.'); return; }
-    if(!cap){ lastAlign={src:'rec', why:'no lossless capture'}; let lossy=null;
+    if(!cap){ lastAlign={src:'rec', why:'no lossless capture', cap:Object.assign({},capDiag)}; let lossy=null;
       if(recChunks.length){ try{ lossy=voxMono(await ac.decodeAudioData(await new Blob(recChunks,{type:recChunks[0].type||'audio/webm'}).arrayBuffer())); }catch(e){ console.warn('Aura: the recorder take could not be read', e); } }
       if(!lossy){ recSay('blocked','That take could not be read. Press Record to try again.'); return; }
-      return acceptTakeBuffer(lossy, head, target, 'compressed: this browser could not record uncompressed', 'rec'); }
+      return acceptTakeBuffer(lossy, head, target, 'compressed: the uncompressed recording did not arrive', 'rec'); }
     // rc.18: the capture's own clock places the take: its sample 0 sounded at context time cap.t0, so musical zero is
     // musicZeroTime - t0 into it. (rc.17 matched it to the recorder's take, whose start is not tied to the audio clock: on
     // a real microphone that moved takes 18.7 ms apart, and through a loopback by whole render quanta.) Leading exact
@@ -1299,7 +1310,7 @@
     const pcmC=voxMono(cap.buf), k=Math.round((recStartTime-cap.t0)*pcmC.sampleRate), kk=(k>0&&k<pcmC.length-1)?k:0, pcmT=kk?capTrim(pcmC,kk):pcmC, tT=cap.t0+kk/pcmC.sampleRate;
     const pcm0=pcmT, z=capLeadZeros(pcm0), pcm=z?capTrim(pcm0,z):pcm0, t0=tT+z/pcm0.sampleRate;
     const lag=Math.round((recStartTime-t0)*pcm.sampleRate);
-    lastAlign={src:'mic', predicted:lag, lag, byClock:true, trimmed:z, toTransport:kk, skipped:cap.skipped, lossyHead:head};
+    lastAlign={src:'mic', predicted:lag, lag, byClock:true, trimmed:z, toTransport:kk, skipped:cap.skipped, late:!!cap.late, lossyHead:head};
     return acceptTakeBuffer(pcm, head+lag/pcm.sampleRate, target, null, 'mic', recLat());
   }
   // rc.18: a recorded take's timing, kept with it: the output side read when it stops, the microphone side as it was
@@ -5281,6 +5292,7 @@
         b.setAttribute('role','radio'); b.setAttribute('aria-checked',String(String(beatChoice[k])===String(o.id))); b.textContent=o.name; b.disabled=beatBusy; host.appendChild(b); }); });
     const say=document.getElementById('bsSay'), go=document.getElementById('bsGo');
     if(go){ go.disabled=beatBusy||!G; go.textContent=beatBusy?'Making your beat…':'Make the beat'; }
+    ['bsCancel','bsClose'].forEach(id=>{ const b=document.getElementById(id); if(b) b.disabled=beatBusy; });   // they cannot stop it, so they do not offer to
     if(say && !beatBusy) say.textContent=!G?'The beat maker did not load in this browser. Reload the page to try again.'
       : BEAT_FEELS.find(f=>f.id===beatChoice.feel).name+', '+beatChoice.bpm+' BPM, '+(beatChoice.key==='auto'?'Aura picks the key':BEAT_KEY_NAMES[beatChoice.key]+' minor')
         +'. 64 bars, '+mmss(64*4*60/beatChoice.bpm)+'. It becomes a new song; one you have open goes to Recents first if it has takes.';
@@ -5332,7 +5344,7 @@
     const go=document.getElementById('bsGo');
     if(go) go.addEventListener('click',async()=>{ if(beatBusy) return; beatBusy=true; renderBeatSheet();
       const say=document.getElementById('bsSay'); if(say) say.textContent='Making your beat on this device: 64 bars, rendered, then loaded as the song. This takes a few seconds.';
-      try{ await makeBeat(beatChoice); beatBusy=false; closeBeatSheet(); }
+      try{ await makeBeat(beatChoice); beatBusy=false; renderBeatSheet(); closeBeatSheet(); }
       catch(e){ console.error(e); beatBusy=false; renderBeatSheet(); if(say) say.textContent='Aura could not make the beat in this browser ('+(e&&e.message||e)+'). Nothing has changed.'; } });
     const no=document.getElementById('bsCancel'); if(no) no.addEventListener('click',closeBeatSheet);
     const x=document.getElementById('bsClose'); if(x) x.addEventListener('click',closeBeatSheet);
@@ -11817,6 +11829,12 @@
       ? 'On, so your recording plays with the track and lands in your export.'
       : 'Off, so your export is Aura’s parts only.';
     if(badge) badge.textContent=inTrack?'In your track':'Not in your track';
+    // rc.18: the card's own words follow the state (rc.17 said "It is not in your track" beside a badge saying it was)
+    const title=document.getElementById('refTitle'), rn=document.getElementById('refNote');
+    if(title) title.textContent=beat?'Your beat':'Your recording';
+    if(rn) rn.textContent=beat
+      ? (inTrack?'This is your song’s beat, as it is: it plays in your track and lands in your export. Aura’s own parts are out.':'This is your song’s beat. It is muted, so your export has no beat until you include it below.')
+      : (inTrack?'Aura used this recording to work out the parts. It is in your track and your export.':'Aura uses this recording to work out the parts. It is not in your track or your export until you include it below.');
   }
 
   // ---------- A/B: original, Aura's reconstruction, or both ----------
@@ -12080,6 +12098,7 @@
     await loadSampleFile(file);
     if(!smp.buf || smp.name!==file.name) return;            // it did not decode, or another file took its place: loadSampleFile said why
     beat={name:file.name, dur:+smp.buf.duration.toFixed(3), size:file.size, ...(made&&made.gen?{gen:made.gen}:{})};
+    if(made&&made.gen) setKey(made.gen.key,'minor');   // rc.18: Aura made it, so it knows its key (the coach and Stay in key read this)
     mix.sample.mute=0; sampleIncluded=true; impMuteOwner=null;
     smp.sugBpm=made&&made.bpm?made.bpm:beatTempoSuggest(file.name);   // rc.16: what the grid counts (the name's tempo, else what Aura heard); rc.18: a made beat's own
     if(smp.sugBpm){ const tb=Math.max(60,Math.min(160,Math.round(smp.sugBpm))); bpmEl.value=String(tb); bpmVal.textContent=String(tb); refreshSmpRate(); }
@@ -13602,17 +13621,19 @@
     return null; }
   function placeTour(el){
     const head=document.getElementById('xport'), hb=head?Math.max(0,head.getBoundingClientRect().bottom):0, pad=8;
+    // rc.18: on the phone the transport and tabs are fixed at the bottom; a card stays above them (it covered Play)
+    const pbar=document.body.classList.contains('phonedash')?document.getElementById('phoneBar'):null, vb=pbar?Math.min(innerHeight,pbar.getBoundingClientRect().top):innerHeight;
     const W=tourEl.offsetWidth, H=tourEl.offsetHeight;
     if(!el){ ringEl.hidden=true;
       tourEl.style.left=Math.round(Math.max(pad,(innerWidth-W)/2))+'px'; tourEl.style.top=Math.round(Math.max(hb+pad,(innerHeight-H)/2))+'px'; return; }
-    const r=el.getBoundingClientRect(), g=4;
+    const r=el.getBoundingClientRect(), g=4, above=(pbar&&pbar.contains(el))?vb:r.top;
     const L=Math.max(0,r.left-g), T=Math.max(0,r.top-g), R=Math.min(innerWidth,r.right+g), B=Math.min(innerHeight,r.bottom+g);
     Object.assign(ringEl.style,{left:L+'px',top:T+'px',width:(R-L)+'px',height:(B-T)+'px'}); ringEl.hidden=false;
     const cx=Math.min(Math.max(pad,r.left),innerWidth-W-pad);
-    const cands=[[cx, r.bottom+12],[cx, r.top-12-H],
+    const cands=[[cx, r.bottom+12],[cx, above-12-H],
       [r.right+12, Math.max(hb+pad,Math.min(r.top,innerHeight-H-pad))],[r.left-12-W, Math.max(hb+pad,Math.min(r.top,innerHeight-H-pad))]];
-    const fits=([x,y])=>x>=pad&&y>=hb+pad&&x+W<=innerWidth-pad&&y+H<=innerHeight-pad;
-    const p=cands.find(fits)||[Math.max(pad,(innerWidth-W)/2), Math.max(hb+pad,innerHeight-H-pad)];
+    const fits=([x,y])=>x>=pad&&y>=hb+pad&&x+W<=innerWidth-pad&&y+H<=vb-pad;
+    const p=cands.find(fits)||[Math.max(pad,(innerWidth-W)/2), Math.max(hb+pad,vb-H-pad)];
     tourEl.style.left=Math.round(p[0])+'px'; tourEl.style.top=Math.round(p[1])+'px'; }
   function showTourStep(i){ if(i<0||i>=TOUR.length) return; tourBuild(); tourIx=i; const st=TOUR[i];
     tourEl.dataset.step=st.key; tourEl.hidden=false;
@@ -13760,6 +13781,28 @@
     lyrics: ()=>{ setMode(true); showView('voc'); scrollTo('lyricCard')(); },
     ask:    ()=>{ const a=document.getElementById('askOpen'); if(a) a.click(); },
   };
+  // rc.18: the doors in the studio (768 px and wider) and on the phone dashboard (480 px and narrower). A door's Guided
+  // view exists only on the classic phone screen (481-767 px): elsewhere it opened nothing on screen, and Write a lyric,
+  // Find a sound and Record a sound said "That panel is not available yet in this project". Here each goes to the editor
+  // or panel that holds what it names, in the studio (as Skip does), and says what to do there.
+  const STUDIO_DOORS={
+    beat:   {ed:'grid',   say:'Tap the grid to place drums: a row for each drum, sixteen steps to a bar.'},
+    chords: {ed:'grid',   say:'The chords are the rows under the drums. Sing over these.'},
+    melody: {ed:'piano',  say:'Draw your hook in the piano roll. Stay in key keeps every note right.'},
+    lyrics: {ed:'lyrics', say:'Write the words here, a line at a time. Aura counts them against the melody.'},
+    sound:  {el:'sndSearch',  say:'Search for a sound, or press play on a card to hear it first.'},
+    snd:    {el:'dashRecord', say:'Press Record sound to catch a sound of your own.'},
+  };
+  function studioDoor(k){ const d=STUDIO_DOORS[k];
+    if(!d||(window.matchMedia&&window.matchMedia('(min-width:481px) and (max-width:767px)').matches)) return null;
+    return ()=>{ setMode(false); const phone=document.body.classList.contains('phonedash');
+      if(d.ed){ if(phone) phoneTab('mix'); setStudioEditor(d.ed);
+        const h=document.getElementById('studioEdHost'); if(h&&!phone) h.scrollIntoView({block:'nearest'}); }
+      else { if(phone) phoneTab('sounds');
+        else { const br=document.getElementById('browser'); if(br){ br.classList.add('open'); vibesFull(false); if(window.__auraFit) window.__auraFit(); } }   // the panel open, not openVibes: it focuses a vibe tile further down and scrolls the column away
+        const el=document.getElementById(d.el);
+        if(el) requestAnimationFrame(()=>{ el.scrollIntoView({block:'nearest'}); if(d.el==='sndSearch') try{ el.focus({preventScroll:true}); }catch(e){} }); }
+      toast(d.say, 5000); }; }
   function renderWelcomeChips(){
     const hosts={have:document.getElementById('wChipsHave'),build:document.getElementById('wChipsBuild')};
     if(!hosts.have||!hosts.build) return;
@@ -13829,7 +13872,7 @@
     w.addEventListener('click',e=>{
       if(e.target===w){ close(); return; }          // 13.8.0-rc.17: a click on the backdrop, not the card, closes it
       const b=e.target.closest('[data-w]'); if(!b||!w.contains(b)) return;
-      const k=b.dataset.w; const go=W_ROUTES[k];
+      const k=b.dataset.w; const go=studioDoor(k)||W_ROUTES[k];   // rc.18: in the studio and on the phone, the door's own surface
       close(); if(go) go();
     });
     document.getElementById('wSkip').addEventListener('click',()=>{ close(); setMode(false); });
@@ -14840,7 +14883,9 @@
     sampleMuted(){ return !!(mix.sample&&mix.sample.mute); },
     setSampleMuted(m){ mix.sample.mute=m?1:0; applyGroupLive('sample'); syncMixerUI(); },
     hasSample(){ return !!smp.buf; },
-    beatFile(){ return (smp&&smp.file)||null; },   // rc.18: the file the song's beat is (a made beat's own WAV)
+    beatFile(){ return (smp&&smp.file)||null; },
+    startBar(){ return startBar; },
+    capStopWait(ms){ capStopWaitTest=(ms==null)?null:Math.max(0,+ms); return true; },   // rc.18: how long Stop waits for the capture's done (null: the app's own)   // rc.18: where Play and Record start (0-based bar)   // rc.18: the file the song's beat is (a made beat's own WAV)
     // The reference is resampled to the project tempo on playback, which shifts every frequency in
     // it. A test looking for a known tone has to know that, or it measures silence at the original
     // pitch and concludes nothing leaked when plenty did.
@@ -15341,7 +15386,7 @@
     }
     if(meta){
       const name=secNames[pat]||('Section '+(pat+1));
-      meta.textContent=name.toUpperCase()+' · BARS '+(start+1)+' – '+(start+bars);
+      meta.textContent=name.toUpperCase()+(bars===1?' · BAR '+(start+1):' · BARS '+(start+1)+' – '+(start+bars));
     }
     // Prev and next step from the section this card names, in bar order (S6).
     dash.cardStart=start;
@@ -15440,10 +15485,25 @@
     const up=()=>{ window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); window.removeEventListener('pointercancel',up);
       if(!moved) return; secDragged=true; setTimeout(()=>{ secDragged=false; },0); dashTxEnd(); renderStudioArrangement(); };
     window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up); window.addEventListener('pointercancel',up); }
+  let mbsKey='', mbsVal=[];
+  function madeBeatSections(){ const G=window.AuraBeatGen; if(!beat||!beat.gen||!G||beat.gen.v!==G.VERSION) return [];
+    const k=JSON.stringify(beat.gen); if(k!==mbsKey){ mbsKey=k; try{ mbsVal=G.score(beat.gen).sections; }catch(e){ mbsVal=[]; } } return mbsVal; }
   function renderDashSections(){
     const host=document.getElementById('saSecs'); if(!host) return;
     host.innerHTML='';
     const runs=songRuns().filter(r=>r.pat!=null), used=dashBars();
+    // rc.18: a song made on a beat Aura made has no sections of Aura's own, but the beat does (Intro, Hook, Verse, Hook,
+    // Outro): they show here, and a section sets where Play and Record start, as the ruler does.
+    if(!runs.length && madeBeatSections().length){
+      madeBeatSections().forEach((sec,i)=>{ const b=document.createElement('button'); b.type='button'; b.className='sa-sec beatsec';
+        b.style.left=(sec.from/used*100)+'%'; b.style.width=(sec.bars/used*100)+'%'; b.dataset.start=String(sec.from);
+        b.style.setProperty('--sec', SEC_COLORS[[0,3,1,3,5][i]%SEC_COLORS.length]);
+        b.textContent=sec.name; b.title=sec.name+' · bars '+(sec.from+1)+'–'+(sec.from+sec.bars)+' · Play and Record start here';
+        b.setAttribute('aria-label',sec.name+', bars '+(sec.from+1)+' to '+(sec.from+sec.bars)+'. Start Play and Record here');
+        if(startBar===sec.from) b.classList.add('on');
+        b.addEventListener('click',()=>{ setStartBar(sec.from); renderDashSections(); });
+        host.appendChild(b); });
+      return; }
     if(!runs.length){
       const b=document.createElement('button'); b.type='button'; b.className='sa-sec';
       b.style.left='0'; b.style.width='100%'; b.textContent='No sections yet'; host.appendChild(b); return;
@@ -15533,9 +15593,10 @@
       if(lane.id==='voice') hd.appendChild(voiceFoldBtn(true));
       { const t=document.createElement('span'); t.innerHTML=LANE_ICON[lane.id]||LANE_ICON.voice; hd.appendChild(t.firstChild); }
       // A button, so Tab reaches each lane and Enter or Space selects it (the click bubbles to the header).
-      const nm=document.createElement('button'); nm.type='button'; nm.className='nm'; nm.textContent=lane.name;
+      const laneName=(lane.id==='atmosphere'&&beat)?'Beat':lane.name;   // rc.18: the song's beat plays in this lane
+      const nm=document.createElement('button'); nm.type='button'; nm.className='nm'; nm.textContent=laneName;
       const armed=!!lane.vox && lane.vox===voxActive; if(armed) row.classList.add('armed');
-      nm.setAttribute('aria-label','Select the '+lane.name+' lane'+(armed?' (Record records here)':''));
+      nm.setAttribute('aria-label','Select the '+laneName+' lane'+(armed?' (Record records here)':''));
       if(lane.id==='keys'&&chordStyle==='soul') nm.textContent='Warm keys';
       hd.appendChild(nm);
       // Locks (S10): Melody's is Preserve's Melody, the same switch as the panel's; the voice's is the badge, since Aura
