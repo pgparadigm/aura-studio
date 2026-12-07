@@ -85,6 +85,19 @@ first):
   sample, same level.
 - **Making a beat starts Aura's sound in the click.** WebKit starts a sound engine only within a person's gesture, and a
   beat takes seconds to make: started afterwards, the engine stayed off and the first take had nothing to record.
+- **Checks** (each red first, both engines): r1 to r11 the real-microphone timing (r9 kills a second clock reading that r8
+  could not see; r10 a late capture keeps its blocks; r11 no take on a stopped sound engine); mt1 to mt12 Make a beat (the
+  score, the render, glide, rolls, drive, the door, a take over it at bar 41, Save the beat, a reload, Make another, no
+  wiring mid-render, pieces = one render); vl1 to vl6 the visual lock. Changed on purpose: `h2PlacementKept` is
+  `h2PlacementByClock` (placement by the capture's clock), `cardStart` reads "BAR 1" as well as "BARS a – b". Deliberate
+  breaks: 13 for the timing (all caught; `capture-after` by WebKit only, where it does harm), 8 for Make a beat (7
+  caught; `tempo-detected` survives because the beat's name carries its tempo, so reading it gives the same number).
+- **Gate** (`results/2026-12-07-rc18-gate`, a frozen snapshot of 73429c0, every check in both engines): no failures and no
+  errors. Chromium 525/525; WebKit 523/525 + `e12RealRecord` and `cl13MicRawApplied` NOT RUN (no synthetic microphone in
+  WebKit, as at every gate before).
+- **Not established:** a real voice into a real microphone on rc.18 (the Chrome sound test is next); FL Studio with a made
+  beat; Save everything on an iPhone; Safari on a phone making a beat (the renderer's crash fix is reasoned from WebKit's
+  crash reports, not measured on a phone); how a made beat sounds, which only a person can judge.
 
 ## 13.9.0-rc.17 — the pro hand-off: lossless recording, dry comped takes, comping
 
