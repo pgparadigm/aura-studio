@@ -220,6 +220,7 @@ module.exports = (job, V) => {
   n('rmic-r9ClockSteps', { steps: [{ fn: 'r9ClockSteps' }] });
   n('rmic-r10CaptureLate', { steps: [{ fn: 'r10CaptureLate' }] });
   n('rmic-r11SoundStarts', { steps: [{ fn: 'r11SoundStarts' }] });
+  n('rmic-r12ClickOwnWindow', { firstRun: true, steps: [{ fn: 'r12ClickOwnWindow' }] });
   n('rmic-r4Check', { firstRun: true, steps: [{ fn: 'r4Check' }] });
   n('rmic-r4Refused', { firstRun: true, steps: [{ fn: 'r4Refused' }] });
   // rc.18 — Make a beat, Aura's own melodic trap (ids start mt-)
@@ -237,6 +238,7 @@ module.exports = (job, V) => {
   n('mt-mt10Another@390', { vp: [390, 844], steps: [{ fn: 'mt10Another' }] });
   n('mt-mt11NoMidRenderWiring', { steps: [{ fn: 'mt11NoMidRenderWiring' }] });
   n('mt-mt12PiecesWhole', { steps: [{ fn: 'mt12PiecesWhole' }] });
+  n('mt-mt13SaveEverythingBeat', { steps: [{ fn: 'mt13SaveEverythingBeat' }] });
   // rc.18 visual and functional lock (ids start vl-)
   each('vl1DoorsLand');
   n('vl-vl2MadeBeatReads@1440', { steps: [{ fn: 'vl2MadeBeatReads' }] });
@@ -245,4 +247,6 @@ module.exports = (job, V) => {
   n('vl-vl4SheetActions', { steps: [{ fn: 'vl4SheetActions' }] });
   n('vl-vl5TourClear@390', { vp: [390, 844], firstRun: true, steps: [{ fn: 'vl5TourClear' }] });
   n('vl-vl6PianoHint@390', { vp: [390, 844], steps: [{ fn: 'vl6PianoHint' }] });
+  n('vl-vl7RecSettings@1440', { steps: [{ fn: 'vl7RecSettings' }] });
+  n('vl-vl7RecSettings@390', { vp: [390, 844], steps: [{ fn: 'vl7RecSettings' }] });
 };

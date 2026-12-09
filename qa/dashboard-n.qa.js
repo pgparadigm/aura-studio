@@ -3078,6 +3078,21 @@ export async function r11SoundStarts() {
     said = (($('recStatus') || {}).textContent || '').trim(); on = $('recX').classList.contains('on'); if (on) { $('recX').click(); await settle(1500); } }
   finally { ac.resume = res0; await ac.resume(); back(); }
   return { pass: on === false && /sound did not start/i.test(said) && !/could not be read/i.test(said), recording: on, said: said.slice(0, 100) }; }
+// r12. Check my timing finds each click in its own window. On the real MacBook (2026-12-09) it said "the clicks disagree by
+// 250.0 ms": the clicks were 250 ms apart and each was looked for in the 320 ms after it, so with a ~60 ms round trip the
+// next click was in the window too, and in a real room (clicks heard louder and softer) it was sometimes the loudest. Here
+// the microphone is Aura's own output 30 ms late, and each click arrives louder than the one before (the window's next
+// click always wins if it is in the window): the check reads the same as with the clicks steady (within 5 ms: WebKit's
+// streams start a 2.9 ms render block apart; a click taken for its neighbour is 250 ms out).
+export async function r12ClickOwnWindow() {
+  await settle(300); if (!S().timingCheck || !S().loopbackStream) return { pass: false, why: 'no hooks' };
+  const md = navigator.mediaDevices, orig = md.getUserMedia;
+  // the same chain both times (Aura's output, 30 ms late, through a gain): once steady, once rising click by click
+  const run = async ramp => { md.getUserMedia = async () => { const ac = window.__auraVocal.audioContext(), st = S().loopbackStream(0.03), src = ac.createMediaStreamSource(st), g = ac.createGain(), dst = ac.createMediaStreamDestination();
+      if (ramp) { g.gain.setValueAtTime(0.15, ac.currentTime); g.gain.linearRampToValueAtTime(1, ac.currentTime + 4.5); } else g.gain.value = 1; src.connect(g); g.connect(dst); return dst.stream; };
+    S().micDelaySet(null); S().latOverride(0); try { return await S().timingCheck(); } finally { md.getUserMedia = orig; S().latOverride(null); } };
+  const plain = await run(false), ramped = await run(true);
+  return { pass: !!plain && plain.ok === true && !!ramped && ramped.ok === true && Math.abs(ramped.rt - plain.rt) <= 0.005, plain, ramped }; }   // 5 ms: a stream's own block jitter in WebKit is 2.9 ms; the fault is 250
 // ---------------------------------------------------------------------------------------------------------------------
 // rc.18 — Make a beat: Aura's own melodic trap (docs/superpowers/specs/2026-11-08-melodic-trap-design.md). Ids start mt-.
 const G = () => window.AuraBeatGen;
@@ -3425,3 +3440,24 @@ export async function mt12PiecesWhole() {
   for (const part of ['hat', 'bass']) { const whole = await G().render(s, { rate: 48000, only: part, pieceBars: 64 }), pieces = await G().render(s, { rate: 48000, only: part });
     const d = mtMaxDiff(whole, pieces); rows[part] = d ? +mtDb(d).toFixed(1) : null; }
   return { pass: Object.values(rows).every(v => v === null || v <= -60), maxDiffDb: rows }; }
+// vl7. A vocal track's recording settings are reachable in the studio and on the phone: with Lead selected, Check my
+// timing, Sync and Hear my voice are on screen (in the Selected track card); with Drums selected they are not. They lived
+// only in the classic vocal room (481-767 px), which the studio and the phone never show: rc.18's Check my timing could
+// not be reached there (found on the real-device pass, 2026-12-07).
+export async function vl7RecSettings() {
+  await settle(300); const phone = innerWidth < 481, tab = p => { const t = document.querySelector('#phoneTabs [data-p="' + p + '"]'); if (t) t.click(); };
+  const pick = async id => { if (phone) tab('arrange'); await settle(250); const nm = document.querySelector('.sa-lane[data-lane="' + id + '"] .nm'); if (nm) nm.click(); await settle(350); if (phone) tab('aura'); await settle(350); };
+  const seen = id => { const e = $(id); if (!e) return false; e.scrollIntoView({ block: 'center' }); return shown(e); };
+  await pick('voice'); const lead = { timing: seen('timingCheck'), sync: seen('sync'), monitor: seen('monitor') };
+  await pick('drums'); const drums = { timing: seen('timingCheck'), sync: seen('sync') };
+  return { pass: lead.timing && lead.sync && lead.monitor && !drums.timing && !drums.sync, phone, lead, drums }; }
+// mt13. Save everything carries a made beat: the very file Aura plays, under its own name (the tempo in it), so the folder
+// goes into FL Studio whole. An imported beat stays out, as before (the singer has it). Found on the real-device pass
+// (2026-12-09): Save everything said "The imported reference is not among them" of a beat Aura had made.
+export async function mt13SaveEverythingBeat() {
+  await settle(300); if (!await mtMake({ feel: 'dreamy', bpm: 130, key: 5 })) return { pass: false, why: 'the beat was not made' };
+  const f = S().beatFile(), cap = await S().completeExportCapture(), names = Object.keys(cap.files || {});
+  const hit = names.find(n => n.endsWith(f.name)); let same = false;
+  if (hit) { const a = new Uint8Array(await cap.files[hit].arrayBuffer()), b = new Uint8Array(await f.arrayBuffer()); same = a.length === b.length; for (let i = 0; same && i < a.length; i++) if (a[i] !== b[i]) same = false; }
+  const readme = names.find(n => /readme/i.test(n)), text = readme ? await cap.files[readme].text() : '';
+  return { pass: !!hit && same && text.includes(f.name), file: hit || null, same, readmeNamesIt: text.includes(f.name), files: names.length }; }

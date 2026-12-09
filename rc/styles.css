@@ -782,6 +782,14 @@
   .refbtn.primary{background:linear-gradient(180deg,var(--violet-500),var(--violet-700));border-color:var(--violet-400);color:#fff;font-weight:600}
   .refbtn.primary:hover{border-color:var(--magenta-300)}
   .refbtn.primary:disabled{opacity:.62;cursor:progress}
+  /* rc.18: the recording settings in the Selected track card (studio and phone) */
+  .dr-rec{margin-top:var(--space-3);padding-top:var(--space-3);border-top:var(--edge)}
+  .dr-rec h4{margin:0 0 6px;font:600 12px/16px var(--font-ui);color:var(--silver-300)}
+  .dr-rec .vrow{flex-direction:column;align-items:stretch;gap:8px;margin-top:0}
+  .dr-rec .vrow .ctrl{display:flex;align-items:center;gap:8px}
+  .dr-rec .vrow .ctrl input[type=range]{flex:1;min-width:0}
+  .dr-rec .vrow .meterwrap{width:100%}
+  .dr-rec #timingCheck{align-self:flex-start}
   .refbtn.sndrec:hover{border-color:var(--violet-300,#c9b6ff)}
   .refbtn.sndrec.on{background:rgba(255,107,154,.18);border-color:#FF6B9A;color:#FFD7E4}
   /* Pads wrap and never shrink below a thumb. A 4-across grid at 320px still leaves 60px per pad. */

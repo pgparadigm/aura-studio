@@ -85,10 +85,22 @@ first):
   sample, same level.
 - **Making a beat starts Aura's sound in the click.** WebKit starts a sound engine only within a person's gesture, and a
   beat takes seconds to make: started afterwards, the engine stayed off and the first take had nothing to record.
-- **Checks** (each red first, both engines): r1 to r11 the real-microphone timing (r9 kills a second clock reading that r8
-  could not see; r10 a late capture keeps its blocks; r11 no take on a stopped sound engine); mt1 to mt12 Make a beat (the
+**Found on the real-device pass** (2026-12-09, Philip's Chrome, the MacBook's speakers into its built-in microphone; each
+fixed with a check red first):
+
+- **Check my timing and Sync could not be reached in the studio or on the phone.** They lived only in the classic vocal
+  room (481 to 767 px). With a vocal track selected, the recording settings (input meter, voice level, Sync, Check my
+  timing, Hear my voice) now sit in the Selected track card.
+- **Check my timing took a click for its neighbour.** The clicks were 250 ms apart and each was looked for in the 320 ms
+  after it, so in a real room the next click, heard louder, could win: "the clicks disagree by 250.0 ms". The clicks are now
+  400 ms apart and each is looked for only in its own 300 ms (the most delay the check accepts).
+- **Save everything left a made beat out** ("The imported reference is not among them"). A beat Aura made is now written
+  with everything else, the very file under its own name, so the folder goes into FL Studio whole.
+
+- **Checks** (each red first, both engines): r1 to r12 the real-microphone timing (r9 kills a second clock reading that r8
+  could not see; r10 a late capture keeps its blocks; r11 no take on a stopped sound engine; r12 each click in its own window); mt1 to mt13 Make a beat (the
   score, the render, glide, rolls, drive, the door, a take over it at bar 41, Save the beat, a reload, Make another, no
-  wiring mid-render, pieces = one render); vl1 to vl6 the visual lock. Changed on purpose: `h2PlacementKept` is
+  wiring mid-render, pieces = one render, the beat in Save everything); vl1 to vl7 the visual lock. Changed on purpose: `h2PlacementKept` is
   `h2PlacementByClock` (placement by the capture's clock), `cardStart` reads "BAR 1" as well as "BARS a – b". Deliberate
   breaks: 13 for the timing (all caught; `capture-after` by WebKit only, where it does harm), 8 for Make a beat (7
   caught; `tempo-detected` survives because the beat's name carries its tempo, so reading it gives the same number).

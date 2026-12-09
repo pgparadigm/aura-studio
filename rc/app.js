@@ -1122,16 +1122,19 @@
     const done=()=>{ if(monitorGain) monitorGain.gain.value=mon; releaseMic(); };
     if(!capStart()){ done(); say('This browser cannot run the check.'); return {ok:false, why:'no capture'}; }
     say('Listening for eight clicks…');
-    const sr=ac.sampleRate, N=8, L=Math.round(0.004*sr), T0=ac.currentTime+0.4, ts=[];
+    const sr=ac.sampleRate, N=8, L=Math.round(0.004*sr), T0=ac.currentTime+0.4, ts=[], CLICK_GAP=0.4, CLICK_WIN=0.3;
     const tpl=new Float32Array(L); for(let j=0;j<L;j++) tpl[j]=Math.sin(2*Math.PI*3000*j/sr)*0.5*(1-Math.cos(2*Math.PI*j/(L-1)));
     const clickBuf=new AudioBuffer({length:L, numberOfChannels:1, sampleRate:sr}); clickBuf.copyToChannel(tpl.map(v=>v*0.5),0);
-    for(let k=0;k<N;k++){ const t=T0+k*0.25, src=ac.createBufferSource(); src.buffer=clickBuf; src.connect(clickBus()); src.start(t); ts.push(t); }
-    await new Promise(r=>setTimeout(r, Math.max(0, Math.round((T0-ac.currentTime+(N-1)*0.25+0.45)*1000))));
+    // rc.18 (2026-12-09, the real MacBook): the clicks are 0.4 s apart and each is looked for only in the 0.3 s after it (the
+    // most delay the check accepts), so no window can hold the next click; at 0.25 s apart with a 0.32 s window it could,
+    // and in a real room the next click, heard louder, won: "the clicks disagree by 250.0 ms".
+    for(let k=0;k<N;k++){ const t=T0+k*CLICK_GAP, src=ac.createBufferSource(); src.buffer=clickBuf; src.connect(clickBus()); src.start(t); ts.push(t); }
+    await new Promise(r=>setTimeout(r, Math.max(0, Math.round((T0-ac.currentTime+(N-1)*CLICK_GAP+0.45)*1000))));
     const cap=await capStop(), outNow=outLat(); done();
     const fail=why=>{ say('Aura could not hear the clicks clearly. Turn your speakers up, or hold your headphones to the microphone, then try again.'); return {ok:false, why}; };
     if(!cap) return fail('nothing captured');
     const x=cap.buf.getChannelData(0), rts=[];
-    for(const t of ts){ const a=Math.max(0,Math.round((t-cap.t0)*sr)), b=Math.min(x.length-L, a+Math.round(0.32*sr)); let best=-1, bi=-1, sum=0, n=0;
+    for(const t of ts){ const a=Math.max(0,Math.round((t-cap.t0)*sr)), b=Math.min(x.length-L, a+Math.round(CLICK_WIN*sr)); let best=-1, bi=-1, sum=0, n=0;
       for(let i=a;i<b;i++){ let v=0; for(let j=0;j<L;j++) v+=x[i+j]*tpl[j]; v=Math.abs(v); sum+=v; n++; if(v>best){ best=v; bi=i; } }
       if(n && bi>=0 && best>8*(sum/n)) rts.push(cap.t0+bi/sr-t); }
     if(rts.length<6) return fail('heard '+rts.length+' of '+N);
@@ -3270,8 +3273,8 @@
       list.map(f => '  ' + f).join('\n'),
       '',
       'WHAT IS DELIBERATELY NOT HERE',
-      '  - The imported reference audio. It is a reference, not a part of your record.',
-      '    Aura keeps it out unless you explicitly include it.',
+      ...(madeBeatHere() ? [] : ['  - The imported reference audio. It is a reference, not a part of your record.',
+      '    Aura keeps it out unless you explicitly include it.']),
       '  - Anything you typed into Ask Aura. That conversation is never saved.',
       '  - Anything about a connected controller. Mappings stay in this browser.',
       '  - Temporary analysis buffers.',
@@ -3328,6 +3331,9 @@
     { const plan = await renderExportBuffer(null, { plan: true });
       for (const v of VOX) { if (!voxHas(v.id)) continue; const d = await renderDryTrack(v.id, plan.dur);
         if (d) emit('dry-' + STEM_NAME[v.id] + '.wav', new Blob([await takeWavBytesAsync(d)], { type: 'audio/wav' }), 'audio/wav'); } }
+    // 2d. rc.18: a beat Aura made is part of the record (the singer has no other copy): the very file Aura plays, under its
+    // own name, so the folder goes into FL Studio whole. An imported beat stays out (the singer has it).
+    if (madeBeatHere()) emit(smp.file.name, smp.file, 'audio/wav');
     // 3. maps and text
     emit('tempo-key-map.json', JSON.stringify(tempoKeyMap(), null, 1), 'application/json');
     emit('lyrics.md', lyricsDocument(), 'text/markdown');
@@ -5196,7 +5202,7 @@
       ex.disabled = true;
       var was = ex.textContent; ex.textContent = 'Writing the files…';
       exportCompleteProject({}).then(function (res) {
-        toast('Wrote ' + res.files.length + ' files. The imported reference is not among them.');
+        toast(madeBeatHere() ? 'Wrote ' + res.files.length + ' files, your beat among them: put it and the dry vocals at bar 1.' : 'Wrote ' + res.files.length + ' files. The imported reference is not among them.');
       }).catch(function (e) {
         toast('The export did not finish. Nothing in your project changed.');
       }).then(function () { ex.disabled = false; ex.textContent = was; });
@@ -15364,8 +15370,19 @@
   // (Architect's room for vocals, the Transitions that move its tone, reverb or notes) leaves it alone while it is on.
   function melodyKept(){ return !!(dash && dash.preserve && dash.preserve.melody); }
   const MELODY_KEPT='The melody is preserved, so Aura left it. Turn off Melody in Preserve to let this change it.';
+  // rc.18: a vocal track's recording settings live in the classic vocal room (481-767 px), which the studio and the phone
+  // never show, so Check my timing and Sync could not be reached there. While a vocal track is selected they move into
+  // the Selected track card, and back when it is not (moved, not copied, as Ask Aura is: every id and listener holds).
+  function placeRecSettings(){
+    const tc=document.getElementById('timingCheck'), row=tc&&tc.closest('.vrow'), slot=document.getElementById('drRecSlot'); if(!row||!slot) return;
+    if(!row.__home) row.__home={parent:row.parentNode, next:row.nextSibling};
+    const lane=DASH_LANES.find(l=>l.id===dash.track), classic=!!(window.matchMedia&&window.matchMedia('(min-width:481px) and (max-width:767px)').matches);
+    const here=!classic && !!(lane&&lane.vox);
+    if(here && row.parentNode!==slot) slot.appendChild(row);
+    else if(!here && row.parentNode===slot) row.__home.parent.insertBefore(row, row.__home.next&&row.__home.next.parentNode===row.__home.parent?row.__home.next:null);
+    slot.hidden=!here; }
   function paintDashRail(){
-    placeAsk();
+    placeAsk(); placeRecSettings();
     const lane=DASH_LANES.find(l=>l.id===dash.track);
     const tn=document.getElementById('drTrackName');
     if(tn){

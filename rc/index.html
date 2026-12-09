@@ -937,6 +937,9 @@
             <input id="drRev" aria-label="Reverb send" type="range" min="0" max="100" value="0" /></label>
           <label title="The channel's delay send, as the gain it really runs at">Delay send <output id="drDlyOut">−∞ dB</output>
             <input id="drDly" aria-label="Delay send" type="range" min="0" max="100" value="0" /></label>
+          <!-- rc.18: a vocal track's recording settings (meter, voice level, Sync, Check my timing, Hear my voice) are moved
+               here from the classic vocal room while a vocal track is selected in the studio or on the phone -->
+          <div class="dr-rec" id="drRecSlot" role="group" aria-label="Recording" hidden><h4>Recording</h4></div>
         </div>
         <div class="dr-block" id="drGuideBlock">
           <h3>Aura guidance</h3>
