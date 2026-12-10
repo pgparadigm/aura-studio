@@ -97,19 +97,37 @@ fixed with a check red first):
 - **Save everything left a made beat out** ("The imported reference is not among them"). A beat Aura made is now written
   with everything else, the very file under its own name, so the folder goes into FL Studio whole.
 
+**Found on the iPhone** (2026-12-09, iPhone Mirroring to Philip's iPhone, Safari over a private tailnet link; each fixed
+with a check red first):
+
+- **Save everything kept 1 file of 11 on the iPhone.** Safari asks about every download and fetches the file only when
+  Download is tapped; it offered three of the eleven and only the README arrived, while Aura said "Wrote 11 files". On an
+  iPhone or iPad Save everything is now one .zip (stored, the same files under the same names, in a folder named for the
+  project), so Safari asks once and Files opens it as that folder. The Mac keeps the loose files the Chrome sound test proved.
+- **A download was let go 400 ms after it was handed over.** Safari fetches it when Download is tapped, seconds later.
+  Every download is now kept for two minutes.
+- **Save everything said what had not happened.** On a phone it now names the .zip; anywhere, it mentions dry vocals only
+  when one was written.
+
 - **Checks** (each red first, both engines): r1 to r12 the real-microphone timing (r9 kills a second clock reading that r8
   could not see; r10 a late capture keeps its blocks; r11 no take on a stopped sound engine; r12 each click in its own window); mt1 to mt13 Make a beat (the
   score, the render, glide, rolls, drive, the door, a take over it at bar 41, Save the beat, a reload, Make another, no
-  wiring mid-render, pieces = one render, the beat in Save everything); vl1 to vl7 the visual lock. Changed on purpose: `h2PlacementKept` is
+  wiring mid-render, pieces = one render, the beat in Save everything); mt14 to mt18 the iPhone (the .zip read by the
+  check's own reader against the loose files, who gets it, the button as a phone and as a Mac, what it says with and
+  without a take, the file still there 5 s after); vl1 to vl7 the visual lock. Changed on purpose: `h2PlacementKept` is
   `h2PlacementByClock` (placement by the capture's clock), `cardStart` reads "BAR 1" as well as "BARS a – b". Deliberate
   breaks: 13 for the timing (all caught; `capture-after` by WebKit only, where it does harm), 8 for Make a beat (7
-  caught; `tempo-detected` survives because the beat's name carries its tempo, so reading it gives the same number).
+  caught; `tempo-detected` survives because the beat's name carries its tempo, so reading it gives the same number), 2 for
+  the iPhone (both caught: the .zip forced on every browser, dry vocals never mentioned).
 - **Gate** (`results/2026-12-07-rc18-gate`, a frozen snapshot of 73429c0, every check in both engines): no failures and no
   errors. Chromium 525/525; WebKit 523/525 + `e12RealRecord` and `cl13MicRawApplied` NOT RUN (no synthetic microphone in
   WebKit, as at every gate before).
 - **Not established:** a real voice into a real microphone on rc.18 (the Chrome sound test is next); FL Studio with a made
   beat; Save everything on an iPhone; Safari on a phone making a beat (the renderer's crash fix is reasoned from WebKit's
-  crash reports, not measured on a phone); how a made beat sounds, which only a person can judge.
+  crash reports, not measured on a phone); how a made beat sounds, which only a person can judge. *(2026-12-09: the Chrome
+  sound test and the FL check are done, both files at 0 samples at bar 1; a phone made a beat in about 15 s; Save
+  everything as one .zip on the iPhone is checked in WebKit with an iPhone's identity and opened by unzip, ditto and
+  Python, not yet on the iPhone itself; a sung voice and a take on the iPhone are still not established.)*
 
 ## 13.9.0-rc.17 — the pro hand-off: lossless recording, dry comped takes, comping
 

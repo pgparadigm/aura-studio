@@ -239,6 +239,15 @@ module.exports = (job, V) => {
   n('mt-mt11NoMidRenderWiring', { steps: [{ fn: 'mt11NoMidRenderWiring' }] });
   n('mt-mt12PiecesWhole', { steps: [{ fn: 'mt12PiecesWhole' }] });
   n('mt-mt13SaveEverythingBeat', { steps: [{ fn: 'mt13SaveEverythingBeat' }] });
+  n('mt-mt14SaveEverythingOneZip', { steps: [{ fn: 'mt14SaveEverythingOneZip' }] });
+  n('mt-mt15WhoGetsTheZip', { steps: [{ fn: 'mt15WhoGetsTheZip' }] });
+  { const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1';
+    n('mt-mt16SaveButtonPhoneZip', { vp: [390, 844], ctx: { userAgent: IPHONE, hasTouch: true }, steps: [{ fn: 'mt16SaveButtonPhoneZip' }] });
+    n('mt-mt17PhoneSaysZip', { vp: [390, 844], ctx: { userAgent: IPHONE, hasTouch: true }, steps: [{ fn: 'mt17PhoneSaysZip' }] });
+    n('mt-mt18ZipOutlivesThePrompt', { vp: [390, 844], ctx: { userAgent: IPHONE, hasTouch: true }, steps: [{ fn: 'mt18ZipOutlivesThePrompt' }] }); }
+  n('mt-mt16SaveButtonMacLoose', { steps: [{ fn: 'mt16SaveButtonMacLoose' }] });
+  n('mt-mt17MacNoDryClaim', { steps: [{ fn: 'mt17MacNoDryClaim' }] });
+  n('mt-mt17MacDryWhenSung', { steps: [{ fn: 'mt17MacDryWhenSung' }] });
   // rc.18 visual and functional lock (ids start vl-)
   each('vl1DoorsLand');
   n('vl-vl2MadeBeatReads@1440', { steps: [{ fn: 'vl2MadeBeatReads' }] });

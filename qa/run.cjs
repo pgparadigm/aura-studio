@@ -149,7 +149,8 @@ async function commitServer(c) {
   const s = await serve(dir); commitServers[c] = { s, url: 'http://127.0.0.1:' + s.address().port }; return commitServers[c].url;
 }
 async function runJob(browser, base, j) {
-  const ctx = await browser.newContext({ viewport: { width: j.vp[0], height: j.vp[1] } });
+  // `ctx` (rc.18): a job may open its page as another browser, e.g. an iPhone's identity; the viewport stays the job's.
+  const ctx = await browser.newContext(Object.assign({}, j.ctx || {}, { viewport: { width: j.vp[0], height: j.vp[1] } }));
   // A job is a RETURNING visitor unless it says `firstRun: true`. From 13.8.0-rc.17 a first visit opens on the demo with a
   // tour; every check written before that started from the state a Skip on the Welcome left (seen, Studio), and gets it here.
   if (!j.firstRun) await ctx.addInitScript(() => { try {

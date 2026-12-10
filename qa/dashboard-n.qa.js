@@ -3461,3 +3461,101 @@ export async function mt13SaveEverythingBeat() {
   if (hit) { const a = new Uint8Array(await cap.files[hit].arrayBuffer()), b = new Uint8Array(await f.arrayBuffer()); same = a.length === b.length; for (let i = 0; same && i < a.length; i++) if (a[i] !== b[i]) same = false; }
   const readme = names.find(n => /readme/i.test(n)), text = readme ? await cap.files[readme].text() : '';
   return { pass: !!hit && same && text.includes(f.name), file: hit || null, same, readmeNamesIt: text.includes(f.name), files: names.length }; }
+
+// rc.18 mt14 (found on the iPhone, 2026-12-09): Safari on iOS asks about each download and lost 10 of 11 files. Where a
+// browser asks per file, Save everything is one stored .zip: a folder named for the project holding the very files the Mac
+// gets, under the same names. Read with this file's own zip reader and CRC-32, never Aura's, against the loose files of the
+// same run. Catches: loose files still sent, a file dropped, renamed, compressed or altered, a header that lies.
+const mtCrcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const mtCrc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = mtCrcTable[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+export async function mt14SaveEverythingOneZip() {
+  await settle(300); if (!await mtMake({ feel: 'dreamy', bpm: 130, key: 5 })) return { pass: false, why: 'the beat was not made' };
+  const cap = await S().completeExportCapture({ bundle: true }), b = cap.bundle;
+  if (!b || !(b.blob instanceof Blob) || !/\.zip$/.test(b.name || '')) return { pass: false, why: 'no single .zip came out of Save everything', got: b ? b.name : null, loose: Object.keys(cap.files || {}).length };
+  const X = b.name.slice(0, -4), z = b.blob, u16 = (d, o) => d.getUint16(o, true), u32 = (d, o) => d.getUint32(o, true);
+  const tail = new DataView(await z.slice(Math.max(0, z.size - 65557)).arrayBuffer()); let e = -1;
+  for (let i = tail.byteLength - 22; i >= 0; i--) if (u32(tail, i) === 0x06054b50) { e = i; break; }
+  if (e < 0) return { pass: false, why: 'no end-of-central-directory record', zip: b.name, size: z.size };
+  const count = u16(tail, e + 10), cdSize = u32(tail, e + 12), cdOff = u32(tail, e + 16);
+  const cd = new DataView(await z.slice(cdOff, cdOff + cdSize).arrayBuffer()), dec = new TextDecoder(), entries = [];
+  for (let p = 0, k = 0; k < count; k++) { if (p + 46 > cd.byteLength || u32(cd, p) !== 0x02014b50) return { pass: false, why: 'bad central entry ' + k };
+    const n = u16(cd, p + 28), x = u16(cd, p + 30), c = u16(cd, p + 32);
+    entries.push({ method: u16(cd, p + 10), crc: u32(cd, p + 16), csize: u32(cd, p + 20), size: u32(cd, p + 24), off: u32(cd, p + 42), name: dec.decode(new Uint8Array(cd.buffer, p + 46, n)) });
+    p += 46 + n + x + c; }
+  const pre = X + '/' + X + '--', want = Object.keys(cap.files || {}).map(k => pre + k).sort(), got = entries.map(t => t.name).sort(), bad = [];
+  if (JSON.stringify(want) !== JSON.stringify(got)) bad.push({ names: { want, got } });
+  for (const t of entries) {
+    const lh = new DataView(await z.slice(t.off, t.off + 30).arrayBuffer());
+    if (u32(lh, 0) !== 0x04034b50 || u16(lh, 8) !== t.method) { bad.push({ name: t.name, why: 'local header missing or disagrees' }); continue; }
+    const start = t.off + 30 + u16(lh, 26) + u16(lh, 28), data = new Uint8Array(await z.slice(start, start + t.csize).arrayBuffer());
+    const src = cap.files[t.name.slice(pre.length)], ref = src ? new Uint8Array(await src.arrayBuffer()) : null;
+    let same = !!ref && ref.length === data.length && t.size === data.length; for (let i = 0; same && i < data.length; i++) if (data[i] !== ref[i]) same = false;
+    const crcOk = mtCrc32(data) === t.crc; if (t.method !== 0 || !same || !crcOk) bad.push({ name: t.name, method: t.method, same, crcOk }); }
+  const beat = S().beatFile(), hasBeat = !!beat && got.includes(pre + beat.name);
+  return { pass: bad.length === 0 && hasBeat && entries.length > 3, zip: b.name, bytes: z.size, entries: entries.length, hasBeat, bad: bad.slice(0, 5) }; }
+
+// rc.18 mt15: which browsers get the one .zip. Hand-written answers for real identities: every iPhone and iPad browser
+// (all WebKit, all asking per download; an iPad in desktop mode says Macintosh but has touch) gets it; a Mac, which has no
+// touch, and Android keep the loose files the Chrome sound test proved. Catches: the phone missed, or a desktop zipped.
+export async function mt15WhoGetsTheZip() {
+  if (typeof S().perFilePrompts !== 'function') return { pass: false, why: 'perFilePrompts is missing' };
+  const SAFARI_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1';
+  const CHROME_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1';
+  const IPAD_OLD = 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+  const MAC_SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15';
+  const MAC_CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
+  const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Mobile Safari/537.36';
+  const table = [
+    ['iPhone Safari', SAFARI_IOS, 'iPhone', 5, true], ['iPhone Chrome', CHROME_IOS, 'iPhone', 5, true],
+    ['iPad, desktop mode', MAC_SAFARI, 'MacIntel', 5, true], ['iPad, older', IPAD_OLD, 'iPad', 5, true],
+    ['Mac Safari', MAC_SAFARI, 'MacIntel', 0, false], ['Mac Chrome', MAC_CHROME, 'MacIntel', 0, false],
+    ['Android Chrome', ANDROID, 'Linux armv8l', 5, false], ['nothing known', '', '', 0, false],
+  ];
+  const wrong = table.filter(([, ua, pf, tp, want]) => S().perFilePrompts(ua, pf, tp) !== want).map(r => r[0]);
+  return { pass: wrong.length === 0, wrong }; }
+
+// rc.18 mt16: the Save everything button itself, as a phone and as a Mac. It watches which links with a download name are
+// actually clicked (nothing is stubbed: those clicks are the downloads). As an iPhone: exactly one, a .zip. As the Mac the
+// Chrome sound test used: the loose files, no .zip. Catches: the switch not wired to the button, or wired the wrong way.
+async function mtSaveEverythingClicks(opt) {
+  if (!await mtMake({ feel: 'dreamy', bpm: 130, key: 5 })) return { why: 'the beat was not made' };
+  if (opt && opt.take) { S().voxSelect('vocals'); await S().recordFromBlob(hWavBlob(hBurstTake(6, [1.0, 3.0], 41)), 0); await settle(300); }
+  const ex = document.getElementById('exportAll'); if (!ex) return { why: 'no Save everything button' };
+  const names = [], hrefs = [], spy = e => { const a = e.target; if (a && a.tagName === 'A' && a.hasAttribute('download')) { names.push(a.download); hrefs.push(a.href); } };
+  document.addEventListener('click', spy, true);
+  try { const was = ex.textContent; ex.click(); const t0 = performance.now();
+    while (performance.now() - t0 < 90000) { await settle(250); if (!ex.disabled && ex.textContent === was && names.length) break; }
+    await settle(500); } finally { document.removeEventListener('click', spy, true); }
+  const t = document.getElementById('toast'); return { names, hrefs, toast: t ? t.textContent : '' }; }
+export async function mt16SaveButtonPhoneZip() {
+  await settle(300); const r = await mtSaveEverythingClicks(); if (r.why) return { pass: false, why: r.why };
+  const zips = r.names.filter(n => /\.zip$/.test(n));
+  return { pass: r.names.length === 1 && zips.length === 1, downloads: r.names.length, names: r.names.slice(0, 4), ua: navigator.userAgent.slice(0, 60) }; }
+export async function mt16SaveButtonMacLoose() {
+  await settle(300); const r = await mtSaveEverythingClicks(); if (r.why) return { pass: false, why: r.why };
+  const zips = r.names.filter(n => /\.zip$/.test(n)), master = r.names.some(n => /--master\.wav$/.test(n)), beat = S().beatFile();
+  const hasBeat = !!beat && r.names.some(n => n.endsWith('--' + beat.name));
+  return { pass: zips.length === 0 && master && hasBeat && r.names.length >= 4, downloads: r.names.length, zips: zips.length, master, hasBeat, platform: navigator.platform, touch: navigator.maxTouchPoints }; }
+
+// rc.18 mt17: what Save everything says is what happened. On the iPhone it named 11 files and dry vocals; it had handed
+// over one .zip and no vocal had been sung. Catches: the phone told of loose files, or of dry vocals that were never made.
+export async function mt17PhoneSaysZip() {
+  await settle(300); const r = await mtSaveEverythingClicks(); if (r.why) return { pass: false, why: r.why };
+  return { pass: /\.zip/.test(r.toast) && !/dry/i.test(r.toast), toast: r.toast }; }
+export async function mt17MacNoDryClaim() {
+  await settle(300); const r = await mtSaveEverythingClicks(); if (r.why) return { pass: false, why: r.why };
+  const dry = r.names.filter(n => /--dry-/.test(n));
+  return { pass: dry.length === 0 && !/dry/i.test(r.toast) && /beat/i.test(r.toast), dryFiles: dry.length, toast: r.toast }; }
+export async function mt17MacDryWhenSung() {
+  await settle(300); const r = await mtSaveEverythingClicks({ take: true }); if (r.why) return { pass: false, why: r.why };
+  const dry = r.names.filter(n => /--dry-lead-vocal\.wav$/.test(n));
+  return { pass: dry.length === 1 && /dry vocals at bar 1/i.test(r.toast), dryFiles: dry.length, toast: r.toast }; }
+
+// rc.18 mt18: Safari on the iPhone shows its question first and fetches the file only when Download is tapped. The .zip
+// handed over must still be there 5 s later (a person reading the prompt). Catches: the file let go before the tap.
+export async function mt18ZipOutlivesThePrompt() {
+  await settle(300); const r = await mtSaveEverythingClicks(); if (r.why) return { pass: false, why: r.why };
+  const i = r.names.findIndex(n => /\.zip$/.test(n)); if (i < 0) return { pass: false, why: 'no .zip was handed over', names: r.names };
+  await settle(5000); let bytes = 0, err = null;
+  try { bytes = (await (await fetch(r.hrefs[i])).blob()).size; } catch (e) { err = String(e && e.message || e); }
+  return { pass: !err && bytes > 1e6, bytes, err }; }

@@ -3232,8 +3232,46 @@
     const blob = (data instanceof Blob) ? data : new Blob([data], { type: mime || 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url; a.download = name; document.body.appendChild(a); a.click();
-    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 400);
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    // rc.18 (the iPhone, 2026-12-09): Safari asks first and fetches only when Download is tapped, so the file is kept two
+    // minutes, not 400 ms. Chrome on the Mac has fetched it long before; it only holds the memory a little longer.
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+  }
+
+  // rc.18: the browsers that ask about every download: every iPhone and iPad browser (all of them WebKit). An iPad in
+  // desktop mode reports a Mac, and is told apart by its touch screen; a Mac has none.
+  function perFilePrompts(ua, platform, touchPoints){ return /iPhone|iPad|iPod/.test(ua || '') || (platform === 'MacIntel' && (touchPoints || 0) > 1); }
+
+  // rc.18 (found on the iPhone, 2026-12-09): one stored .zip, so a browser that asks about every download is asked once.
+  // Each file goes in as its own bytes (no compression: the WAVs would not shrink and the phone would only work harder),
+  // names in UTF-8, the folder path in the name. The parts are the files' own Blobs, so the archive copies nothing.
+  const ZIP_CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c >>> 0; } return t; })();
+  async function storedZip(files){
+    const enc = new TextEncoder(), now = new Date(), parts = [], central = [];
+    const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    const dosDate = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    let off = 0;
+    for (const f of files) {
+      const name = enc.encode(f.name), bytes = new Uint8Array(await f.blob.arrayBuffer());
+      let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = ZIP_CRC[(c ^ bytes[i]) & 255] ^ (c >>> 8); c = (c ^ 0xFFFFFFFF) >>> 0;
+      const size = bytes.length;
+      if (off + 30 + name.length + size > 0xFFFFFFFF) throw new Error('the archive would pass 4 GB');
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+      lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, c, true);
+      lh.setUint32(18, size, true); lh.setUint32(22, size, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      parts.push(lh.buffer, name, f.blob);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+      ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, c, true); ch.setUint32(20, size, true); ch.setUint32(24, size, true);
+      ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+      central.push(ch.buffer, name);
+      off += 30 + name.length + size;
+    }
+    const cdSize = central.reduce((s, p) => s + p.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
+    return new Blob(parts.concat(central, [end.buffer]), { type: 'application/zip' });
   }
 
   function tempoKeyMap(){
@@ -3312,8 +3350,13 @@
     const stamp = (projName || 'aura-project').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'aura-project';
     const written = [], captured = {};
     // `capture` (the fixture) keeps the files instead of downloading them; everything else is the same path.
-    const emit = (name, data, mime) => { if (o.capture) captured[name] = (data instanceof Blob) ? data : new Blob([data], { type: mime });
-      else downloadFile(stamp + '--' + name, data, mime); written.push(name); };
+    // `bundle` (rc.18, a browser that asks about every download): the same files, the same names, in one .zip.
+    const bundle = o.bundle ? [] : null;
+    const emit = (name, data, mime) => { const blob = (data instanceof Blob) ? data : new Blob([data], { type: mime });
+      if (o.capture) captured[name] = blob;
+      if (bundle) bundle.push({ name: stamp + '/' + stamp + '--' + name, blob });
+      else if (!o.capture) downloadFile(stamp + '--' + name, data, mime);
+      written.push(name); };
 
     // 1. the project itself
     const gen = Object.assign({}, voxEditGen);   // rc.16: built off the page; takes changed meanwhile are not filed
@@ -3362,9 +3405,13 @@
       written.push('controller-mappings.json');
     }
     // 8. the README goes last, because it lists what was actually written
-    if (o.capture) captured['README.txt'] = new Blob([exportReadme(written)], { type: 'text/plain' });
-    else downloadFile(stamp + '--README.txt', exportReadme(written), 'text/plain');
-    return { files: written.concat(['README.txt']), captured };
+    const readme = new Blob([exportReadme(written)], { type: 'text/plain' });
+    if (o.capture) captured['README.txt'] = readme;
+    if (bundle) bundle.push({ name: stamp + '/' + stamp + '--README.txt', blob: readme });
+    else if (!o.capture) downloadFile(stamp + '--README.txt', readme, 'text/plain');
+    let zipped = null;
+    if (bundle) { zipped = { name: stamp + '.zip', blob: await storedZip(bundle) }; if (!o.capture) downloadFile(zipped.name, zipped.blob, 'application/zip'); }
+    return { files: written.concat(['README.txt']), captured, bundle: zipped };
   }
 
   // The MIDI exporter writes a file directly; this returns the bytes so the bundle can name them.
@@ -5201,8 +5248,11 @@
     if (ex) ex.addEventListener('click', function () {
       ex.disabled = true;
       var was = ex.textContent; ex.textContent = 'Writing the files…';
-      exportCompleteProject({}).then(function (res) {
-        toast(madeBeatHere() ? 'Wrote ' + res.files.length + ' files, your beat among them: put it and the dry vocals at bar 1.' : 'Wrote ' + res.files.length + ' files. The imported reference is not among them.');
+      exportCompleteProject({ bundle: perFilePrompts(navigator.userAgent, navigator.platform, navigator.maxTouchPoints) }).then(function (res) {
+        // rc.18: a phone is handed one .zip; it says so, and where the folder comes from.
+        if (res.bundle) { toast('One .zip, ' + res.bundle.name + ', holds all ' + res.files.length + ' files' + (madeBeatHere() ? ', your beat among them' : '') + '. Tap Download, then open it in Files: it becomes a folder.', 7000); return; }
+        var sung = res.files.some(function (f) { return /^dry-/.test(f); });   // rc.18: dry vocals only when one was written
+        toast(madeBeatHere() ? 'Wrote ' + res.files.length + ' files, your beat among them: put it' + (sung ? ' and the dry vocals' : '') + ' at bar 1.' : 'Wrote ' + res.files.length + ' files. The imported reference is not among them.');
       }).catch(function (e) {
         toast('The export did not finish. Nothing in your project changed.');
       }).then(function () { ex.disabled = false; ex.textContent = was; });
@@ -15062,7 +15112,8 @@
     takeWavBytesSync(buf){ return takeWavBytes(buf); },
     takeEncodeWorker(on){ if(on===true){ voxEncOn=true; } else if(on===false){ voxEncOn=false; } return voxEncOn && !!voxEncoder(); },
     renderStems(opts){ return renderStems(opts); },
-    completeExportCapture(){ return exportCompleteProject({ capture:true }).then(r => ({ files: r.captured, written: r.files })); },
+    completeExportCapture(opts){ return exportCompleteProject(Object.assign({}, opts, { capture:true })).then(r => ({ files: r.captured, written: r.files, bundle: r.bundle })); },
+    perFilePrompts(ua, platform, touchPoints){ return perFilePrompts(ua, platform, touchPoints); },
     voxReady(){ return voxReadyP; },
     voxClearAll(){ voxClearAll(); return true; },
     voxStorage(){ return { persist: voxPersist, store: voxStore, unfiled: voxUnfiled() }; },
