@@ -53,6 +53,9 @@ const job = (suite, id, o) => J.push(Object.assign({ suite, id, vp: V.w1440, ste
 // firstRun: these measure a truly first load (and open the Welcome themselves where it no longer opens by itself)
 for (const [n, vp] of Object.entries(V)) job('gate', 'layout@' + n, { file: 'a', vp, firstRun: true, steps: [{ fn: 'layout' }] });
 job('gate', 'shrink1440to375', { file: 'a', vp: V.w1440, firstRun: true, steps: [{ shrinkTo: V.phone }] });
+// ---- the runner's own checks (never in a gate: only `--jobs self`; qa/selftest-limit.cjs reads them) ----
+job('self', 'selfHangs', { file: 'self', limitMs: 4000, steps: [{ fn: 'hangForever' }] });
+job('self', 'selfStillRuns', { file: 'self', steps: [{ fn: 'stillRuns' }] });
 // ---- A ----
 job('a', 'a1@1024', { vp: V.w1024, steps: [{ fn: 'a1' }] });
 job('a', 'a1@1280', { vp: V.w1280, steps: [{ fn: 'a1' }] });
@@ -148,6 +151,10 @@ async function commitServer(c) {
   if (!fs.existsSync(path.join(dir, 'rc', 'index.html'))) throw new Error('base commit ' + c + ' has no rc/index.html');
   const s = await serve(dir); commitServers[c] = { s, url: 'http://127.0.0.1:' + s.address().port }; return commitServers[c].url;
 }
+// rc.18 (2026-12-11): every check gets a time limit. On 2026-12-10 one check never returned and the gate stood still for
+// five hours until the Mac shut down; no check before it had needed more than 102 s. A check past its limit is ended
+// (its page closed) and is an ERROR that says so; the run goes on. A check that needs longer says so with `limitMs`.
+const LIMIT_MS = 300000;
 async function runJob(browser, base, j) {
   // `ctx` (rc.18): a job may open its page as another browser, e.g. an iPhone's identity; the viewport stays the job's.
   const ctx = await browser.newContext(Object.assign({}, j.ctx || {}, { viewport: { width: j.vp[0], height: j.vp[1] } }));
@@ -163,6 +170,8 @@ async function runJob(browser, base, j) {
   const file = j.file || j.suite;
   const out = { suite: j.suite, id: j.id, vp: j.vp.join('x'), t: {} };
   let tm = Date.now(); const lap = k => { const n = Date.now(); out.t[k] = n - tm; tm = n; };
+  const limit = j.limitMs || LIMIT_MS; let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctx.close().catch(() => {}); }, limit);
   try {
     await page.goto(base + '/rc/', { waitUntil: 'load' }); lap('load');
     await page.waitForTimeout(600);
@@ -213,7 +222,10 @@ async function runJob(browser, base, j) {
     // NOT RUN with its reason, never a pass.
     if (!j.rows && prev && prev.notRun === true && !prev.pass) { out.status = 'NOT RUN'; out.why = prev.why || 'the check could not tell in this run'; }
   } catch (e) { out.status = 'ERROR'; out.why = String(e).slice(0, 500); }
-  finally { out.pageErrors = errors; out.external = external; await ctx.close(); }
+  finally { clearTimeout(timer); out.pageErrors = errors; out.external = external;
+    // Past the limit the result is an ERROR whatever the page did before it was closed: never a pass, never quiet.
+    if (timedOut) { out.status = 'ERROR'; out.pass = false; out.why = 'no result within ' + (limit / 1000) + ' s; the check was ended there'; await ctx.close().catch(() => {}); }
+    else await ctx.close(); }
   return out;
 }
 
