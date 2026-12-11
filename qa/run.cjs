@@ -23,7 +23,7 @@ const { chromium, webkit } = require(PW);
 
 const argv = process.argv.slice(2), arg = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
 const ENGINES = arg('engines', 'chromium,webkit').split(',');
-const WANT = arg('jobs', 'a,b,c,d,e,n,gate').split(',');   // n: the north-star stages (qa/dashboard-n.jobs.cjs)
+const WANT = arg('jobs', 'a,b,c,d,e,n,gate,l').split(',');   // n: the north-star stages (qa/dashboard-n.jobs.cjs); l: what a person sees (qa/dashboard-l.jobs.cjs)
 const ONLY = arg('only', '');
 // --skip leaves out jobs whose id contains the text (for example a check that needs a local older build)
 const SKIP = arg('skip', '');
@@ -84,6 +84,10 @@ if (fs.existsSync(eJobs)) require(eJobs)(job, V);
 // ---- N (the north-star stages) is appended by qa/dashboard-n.jobs.cjs when it exists ----
 const nJobs = path.join(__dirname, 'dashboard-n.jobs.cjs');
 if (fs.existsSync(nJobs)) require(nJobs)(job, V);
+// ---- L (what a person sees: text whole, nothing overlapping, room between controls) from qa/dashboard-l.jobs.cjs ----
+const lJobs = path.join(__dirname, 'dashboard-l.jobs.cjs');
+if (!fs.existsSync(lJobs)) throw new Error('qa/dashboard-l.jobs.cjs is missing: the gate would pass without measuring what a person sees');
+require(lJobs)(job, V);
 
 // A static server over the repository root, bound to loopback only. No caching, so a rebuilt file
 // is never shadowed by an old copy.

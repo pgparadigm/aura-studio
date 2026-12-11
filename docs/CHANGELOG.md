@@ -109,13 +109,49 @@ with a check red first):
 - **Save everything said what had not happened.** On a phone it now names the .zip; anywhere, it mentions dry vocals only
   when one was written.
 
+**Room to read** (Philip, 2026-12-11: "the design is sill not great as some texts and some cta's and so on look too close to
+each other, and texts not fully visible. this has been the issue since we started this chat"). A new suite, `l`
+(`qa/dashboard-l.qa.js`), opens 88 screens (every editor tab, panel, menu, sheet and dialog, the mixer with each group
+open, the export formats, first run; at 375, 390, 1024, 1280 and 1440 px) and measures what a person sees: text cut off
+or partly covered, text ending in "…", controls overlapping or under 8 px apart, text under 6 px from a control, and a
+control running past its card. On the build before this pass (ffc5e35) it finds 5,320 problems of 124 kinds on 73 of
+the 88 screens; on this one, none. Fixed:
+
+- **Ask Aura no longer floats over the page below 1400 px.** It sits at the end of the arrangement's bar, beside Sounds
+  and Shape, in Studio and in Guided; floating, it covered the loudness target, the lyrics, Perform's buttons and the last
+  lane. From 1400 px it stays in the guidance card; on a phone, in the bottom bar.
+- **The lanes.** Mute and Solo are one joined switch (two boxes 2 px apart before); the lock, the switch and the record
+  dot 8 px apart; the heads 8 px clear of the clips; the ruler's bar numbers 6 px clear of the bar's buttons and of the
+  sections (the ruler is 21 px, 3 px taller).
+- **The mixer.** 8 px between a strip's parts; the master's clip light no longer sits on its scale; with Drums or the
+  voices open on a phone each strip keeps 88 px and scrolls (ten strips had been squeezed to 20 px, every name
+  unreadable); with a group open on a desk the strips start from what each holds and share the rest (equal shares cut
+  "Atmosphere" short), and the master keeps 76 px; the loudness restart button whole.
+- **Shape.** Architect, Transitions and Finish are a row of their own that fills the card, one row from 1280 px, Finish
+  on a row of its own in the 280 px sheet at 1024 (Settings and Finish ran past the card: 2 px at 1440, 6 px at 1280,
+  20 px at 1024); 8 px between the section buttons,
+  Preserve, the preset, the guidance buttons and the tools; the column still fits 1440 x 900 without scrolling.
+- **Words whole.** The sounds search reads "Search sounds"; the chord menu reads "Choose a chord set"; the piano roll's
+  Sound label, the coach and sources notes, the phone's transport row and the tour's first line each clear their
+  neighbours by 6 to 8 px.
+- **Read on screenshots after the check was green.** Suite l does not measure a line breaking between a number and its
+  unit, and by its own rule text that has scrolled under a sticky bar is out of view, not cut. The loudness target no longer
+  breaks between a number and its unit ("Target −14 LUFS · −1" then "dBTP" on its own line; now "−1 dBTP" stays
+  together, and the file's reading likewise); the Sounds list, which scrolls under its footer, fades into it over 24 px
+  instead of a line of text being cut through the middle, and ends 24 px above it.
+
 - **Checks** (each red first, both engines): r1 to r12 the real-microphone timing (r9 kills a second clock reading that r8
   could not see; r10 a late capture keeps its blocks; r11 no take on a stopped sound engine; r12 each click in its own window); mt1 to mt13 Make a beat (the
   score, the render, glide, rolls, drive, the door, a take over it at bar 41, Save the beat, a reload, Make another, no
   wiring mid-render, pieces = one render, the beat in Save everything); mt14 to mt18 the iPhone (the .zip read by the
   check's own reader against the loose files, who gets it, the button as a phone and as a Mac, what it says with and
   without a take, the file still there 5 s after); vl1 to vl7 the visual lock. Changed on purpose: `h2PlacementKept` is
-  `h2PlacementByClock` (placement by the capture's clock), `cardStart` reads "BAR 1" as well as "BARS a – b". Deliberate
+  `h2PlacementByClock` (placement by the capture's clock), `cardStart` reads "BAR 1" as well as "BARS a – b". (2026-12-11) `r12ClickOwnWindow` ran on Aura's output 30 ms
+  late, which put Chromium's round trip at 70 ms, exactly where the old fault stops showing: the fault put back (clicks
+  0.25 s apart, 0.32 s windows) passed in both engines. It now adds no delay (Chromium about 40 ms, the fault put back
+  fails 3 of 3 with "the clicks disagree by 250.0 ms"; WebKit's own round trip, about 100 ms, cannot show that fault),
+  and allows 15 ms between the two readings, not 5 (Chromium's stream moved one by 10 ms once in 15 runs; at 5 ms the
+  check failed 1 run in 10 on this build and on the one before). Deliberate
   breaks: 13 for the timing (all caught; `capture-after` by WebKit only, where it does harm), 8 for Make a beat (7
   caught; `tempo-detected` survives because the beat's name carries its tempo, so reading it gives the same number), 2 for
   the iPhone (both caught: the .zip forced on every browser, dry vocals never mentioned).

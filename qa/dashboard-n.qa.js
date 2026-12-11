@@ -3081,18 +3081,23 @@ export async function r11SoundStarts() {
 // r12. Check my timing finds each click in its own window. On the real MacBook (2026-12-09) it said "the clicks disagree by
 // 250.0 ms": the clicks were 250 ms apart and each was looked for in the 320 ms after it, so with a ~60 ms round trip the
 // next click was in the window too, and in a real room (clicks heard louder and softer) it was sometimes the loudest. Here
-// the microphone is Aura's own output 30 ms late, and each click arrives louder than the one before (the window's next
-// click always wins if it is in the window): the check reads the same as with the clicks steady (within 5 ms: WebKit's
-// streams start a 2.9 ms render block apart; a click taken for its neighbour is 250 ms out).
+// the microphone is Aura's own output with no delay added, and each click arrives louder than the one before (the window's
+// next click always wins if it is in the window): the check reads the same as with the clicks steady (a click taken for
+// its neighbour is 250 ms out). That old fault shows only when the round trip is under 70 ms (0.32 - 0.25): with 30 ms
+// added (to 2026-12-11) Chromium's was 70 ms, the edge, and the fault put back passed in both engines. With none added,
+// Chromium's is about 40 ms and the fault put back fails ("the clicks disagree by 250.0 ms", 3 of 3). WebKit's own is
+// about 100 ms, so in WebKit this proves the readings agree and cannot show that fault.
 export async function r12ClickOwnWindow() {
   await settle(300); if (!S().timingCheck || !S().loopbackStream) return { pass: false, why: 'no hooks' };
   const md = navigator.mediaDevices, orig = md.getUserMedia;
   // the same chain both times (Aura's output, 30 ms late, through a gain): once steady, once rising click by click
-  const run = async ramp => { md.getUserMedia = async () => { const ac = window.__auraVocal.audioContext(), st = S().loopbackStream(0.03), src = ac.createMediaStreamSource(st), g = ac.createGain(), dst = ac.createMediaStreamDestination();
+  const run = async ramp => { md.getUserMedia = async () => { const ac = window.__auraVocal.audioContext(), st = S().loopbackStream(0), src = ac.createMediaStreamSource(st), g = ac.createGain(), dst = ac.createMediaStreamDestination();
       if (ramp) { g.gain.setValueAtTime(0.15, ac.currentTime); g.gain.linearRampToValueAtTime(1, ac.currentTime + 4.5); } else g.gain.value = 1; src.connect(g); g.connect(dst); return dst.stream; };
     S().micDelaySet(null); S().latOverride(0); try { return await S().timingCheck(); } finally { md.getUserMedia = orig; S().latOverride(null); } };
   const plain = await run(false), ramped = await run(true);
-  return { pass: !!plain && plain.ok === true && !!ramped && ramped.ok === true && Math.abs(ramped.rt - plain.rt) <= 0.005, plain, ramped }; }   // 5 ms: a stream's own block jitter in WebKit is 2.9 ms; the fault is 250
+  // 15 ms: a stream's own blocks move the reading, in 2.9 ms steps in WebKit and by up to 10 ms in Chromium (2026-12-11:
+  // 33.2 against 43.2 ms once in 15 runs; at 5 ms the check failed 1 run in 10 on this build and on ffc5e35 alike).
+  return { pass: !!plain && plain.ok === true && !!ramped && ramped.ok === true && Math.abs(ramped.rt - plain.rt) <= 0.015, plain, ramped }; }
 // ---------------------------------------------------------------------------------------------------------------------
 // rc.18 — Make a beat: Aura's own melodic trap (docs/superpowers/specs/2026-11-08-melodic-trap-design.md). Ids start mt-.
 const G = () => window.AuraBeatGen;

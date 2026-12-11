@@ -5796,7 +5796,7 @@
       +'<div class="lrow"><span class="k" title="True peak: the highest point between samples too">TP</span><b id="mTp">\u2014</b><span class="u">dBTP</span></div>'
       +'<div class="lim" id="mLim" hidden></div>'
       +'<div class="lfile" id="mFile" title="The exported file, measured by the export itself">File: measured after Stop</div>'
-      +'<div class="tgt">Target \u221214 LUFS \u00b7 \u22121 dBTP</div>';
+      +'<div class="tgt">Target \u221214\u00a0LUFS \u00b7 \u22121\u00a0dBTP</div>';   // rc.18: a number never parts from its unit ("\u22121" ended a line, "dBTP" began the next)
     // S12: the readouts sit in their own column beside the Master strip, so every strip can be the same width; in Studio
     // the column also holds Mix effects and Reset mixer (applyStudioShell moves them in and back).
     const mcol=document.createElement('div'); mcol.className='mcol'; mcol.id='mixMasterCol'; mcol.appendChild(loud);
@@ -6019,7 +6019,7 @@
     const set=(id,v)=>{ const e=document.getElementById(id); if(e&&e.textContent!==v) e.textContent=v; };
     const sh=masterShown(), fa=v=>(sh.approx&&v!=null&&v>-Infinity?'\u2248':'')+f(v);
     set('mLufsS',fa(sh.s)); set('mLufsI',fa(sh.i)); set('mTp',fa(sh.tp));
-    set('mFile', sh.file?'File '+f(sh.file.i)+' LUFS \u00b7 '+f(sh.file.tp)+' dBTP':(sh.measuring?'File: measuring\u2026':'File: measured after Stop'));
+    set('mFile', sh.file?'File '+f(sh.file.i)+'\u00a0LUFS \u00b7 '+f(sh.file.tp)+'\u00a0dBTP':(sh.measuring?'File: measuring\u2026':'File: measured after Stop'));
     const tp=document.getElementById('mTp'); if(tp) tp.classList.toggle('over',sh.tp!=null&&sh.tp>-1);
     const bar=document.getElementById('mLufsBar'); if(bar){ const s=sh.s; bar.style.width=(s==null||!(s>-30)?0:Math.min(1,(s+30)/24)*100).toFixed(1)+'%'; }
     // "Limiting -x dB", from the limiter's own gain reduction, held half a second so it can be read
@@ -15407,15 +15407,24 @@
     if(sel.dataset.sig!==sig){ sel.innerHTML=''; opts.forEach(([v,t])=>{ const o=document.createElement('option'); o.value=v; o.textContent=t; sel.appendChild(o); }); sel.dataset.sig=sig; }
     sel.value=src.value;
   }
-  // Ask Aura sits in the guidance card from 1400 px, where the panel is a column (S6); below that, and whenever the
-  // panel is not showing, it goes back where the page put it and floats as before. One button, moved, not copied.
+  // Ask Aura sits in the guidance card from 1400 px, where the panel is a column (S6). rc.18 (2026-12-11): below that it sits
+  // at the end of the arrangement's bar, beside Sounds and Shape (the other buttons that open a panel), in Studio and in
+  // Guided alike (Guided leaves that bar live); floating over the page it covered the loudness target, the lyrics, Perform's
+  // buttons and the last lane (Philip: "texts not fully visible"). The phone bar keeps it (applyPhoneDash); anywhere else it
+  // goes back where the page put it and floats. One button, moved, not copied.
   function placeAsk(){
-    const b=document.getElementById('askOpen'), slot=document.getElementById('drAskSlot'), rail=document.getElementById('dashRail');
+    const b=document.getElementById('askOpen'), slot=document.getElementById('drAskSlot'), rail=document.getElementById('dashRail'),
+      bar=document.getElementById('saBar');
     if(!b||!slot||!rail) return;
+    if(b.parentElement&&b.parentElement.id==='phoneTransport') return;
     if(!b.__home) b.__home={parent:b.parentNode, next:b.nextSibling};
     const inCard=innerWidth>=1400 && !rail.hidden && getComputedStyle(rail).display!=='none';
-    if(inCard && b.parentNode!==slot) slot.appendChild(b);
-    else if(!inCard && b.parentNode===slot) b.__home.parent.insertBefore(b, b.__home.next);
+    const inBar=!inCard && !!bar && document.body.classList.contains('shell') && !document.body.classList.contains('phonedash')
+      && bar.getClientRects().length>0;
+    const want=inCard?slot:inBar?bar:b.__home.parent;
+    if(b.parentNode===want) return;
+    if(want===b.__home.parent) want.insertBefore(b, b.__home.next&&b.__home.next.parentNode===want?b.__home.next:null);
+    else want.appendChild(b);
   }
   // The section card's Melody chip (open items, Philip 2026-11-03): every Aura change that would reach the melody
   // (Architect's room for vocals, the Transitions that move its tone, reverb or notes) leaves it alone while it is on.
@@ -15618,7 +15627,7 @@
     const nm=document.createElement('button'); nm.type='button'; nm.className='nm'; nm.textContent='Voice'; nm.setAttribute('aria-label','Select the Voice lanes ('+VL.map(l=>l.name).join(', ')+')'); hd.appendChild(nm);
     { const lk=document.createElement('span'); lk.className='lk fixed'; lk.setAttribute('role','note'); lk.setAttribute('aria-label','Voice: Aura never changes your voice'); lk.title='Aura never changes your voice';
       lk.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3.5" y="7" width="9" height="6.5" rx="1.2" fill="currentColor"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>'; hd.appendChild(lk); }
-    const ms=document.createElement('div'); ms.className='ms';
+    const ms=document.createElement('div'); ms.className='ms'; ms.setAttribute('role','group'); ms.setAttribute('aria-label','Mute and solo');   // rc.18: one joined switch
     [['M','mute','Mute every vocal track'],['S','solo','Solo every vocal track']].forEach(([t,k,label])=>{ const b=document.createElement('button'); b.type='button'; b.textContent=t; b.title=label;
       const ids=VL.map(l=>l.mixIds[0]).filter(id=>mix[id]), all=ids.length&&ids.every(id=>mix[id][k]); b.classList.toggle('on',!!all);
       b.addEventListener('click',e=>{ e.stopPropagation(); ids.forEach(id=>{ mix[id][k]=all?0:1; }); applyAllGroupsLive(); syncMixerUI(); autosave(); renderDashLanes(); });
@@ -15680,7 +15689,7 @@
         hd.appendChild(lk); }
       else if(lane.lock){ const lk=document.createElement('span'); lk.className='lk fixed'; lk.innerHTML=LOCK; lk.setAttribute('role','note');
         lk.setAttribute('aria-label','Voice: Aura never changes your voice'); lk.title='Aura never changes your voice'; hd.appendChild(lk); }
-      const ms=document.createElement('div'); ms.className='ms';
+      const ms=document.createElement('div'); ms.className='ms'; ms.setAttribute('role','group'); ms.setAttribute('aria-label','Mute and solo');   // rc.18: one joined switch
       const mid=lane.mixIds[0];
       const mb=document.createElement('button'); mb.type='button'; mb.textContent='M'; mb.title='Mute';
       const sb=document.createElement('button'); sb.type='button'; sb.textContent='S'; sb.title='Solo';
@@ -16951,6 +16960,7 @@
     ['play','recX','navExport','askOpen'].forEach(id=>{ const el=document.getElementById(id); if(!el) return;
       if(on){ if(el.parentElement!==tr){ PH_HOMES.set(id,{p:el.parentElement,n:el.nextSibling}); tr.appendChild(el); } }
       else { const h=PH_HOMES.get(id); if(h&&el.parentElement===tr){ h.p.insertBefore(el,h.n&&h.n.parentNode===h.p?h.n:null); PH_HOMES.delete(id); } } });
+    if(!on){ try{ placeAsk(); }catch(e){} }   // rc.18: back from the phone, Ask Aura goes where this width puts it
     if(on&&!document.body.dataset.ptab) phoneTab('arrange'); }
   applyPhoneDash();
   if(PHONE_DASH){ const onDash=()=>{ try{ paintModeClasses(); applyStudioShell(classicGuided()); applyPhoneDash(); }catch(e){ console.warn('Aura: phone dashboard switch failed', e); } };

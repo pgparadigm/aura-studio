@@ -3805,3 +3805,111 @@ body.beginner #exportX, body.beginner #export, body.beginner #drApply, body.begi
 .xpgroup .xpbreak{flex-basis:100%; height:0}
 .xpgroup:disabled{opacity:.5}
 .xpgroup .xpwhy{font-size:12px; color:var(--silver-muted)}
+
+/* ==== rc.18 (2026-12-11): room to breathe ========================================================================== */
+/* Philip, 2026-12-11: "the design is sill not great as some texts and some cta's and so on look too close to each other,
+   and texts not fully visible. this has been the issue since we started this chat". Measured on every screen at 375, 390, 1024, 1280 and 1440 by qa/dashboard-l.qa.js (suite l,
+   in the gate): text is never cut, covered or ended in an ellipsis, nothing overlaps, separate controls keep 8 px apart and
+   text keeps 6 px from a control. */
+/* Below 1400 px Ask Aura sits at the end of the arrangement's bar (placeAsk()), a button among the bar's buttons. */
+body.shell #saBar .askbtn, body.shell.dockopen #saBar .askbtn{position:static; right:auto; bottom:auto; left:auto; z-index:auto;
+  width:auto; min-height:40px; padding:0 14px; margin:0; box-shadow:none; flex:none; justify-content:center}
+/* The mixer's strips: name, level, meter and fader, pan, then Mute and Solo, each 8 px from the next (they were 2 to 4 px
+   apart); the fader zone 76 px and the strip's padding 4 px, so the dock keeps its height. The Lead row's label and value
+   sit 8 px above their slider. The Master's scale clears its clip light and its fader. */
+#mixer.compact .strip, #mixer.compact .strip.master{gap:8px; padding-top:4px; padding-bottom:4px}
+#mixer.compact .strip .fz{gap:8px; height:76px}
+#mixer.compact .strip .kz{margin-top:0}
+#mixer.compact .knob-lr{gap:6px}
+#mixer.compact .strip .btns{gap:8px}
+#mixer.compact .mixdetail .dc{row-gap:8px}
+#mixer.compact .mixdetail{margin-top:2px; padding-top:2px}   /* the Lead row's 8 px came from its own blank top */
+#mixer.compact .mtr2.scaled .clip{align-self:flex-start; width:12px}
+#mixer.compact .mtr2.scaled .scale{width:22px; margin-left:6px}
+/* The Shape panel (the column from 1400 px, the sheet below that, the phone's Aura tab): its steps, actions and tools 8 px
+   apart; each name and line of text 6 px clear of the control below it. */
+.dr-secrow{gap:8px}
+.dr-guide-acts, .dash-rail .dr-guide-acts{gap:8px}
+.dash-rail .dr-tools{row-gap:8px}
+.dr-tools .wide{margin-bottom:8px}
+.dash-rail .dr-tools .wide{margin:0}
+.dash-rail .dr-preserve{margin-top:4px}
+.dash-rail .dr-block label.dr-preset{margin-bottom:4px}
+.dash-rail #drTrackBlock>:nth-child(3){margin-top:6px}
+body.shell #inspect #drGuideBlock .presence{margin-top:6px}
+/* Mix effects and Reset mixer, Aura's prompts: 8 px apart. */
+#mixer.compact .mtools{gap:8px}
+.gprompts{gap:8px}
+/* The ruler's bar numbers (a 13 px line) 6 px clear of the bar's buttons above and of the sections below (2 px of ruler
+   and the sections' own 4 px margin): the ruler 21 px, 3 px taller. */
+body.shell:not(.guided) #studioArr .sa-ruler{height:21px}
+body.shell:not(.guided) #studioArr .sa-ruler .sa-rbar{top:7px}
+/* The lanes' heads: Mute and Solo one joined switch (one border, a divider), as a desk draws them, where they were two
+   boxes 2 px apart; the lock, the switch and the record dot 6 px apart (8 px between what is drawn); the head 8 px clear
+   of the clips. */
+#studioArr .sa-lane-hd{padding-right:8px}
+#studioArr .sa-lane-hd .lk, #studioArr .sa-lane-hd .ms, #studioArr .sa-lane-hd .arm{margin-left:2px}
+.sa-lane-hd .ms{gap:0}
+.sa-lane-hd .ms button{border-radius:0}
+.sa-lane-hd .ms button:first-child{border-radius:4px 0 0 4px}
+.sa-lane-hd .ms button:last-child{border-radius:0 4px 4px 0; border-left-width:0}
+/* Between the lanes and the editor's tab row 8 px (a lane cut by the arrangement's foot sat 6 px above Mix check). */
+@media (max-width:1399px){ body.shell:not(.guided) #studioETabs{margin-top:2px} }
+/* The phone's transport row 8 px above the tabs. */
+@media (max-width:480px){ body.shell.phonedash #phoneTransport{padding-bottom:8px} }
+/* The piano roll's Sound label 8 px from its menu; the coach and sources cards' notes 8 px above their buttons; the shape
+   meter 6 px below Preserve; the tour's first line 6 px below its close button on a phone. */
+.prhead .g{display:flex; align-items:center; gap:8px}
+.craftcard .refhint + .perfbtn{margin-top:8px}
+.dash-rail .dr-meter{margin-top:6px}
+@media (max-width:480px){ .tourcard h3{margin-bottom:8px} }
+/* The song settings' chord menu as wide as its column: its first line read "Choose a chord…" in 150 px. */
+body.shell .keybar .g > #prog{align-self:stretch; width:auto; max-width:none}
+/* The loudness readouts: the restart button 6 px clear of the LUFS beside it in the narrower column a group leaves. */
+#mixer.compact .loud .lrow .u:has(+ .lreset){margin-right:2px}
+/* On a phone the strips always scrolled sideways; with Drums or the voices open each keeps its width (the rule above that
+   narrows them is for a desktop, where they share one row): ten strips had been squeezed to 20 px, every name unreadable. */
+@media (max-width:480px){
+  body.shell.phonedash #mixer.compact.drums-open .strip, body.shell.phonedash #mixer.compact.vox-open .strip{flex:0 0 88px; min-width:88px; padding-left:2px; padding-right:2px}
+  body.shell.phonedash #mixer.compact.drums-open .strip .btns button, body.shell.phonedash #mixer.compact.vox-open .strip .btns button{width:29px}
+  body.shell.phonedash #mixer.compact.drums-open .strips > .mcol, body.shell.phonedash #mixer.compact.vox-open .strips > .mcol{flex:0 0 140px}
+}
+/* With a group open the readouts' column was 118 px and cut the restart button by 5 px (it needs 107 px inside): 126 px. */
+body.shell #mixer.compact.drums-open .strips > .mcol, body.shell #mixer.compact.vox-open .strips > .mcol{flex-basis:126px}
+/* Song tools: Architect, Transitions and Finish one row of their own that fills the card and wraps when it must; Settings
+   beside the heading. In three fixed columns, Settings widened Finish's, and the row ran past the card: 2 px at 1440,
+   6 px at 1280, 20 px at 1024. */
+.dash-rail .dr-tools{grid-template-columns:minmax(0,1fr) auto}
+.dash-rail .dr-tools h3{grid-column:1; grid-row:1}
+.dash-rail .dr-tools #drSettings{grid-column:2; grid-row:1}
+.dash-rail .dr-toolrow{grid-column:1/-1; grid-row:2; display:flex; flex-wrap:wrap; gap:8px}
+.dash-rail .dr-toolrow .wide{flex:1 1 auto}
+/* Where the panel is a column (1400 px and up) it must fit 900 px without scrolling, with the room added above: the two
+   Preserve locks are exactly 32 px (their padding made them 35); the meter keeps its old 2 px (6 px was for the sheet
+   below 1400) on a 14 px line; Aura's two notes read at 18 px a line; the guidance note starts right under Read my song's
+   32 px row (its text still 10 px below theirs); the panel's first card 6 px under its title. */
+.dash-rail .dr-preserve .lock{padding-top:0; padding-bottom:0; height:32px}
+@media (min-width:1400px){
+  .dash-rail .dr-meter{margin-top:2px; line-height:14px}
+  .dash-rail .presencetxt, .dash-rail .dr-guide{line-height:18px}
+  .dash-rail #drGuideBlock>#drGuide{margin-top:0}
+  body.shell #inspectHost{padding-top:6px}
+}
+/* The master strip holds its meter's scale beside the clip light (they overlapped): its fader block is 72 px, so with
+   Drums open (eleven strips) it keeps 76 px where the others share what is left. */
+body.shell #mixer.compact.drums-open .strip.master, body.shell #mixer.compact.vox-open .strip.master{min-width:76px}
+/* On a phone the Lead detail wraps into rows: 8 px between them (at 6 px each slider sat 7.9 px above the next row's value
+   in WebKit). */
+@media (max-width:480px){ body.shell.phonedash #mixer.compact .mixdetail{row-gap:8px} }
+/* With a group open on a desk the strips start from what each holds and share the rest, so a long name (Atmosphere) has
+   the room a short one (Kick) does not need; equal shares cut it to "Atmospher…". */
+body.shell #mixer.compact.drums-open .strip, body.shell #mixer.compact.vox-open .strip{flex-basis:auto}
+/* Song tools: 7 px either side of each label, so Architect, Transitions and Finish share one row at 1280 (the card holds
+   236 px there); in the 280 px sheet at 1024 Finish takes a row of its own rather than squeeze the labels. */
+.dash-rail .dr-toolrow .wide{padding:0 7px}
+/* Sounds: the list scrolls under its footer, which cut a line of text through the middle at rest ("Or paste a link…").
+   The last 24 px above the footer fade into the panel, so the list reads as going on; the list ends with 24 px of room,
+   so its last line is never under the fade. */
+body.shell:not(.guided) #browser>.snd-foot::before{content:''; position:absolute; left:0; right:0; bottom:100%; height:24px;
+  pointer-events:none; background:linear-gradient(to bottom, rgba(30,23,41,0), var(--ns-panel,#1e1729))}
+body.shell:not(.guided) #browser>.rbody{padding-bottom:24px}

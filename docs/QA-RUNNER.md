@@ -61,6 +61,29 @@ removed after hashing. The audit is `~/.local/share/aura-qa/.audit-2026-09-25.js
 `Records/Firings/2026-09-25__microsoft-playwright.md`. Never run `install --skills`, `install-skill`,
 `init-agents`, or `install chrome|msedge`.
 
+## Suite `l`: what a person sees (rc.18, 2026-12-11)
+
+`qa/dashboard-l.jobs.cjs` registers 88 screens; `qa/dashboard-l.qa.js` opens each (`openState`) and measures it
+(`measure`). A screen passes only when it opened, has text and controls to measure, and has no finding. It looks only
+at what is on top: a line of text counts where the page draws it (checked at three points), a control by the part that
+is drawn (a borderless button by its words, a slider by its 18 px band). Findings:
+
+| Finding | Rule |
+|---|---|
+| text cut off | clipped by a box that does not scroll, by its own box, or by the window where nothing scrolls it |
+| text partly covered | another element of the same layer drawn over it |
+| text ends in … | an ellipsis, or a field's value, placeholder or chosen option wider than the field |
+| controls overlap / too close | under 8 px between two controls (a joined switch, a menu's items and the timeline's clips excepted) |
+| text overlaps / too close to a control | under 6 px between a line and a control that is not its own |
+| control spills out of its card | a control past the nearest box drawn with its own border or ground |
+
+The runner refuses to start without `qa/dashboard-l.jobs.cjs`, so the gate cannot pass without measuring this.
+**It does not establish** taste (whether a screen looks right), states it does not open (a take recording, a long
+project name, a long lyric line, many lanes), fonts other than the engines' own, or Safari on a real phone. Nor where
+a line breaks ("−1" at the end of one line and "dBTP" at the start of the next passes), nor text that has scrolled under
+a sticky bar: by its rule that text is out of view, not cut, so a line half under a footer at rest passes. Both were
+found on screenshots after the suite was green.
+
 ## What a green run does not establish
 
 - How anything sounds. A meter can read correctly and a mix still sound wrong.
