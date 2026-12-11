@@ -158,6 +158,19 @@ the 88 screens; on this one, none. Fixed:
 - **Gate** (`results/2026-12-07-rc18-gate`, a frozen snapshot of 73429c0, every check in both engines): no failures and no
   errors. Chromium 525/525; WebKit 523/525 + `e12RealRecord` and `cl13MicRawApplied` NOT RUN (no synthetic microphone in
   WebKit, as at every gate before).
+- **Gate on the finished tree** (`results/2026-12-11-rc18-gate-5166b93`, a frozen snapshot of 5166b93, every check in both
+  engines, suite l included): Chromium 624/625, `e7ExportLatency` passing; WebKit 610 of the 613 it reached + the same two
+  NOT RUN. At 16:58 a Shut Down request (approved at the Mac 8 s later) closed WebKit's browser 12 checks from the end;
+  those 12 (suite l at 1440) ran afterwards with the rest of suite l: WebKit 88/88. Two failures, neither from a change
+  in this commit (it changes no sound or save code):
+  - `mt7RecordOver` (Chromium): the take 128 samples (one render block, 2.9 ms) from the beat, against 1 ms. In that run
+    the timing check measured the loopback at 98.71 ms; every other run measures 101.61 ms (16 of 16 alone, lag 0, and
+    the Dec 7 gate), and the take itself had 101.61. What made the loopback one block shorter during that check is not
+    established.
+  - `e16SaveNoFreeze` (WebKit): one frame of 262 ms while saving three 4-minute takes, against 200 ms. Alone it fails 2
+    runs in 10 on this build and 3 in 10 on ffc5e35 (worst frames 91 to 287 ms). Timed step by step outside the runner,
+    no step of Save takes over 51 ms and the worst frame is 55 to 82 ms (12 runs); where the longer frame comes from
+    under the runner is not established. Named, not changed.
 - **Not established:** a real voice into a real microphone on rc.18 (the Chrome sound test is next); FL Studio with a made
   beat; Save everything on an iPhone; Safari on a phone making a beat (the renderer's crash fix is reasoned from WebKit's
   crash reports, not measured on a phone); how a made beat sounds, which only a person can judge. *(2026-12-09: the Chrome
