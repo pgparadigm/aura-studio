@@ -76,13 +76,36 @@ is drawn (a borderless button by its words, a slider by its 18 px band). Finding
 | controls overlap / too close | under 8 px between two controls (a joined switch, a menu's items and the timeline's clips excepted) |
 | text overlaps / too close to a control | under 6 px between a line and a control that is not its own |
 | control spills out of its card | a control past the nearest box drawn with its own border or ground |
+| text covered | every point of a line under another element of the same layer (a 1 px screen-reader label excepted) |
+| words wider than their control | the words' whole width over the width inside the control's padding |
+| words spill out of their control | any line, covered or not, more than 1 px above or below its own control's box, drawn or plain |
+| words touch | a space the words were written with drawn 0 px wide (a flex button drops it) |
+| line starts with a separator | a wrapped line that begins with "·" or "•" |
+| number split from its unit | a line that begins with BPM, LUFS, dBTP, dBFS, dB, kHz, Hz or ms after a number |
+| word broken across lines | a line break between two letters or digits |
+
+**Added the same evening, from Safari on Philip's Mac** (17 jobs; 105 in all). The test browsers draw only scroll
+bars that float over the page; a Mac set to always show them, or with a mouse, gives each box that scrolls ~14 px of
+its width. `scrollbar:16` narrows every scrolling box by 16 px of right padding after the page is laid out, which is
+the same width (every box is border-box) and the same order (a bar appears once the list is longer than its box).
+`pages@<w>:<state>#<id>` pages through one scrolling box (the Sounds list, the arrangement, the phone's Sounds and
+Aura) in steps of the window between its sticky bars less 48 px, measuring each step; it fails if the box is not on
+screen (below 1400 px Sounds is a sheet, opened by its own button: `panel:sounds`). On 5166b93 the final rules fail 10
+of the 105 jobs in each engine, the same 10 in both (`results/2026-12-11-rc18-l-red-final`); on the fixed tree none
+fail, alone and inside the gate (`results/l-green-2026-12-11`, `results/2026-12-11-rc18-gate-lfix`). The spill rule first skipped plain controls, as the width rule does, and so passed the
+very buttons that spilled (both plain); without that skip it finds, at 1440 with a bar, 2 spills on the screen and 11
+through the list in WebKit, 0 and 5 in Chromium.
 
 The runner refuses to start without `qa/dashboard-l.jobs.cjs`, so the gate cannot pass without measuring this.
 **It does not establish** taste (whether a screen looks right), states it does not open (a take recording, a long
 project name, a long lyric line, many lanes), fonts other than the engines' own, or Safari on a real phone. Nor where
 a line breaks ("−1" at the end of one line and "dBTP" at the start of the next passes), nor text that has scrolled under
 a sticky bar: by its rule that text is out of view, not cut, so a line half under a footer at rest passes. Both were
-found on screenshots after the suite was green.
+found on screenshots after the suite was green. *(Same evening: a number split from its unit is now a finding; text under
+a sticky bar is still out of view by rule, but `pages@` measures every step of the list between its bars.)* Nor a real
+classic scroll bar in WebKit (emulated by padding; WebKit's test build draws only floating bars), widths between 1400
+and 1499 other than 1440, a window dragged narrower (the same Safari fault as a bar appearing, by reasoning, not by a
+job), or whether a pointer-events:none layer (the toast) covers text: the point test cannot see such a layer.
 
 ## What a green run does not establish
 

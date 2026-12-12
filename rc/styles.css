@@ -3913,3 +3913,51 @@ body.shell #mixer.compact.drums-open .strip, body.shell #mixer.compact.vox-open 
 body.shell:not(.guided) #browser>.snd-foot::before{content:''; position:absolute; left:0; right:0; bottom:100%; height:24px;
   pointer-events:none; background:linear-gradient(to bottom, rgba(30,23,41,0), var(--ns-panel,#1e1729))}
 body.shell:not(.guided) #browser>.rbody{padding-bottom:24px}
+
+/* ---- Read in Safari on Philip's Mac, the same evening ------------------------------------------------------------- */
+/* Safari (WebKit) keeps the height a grid row had at its old width when the grid narrows after it was first laid out,
+   and narrowing is what a scroll bar does when it appears (a Mac set to always show them, or with a mouse), and what
+   dragging the window narrower does. The 215 px Sounds column at 1440 loses ~14 px to the bar: each preset's words grew
+   to 78 px in a 47 px row, drawn over the card's top edge and into its waveform; the vibe tiles and "Start with a vibe"
+   spilled the same way. Chromium measures again, so no screen in Chrome showed it. Measured in WebKit with the column
+   narrowed after load: no property on the item fixes it (min-height:0 changes nothing; align-self:start grows the item
+   but not its row, 25 px into the waveform), the same boxes as divs fail the same way, and the three containers as flex
+   boxes spill 0 px. So these rows are flex, inside and out. */
+.feat-card{display:flex; flex-wrap:wrap; align-items:center; gap:6px}
+.feat-card .feat-apply{flex:1 1 0; display:flex; align-items:center; gap:10px}
+.feat-card .feat-thumb{flex:none}
+.feat-card .feat-text{flex:1 1 0}
+.feat-card .aud{flex:none}
+.feat-card .feat-wave{flex:0 0 calc(100% - 54px)}
+.bpaths{display:flex; flex-direction:column}
+.bpath{display:flex; flex-direction:column; gap:2px}
+.vtile{display:flex; align-items:center}
+.vtile .vmain{flex:1 1 0; display:flex; align-items:center; gap:8px}
+.vtile .vmain .meta{flex:1 1 0}
+.vtile .vprev{flex:none}
+/* The vibe tiles in the 215 px column (1400 to 1499 px, where the column gives 30 px back to the mixer; Philip,
+   2026-11-02). A selected tile's chrome took 104 px (2 px borders, 10 px sides, a 40 px ▶ in a 42 px column, two 8 px
+   gaps, a 22 px ✓) and left its title 69 px: "Reggaetón" broke as "Reggaetó / n". Here the ▶ is the desk's 32 px button,
+   the sides 8 px, the ✓ 16 px with 6 px before it; the tile and its ▶ keep 8 px between them (two buttons; 6 px read as
+   one). A selected title has 91 px (75 under a 16 px scroll bar; "Reggaetón" needs 74), an unselected one 113 (97;
+   "Confessional" needs 89). The details show whole, on a third line where they need one, instead of two clamped lines
+   ("Latin Pop · Upbeat · 96…"). */
+@media (min-width:1400px) and (max-width:1499px){
+  .vtile{padding-left:8px; padding-right:8px}
+  .vtile .vprev{width:32px; height:32px}
+  .vtile .vmain{gap:6px}
+  .vcheck{width:16px; height:16px; font-size:10px}
+  .vtile .sub2{display:block; -webkit-line-clamp:unset}
+}
+/* The three feelings share a row while their words fit; in a narrower column they wrap to a second row rather than
+   squeeze "Dreamlike" past its own outline. */
+.feel-filters{flex-wrap:wrap}
+/* The link field: its label 8 px above it (4 px read as touching), and the field never narrower than its own words
+   ("Paste an audio link…" needs 123 px; the column left it 77). Where the row cannot hold both, Load moves under it. */
+.urllab{margin-bottom:8px}
+.urlfields{flex-wrap:wrap}
+#urlIn{flex:1 1 150px}
+#urlLoad{margin-left:auto}
+/* A first visit (Guided bar): Play says its word, so the button takes the word's width (the bar's 36 px squeezed
+   "▶ Play" past both sides of its fill) and keeps 6 px between the ▶ and the word (a flex button drops the space). */
+body.beginner .xport.bar7 #play{width:auto; gap:6px}

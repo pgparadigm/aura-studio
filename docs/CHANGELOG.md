@@ -140,6 +140,40 @@ the 88 screens; on this one, none. Fixed:
   together, and the file's reading likewise); the Sounds list, which scrolls under its footer, fades into it over 24 px
   instead of a line of text being cut through the middle, and ends 24 px above it.
 
+**Read in Safari** (Philip, 2026-12-11: "Check my safari"; this build on his Mac at 1440 x 900). Suite l had passed it
+three ways it could not see: its test browsers draw scroll bars that float over the page, where his Mac's take ~14 px
+from every box that scrolls; a line covered whole was not a finding, only one covered in part; and a scrolling list was
+measured only at its top. Suite l now narrows every scrolling box as a bar does, pages through the Sounds list, the
+arrangement and the phone's Sounds and Aura, and fails words that spill out of or are wider than their control, a
+dropped space, a line starting with "·", a word broken across lines and a number split from its unit (QA-RUNNER.md,
+suite l). Fixed:
+
+- **Safari kept a row's old height when the Sounds column narrowed after it was laid out**, which is what a scroll bar
+  appearing does, and dragging the window narrower. Each preset's words (78 px) were drawn in a 47 px row, over the
+  card's top edge and into its waveform; the vibe tiles and "Start with a vibe" spilled the same way. Chromium measures
+  again, so no screen in Chrome showed it. Measured in WebKit with the column narrowed after load: no property on the
+  item fixes it (`min-height:0` changes nothing; `align-self:start` grows the item but not its row, 25 px into the
+  waveform), the same boxes as plain divs fail the same way, and the three containers as flex boxes spill 0 px. The
+  preset cards, the vibe tiles and the path cards are flex boxes inside and out.
+- **The vibe tiles in the 215 px column** (1400 to 1499 px, where Sounds gives 30 px to the mixer; Philip, 2026-11-02,
+  kept): the ▶ is 32 px, the sides 8 px, the ✓ 16 px. "Reggaetón" no longer breaks as "Reggaetó / n", and the details
+  show whole on a third line where they need one ("Latin Pop · Upbeat · 96…" was cut at two).
+- **Separators and units stay put.** A no-break space before each "·" and between a tempo and "BPM", in the tiles and
+  the presets' tags: no line starts "· Lush ·" or "· 86 BPM · Cm", none reads "Moody · 90" over "BPM · Am".
+- **The three feelings** wrap to a second row where the column is narrow, instead of squeezing "Dreamlike" past its own
+  outline (4 to 6 px over).
+- **The link field**: its label 8 px above it (4 px read as touching); the field is never narrower than "Paste an audio
+  link…", and Load moves under it where the row cannot hold both (the field had 77 px of the 123 its words need).
+- **A first visit's Play** takes the width of "▶ Play" with 6 px between them: the bar's 36 px pushed the ▶ outside the
+  fill, and the flex button dropped the space.
+- **Found wrong on the way.** The first fix made the buttons flex boxes and was measured by "tags under the waveform",
+  which it passed; centred, the words still spilled 15 px above the card's edge, seen on a screenshot. The spill rule
+  was written for that, and its first version skipped plain controls as the width rule does, which were the very
+  buttons that spilled; it passed 5166b93's presets, and that is how the skip was found.
+- **Not established:** this build in Safari on Philip's Mac (next: he reloads); a real classic scroll bar in WebKit
+  (padding takes the same width, and WebKit's test build draws only floating bars); widths from 1400 to 1499 other than
+  1440; a window dragged narrower, which is the same fault by reasoning and not by a check.
+
 - **Checks** (each red first, both engines): r1 to r12 the real-microphone timing (r9 kills a second clock reading that r8
   could not see; r10 a late capture keeps its blocks; r11 no take on a stopped sound engine; r12 each click in its own window); mt1 to mt13 Make a beat (the
   score, the render, glide, rolls, drive, the door, a take over it at bar 41, Save the beat, a reload, Make another, no
@@ -171,6 +205,14 @@ the 88 screens; on this one, none. Fixed:
     runs in 10 on this build and 3 in 10 on ffc5e35 (worst frames 91 to 287 ms). Timed step by step outside the runner,
     no step of Save takes over 51 ms and the worst frame is 55 to 82 ms (12 runs); where the longer frame comes from
     under the runner is not established. Named, not changed.
+- **Gate on the Safari fixes** (`results/2026-12-11-rc18-gate-lfix`, a frozen snapshot of the tree committed with this
+  entry, every check in both engines, suite l at 105 jobs): no errors. The run left out `--base-root`, so `e1Saved` and
+  `e2ExportGraph` did not run and `e2ExportJitter` failed with "the older build is not served at /rc-base/"; those three,
+  run again against base-f304607 as at every gate before, pass in both engines (`-lfix-base1`, `-lfix-base2`). With
+  them: Chromium 642/642, `mt7RecordOver` and `e7ExportLatency` passing; WebKit 639/642, the same two NOT RUN and
+  `e16SaveNoFreeze` (one frame of 230 ms against 200). Alone on this tree it passes 10 runs of 10
+  (`results/e16-lfix-2026-12-11`), against 8 of 10 on 5166b93 and 7 of 10 on ffc5e35: the same flake, not fixed by
+  this and not made worse by it.
 - **Not established:** a real voice into a real microphone on rc.18 (the Chrome sound test is next); FL Studio with a made
   beat; Save everything on an iPhone; Safari on a phone making a beat (the renderer's crash fix is reasoned from WebKit's
   crash reports, not measured on a phone); how a made beat sounds, which only a person can judge. *(2026-12-09: the Chrome

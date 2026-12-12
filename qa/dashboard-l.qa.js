@@ -1,7 +1,9 @@
 // L: what a person sees (rc.18, 2026-12-11). Philip, the same day: "some texts and some CTAs look too close to each other,
 // and texts not fully visible. This has been the issue since we started." The ship gate's layout check only proved there
 // was no sideways scroll, so none of that could fail it. This measures it, on the screen as drawn:
-//   text: never cut off (by a box that does not scroll, or by the window), never ended with "…", never partly covered;
+//   text: never cut off (by a box that does not scroll, or by the window), never ended with "…", never covered in part or
+//   whole, never wider than the room its control gives it, never missing a space it was written with, no line starting "·",
+//   no word broken across two lines;
 //   nothing overlaps anything else in the same layer;
 //   separate controls keep 8 px apart, text keeps 6 px from a control it is not part of.
 // Exempt, by design and named here: controls built as one capsule (the transport, tempo and key, the mode switch, a tab
@@ -12,7 +14,7 @@ const settle = (ms = 450) => new Promise(r => setTimeout(r, ms));
 const S = () => window.__auraSuite;
 
 export const RULES = { controlGap: 8, textGap: 6 };
-const TRANSIENT = '#projmenu, [role=menu], #auraTour, .tourcard, .xpop, #guideSheet, #mixFindings, #welcome.on, #msheet, .msheetcard, #createSheet, #beatSheet, [role=dialog], dialog[open]';
+const TRANSIENT = '#projmenu, [role=menu], #auraTour, .tourcard, .xpop, #guideSheet, #mixFindings, #welcome.on, #msheet, .msheetcard, #createSheet, #beatSheet, [role=dialog], dialog[open], .modal';
 const CAPSULE = '#xtrans, #xsong, #modeSwitch, .modeseg, .seg, [role=tablist], [role=group], [role=radiogroup], [role=menu]';
 // The Sounds and Shape panels are columns from 1400 px and sheets over the page below that: as sheets they are a layer.
 const SHEET_PANELS = '#inspect, #browser';
@@ -51,6 +53,18 @@ export async function openState(name) {
     ok = !!it && click(it); await settle(500);
     ok = ok && !!$('xpPanel') && !$('xpPanel').hidden; }
   else if (k === 'guided') ok = click([...document.querySelectorAll('#modeSwitch button')].find(b => /guided/i.test(b.textContent)));
+  else if (k === 'panel') { // a side panel that is a sheet below 1400 px, opened by its own button (Sounds: the rail's or the bar's)
+    const btn = (v === 'sounds' ? ['railSounds', 'saSounds'] : ['saShape']).map(i => $(i))
+      .find(b => b && b.getClientRects().length && (!b.checkVisibility || b.checkVisibility({ opacityProperty: true, visibilityProperty: true })));
+    ok = click(btn); }
+  else if (k === 'scrollbar') { // a Mac set to always show scroll bars (or with a mouse): every box that scrolls gives v px of
+    // its width to its bar. Test browsers only draw bars that float over the content, so this takes the width the way a bar does
+    // (every box here is border-box) and measures what the narrower box does to its words.
+    const px = Number(v) || 16; let n = 0;
+    for (const el of document.querySelectorAll('body *')) { const c = getComputedStyle(el);
+      if (!/(auto|scroll)/.test(c.overflowY) || c.scrollbarWidth === 'none' || el.scrollHeight <= el.clientHeight + 1 || !el.getClientRects().length) continue;
+      el.style.paddingRight = (parseFloat(c.paddingRight) + px) + 'px'; n++; }
+    ok = n > 0; }
   else ok = false;
   await settle(700);
   return ok;
@@ -115,6 +129,16 @@ export function measure(opt = RULES) {
     .filter(x => x >= 0 && x < vw && y >= 0 && y < vh).map(x => { const h = document.elementFromPoint(x, y); return { ok: related(h, el), h }; }); };
   for (const L of lines) { L.hits = probe(L.v, L.el); L.top = L.hits.some(q => q.ok); }
   const top = lines.filter(L => L.top);
+  // Behind means behind another layer (rc.18, Dec 11 evening). A line every point of which shows something of its own layer,
+  // or of the page, is covered, not behind: Safari on a Mac that always shows scroll bars drew each preset's waveform over
+  // its last lines of tags, and this file skipped those lines as "behind an open layer".
+  // Not judged here, and why: a label hidden for screen readers (a 1 px box) is not seen text; a line drawn with
+  // pointer-events:none (the toast) is invisible to elementFromPoint, so the probe cannot tell whether it is on top; a sliver
+  // under 4 px tall (a line the sticky footer has trimmed to its last pixel) rounds onto the bar.
+  const srOnly = el => { const r = el.getBoundingClientRect(); return r.width <= 1 || r.height <= 1; };
+  for (const L of lines) if (!L.top && L.hits.length && L.v.bottom - L.v.top >= 4 && !srOnly(L.el) && getComputedStyle(L.el).pointerEvents !== 'none') {
+    const bad = L.hits.filter(q => q.h && (layer(q.h) === layer(L.el) || !layer(q.h)));
+    if (bad.length === L.hits.length) faults.push({ kind: 'text covered', a: name(L.el), text: L.txt, by: name(bad[0].h), box: R(L.v) }); }
 
   for (const L of top) {
     // cut: part of the line hidden by a box that does not scroll, or by the window where nothing scrolls it into view
@@ -178,6 +202,53 @@ export function measure(opt = RULES) {
   for (let i = 0; i < top.length; i++) for (let j = i + 1; j < top.length; j++) { const A = top[i], B = top[j];
     if (A.n === B.n || layer(A.el) !== layer(B.el)) continue; const I = inter(A.v, B.v);
     if (I.right - I.left > 1 && I.bottom - I.top > 2) faults.push({ kind: 'text overlaps text', a: name(A.el), text: A.txt, b: name(B.el), text2: B.txt }); }
+  // A control gives its words the room they need: their width on screen never exceeds the width inside its padding. A first
+  // visit at 1440 drew "▶ Play" (38 px) in a 36 px button with 14 px sides (8 px of room): the ▶ outside the fill, only 1 px
+  // past the edge, so nothing above saw it. Measured as the words' whole width, not where they sit: a timeline clip's name
+  // may start in its padding by design and still have room to spare.
+  const words = new Map();
+  for (const L of top) { const own = L.el.closest(CTRL);
+    if (!own || own.matches('input, select, textarea, [role=slider]') || plain(own) || getComputedStyle(own).overflowX !== 'visible') continue;
+    const w = words.get(own) || { left: Infinity, right: -Infinity, txt: [] }; w.left = Math.min(w.left, L.v.left); w.right = Math.max(w.right, L.v.right); w.txt.push(L.txt); words.set(own, w); }
+  for (const [own, w] of words) { const c = getComputedStyle(own), room = own.getBoundingClientRect().width - parseFloat(c.borderLeftWidth) - parseFloat(c.paddingLeft) - parseFloat(c.borderRightWidth) - parseFloat(c.paddingRight);
+    const over = (w.right - w.left) - room;
+    if (over > 1) faults.push({ kind: 'words wider than their control', a: name(own), text: w.txt.join(' ').slice(0, 40), over: +over.toFixed(1) }); }
+  // A control is as tall as its words. Safari does not grow a button laid out as a grid or a flex box (a stretched item with a
+  // min-height) when its words wrap to more lines than the layout planned for: "Warm keys / Soft Rhodes · Lush · Warm" drew
+  // 78 px of words in a 47 px button, half above its top edge and half into the waveform under it. Every line counts here,
+  // covered or not: a line pushed under the next thing is exactly what spilling does. Plain controls too (no fill or border):
+  // both buttons that spilled were plain, and a box that does not hold its own words is the fault whether or not it is drawn.
+  const tall = new Map();
+  for (const L of lines) { const own = L.el.closest(CTRL);
+    if (!own || own.matches('input, select, textarea, [role=slider]') || getComputedStyle(own).overflowY !== 'visible') continue;
+    const w = tall.get(own) || { top: Infinity, bottom: -Infinity, txt: [] }; w.top = Math.min(w.top, L.r.top); w.bottom = Math.max(w.bottom, L.r.bottom); w.txt.push(L.txt); tall.set(own, w); }
+  for (const [own, w] of tall) { const r = own.getBoundingClientRect(), out = Math.max(r.top - w.top, w.bottom - r.bottom);
+    if (out > 1) faults.push({ kind: 'words spill out of their control', a: name(own), text: w.txt.join(' ').slice(0, 40), out: +out.toFixed(1), box: R(r) }); }
+  // A space the words were written with is drawn. "▶ Play": the word is a box of its own in a flex button, and a box drops
+  // a space it starts with, so the ▶ touched the P. Only a space that is in the words and drawn 0 wide counts.
+  for (const n of new Set(top.map(L => L.n))) { const own = n.parentElement.closest(CTRL); if (!own || !/^\s/.test(n.nodeValue)) continue;
+    const rg = document.createRange(); rg.setStart(n, 0); rg.setEnd(n, 1); if (rg.getBoundingClientRect().width > 0.5) continue;
+    const L = top.find(q => q.n === n), y = (L.r.top + L.r.bottom) / 2;
+    const P = top.find(q => q.n !== n && q.el.closest(CTRL) === own && Math.abs((q.r.top + q.r.bottom) / 2 - y) < 4 && q.r.right <= L.r.left + 1 && L.r.left - q.r.right < 2);
+    if (P) faults.push({ kind: 'words touch', a: name(own), text: P.txt + ' | ' + L.txt, gap: +(L.r.left - P.r.right).toFixed(1) }); }
+  // A word is never broken across lines: "Reggaetó / n", a title in the 215 px Sounds column at 1440 allowed to break
+  // anywhere. A break after a space, a hyphen or a slash is a line break, not a broken word.
+  for (const n of new Set(top.map(L => L.n))) { const t = n.nodeValue, rg = document.createRange(); rg.selectNodeContents(n); if (rg.getClientRects().length < 2) continue;
+    let prevTop = null, prevCh = '';
+    for (let i = 0; i < t.length; i++) { const ch = t[i]; if (/\s/.test(ch)) { prevCh = ch; continue; }
+      rg.setStart(n, i); rg.setEnd(n, i + 1); const r = rg.getBoundingClientRect(); if (!r.width) { prevCh = ch; continue; }
+      if (prevTop !== null && r.top > prevTop + 2 && /[\p{L}\p{N}]/u.test(prevCh) && /[\p{L}\p{N}]/u.test(ch)) {
+        faults.push({ kind: 'word broken across lines', a: name(n.parentElement), text: t.slice(Math.max(0, i - 10), i) + '|' + t.slice(i, i + 6) }); break; }
+      prevTop = r.top; prevCh = ch; } }
+  // A line never starts with a separator: a wrapped "Soft Rhodes · Lush · Warm" put "· Lush ·" on a line of its own.
+  // Nor with a unit torn from its number: "Moody · 90" / "BPM · Am" (and earlier today "−14" / "LUFS").
+  const UNIT = /^(BPM|LUFS|dBTP|dBFS|dB|kHz|Hz|ms)\b/;
+  for (const n of new Set(top.map(L => L.n))) { const t = n.nodeValue; if (!/[·•]/.test(t) && !/\d\s+(BPM|LUFS|dBTP|dBFS|dB|kHz|Hz|ms)\b/.test(t)) continue;
+    const rg = document.createRange(); let lastTop = null, lastCh = '';
+    for (let i = 0; i < t.length; i++) { if (/\s/.test(t[i])) continue; rg.setStart(n, i); rg.setEnd(n, i + 1); const r = rg.getBoundingClientRect(); if (!r.width) continue;
+      if (lastTop !== null && r.top > lastTop + 2 && /[·•]/.test(t[i])) faults.push({ kind: 'line starts with a separator', a: name(n.parentElement), text: t.slice(i, i + 24) });
+      if (lastTop !== null && r.top > lastTop + 2 && /\d/.test(lastCh) && UNIT.test(t.slice(i))) faults.push({ kind: 'number split from its unit', a: name(n.parentElement), text: t.slice(Math.max(0, i - 6), i + 6) });
+      if (lastTop === null || r.top > lastTop + 2) lastTop = r.top; lastCh = t[i]; } }
   return { vw, vh, examined: { lines: top.length, behindLayers: lines.length - top.length, controls: ctrls.length }, faults };
 }
 
@@ -189,4 +260,37 @@ export async function spacing(state) {
   return { pass: opened && m.examined.lines > 0 && m.examined.controls > 0 && m.faults.length === 0, opened, state, examined: m.examined, kinds,
     faults: m.faults.slice(0, 12).map(f => [f.kind, f.a, f.text || '', f.b || f.by || '', f.gap != null ? f.gap + 'px' : (f.over != null ? '+' + f.over + 'px' : '')].filter(Boolean).join(' | ')),
     allFaults: m.faults.length };
+}
+
+// One screen and every page of one box on it that scrolls (rc.18, Dec 11 evening). A screen at rest is measured at the top
+// of its lists only: the Sounds link field ("Paste an audio link…" in 79 px of room) sat under the list's footer at rest
+// and was never measured. This scrolls the box a page at a time (a page is what shows between its sticky bars, with 48 px
+// kept from the page before) to its end, measures each page, and reports each fault once. Fails when the box is not there
+// or does not scroll (that proves nothing). Limit: a sticky bar that appears only after scrolling is not in the page size.
+export async function spacingPages(state, id) {
+  const opened = await openState(state), sc = $(id);
+  if (!opened || !sc || !sc.getClientRects().length || sc.scrollHeight <= sc.clientHeight + 1)
+    return { pass: false, opened, state, id, why: !sc ? 'no #' + id : 'nothing to page through' };
+  // The box itself must be on screen: below 1400 px the Sounds panel is a closed sheet parked off the left edge, and paging
+  // it there measured only the rest of the page and passed over nothing.
+  const rb = sc.getBoundingClientRect(), shown = Math.max(0, Math.min(rb.right, innerWidth) - Math.max(rb.left, 0));
+  if (shown < rb.width * 0.9 || rb.bottom <= 0 || rb.top >= innerHeight)
+    return { pass: false, opened, state, id, why: '#' + id + ' is not on screen (' + Math.round(rb.left) + '..' + Math.round(rb.right) + ' of ' + innerWidth + ')' };
+  // A page is the part seen between the box's sticky bars, not its height: the Sounds list shows ~530 of its 778 px between
+  // its header and footer, and a step of the whole height carried the link field from under the footer to under the header
+  // without it ever being measured in between.
+  const r0 = sc.getBoundingClientRect(); let seeTop = r0.top, seeBottom = r0.bottom;
+  for (const e of sc.querySelectorAll('*')) { const c = getComputedStyle(e); if (c.position !== 'sticky' || !e.getClientRects().length) continue; const q = e.getBoundingClientRect();
+    if (c.top !== 'auto') seeTop = Math.max(seeTop, q.bottom); else if (c.bottom !== 'auto') seeBottom = Math.min(seeBottom, q.top); }
+  const step = Math.max(40, Math.round(seeBottom - seeTop) - 48), max = sc.scrollHeight - sc.clientHeight, seen = new Map(),
+    examined = { lines: 0, controls: 0, pages: 0, scrollHeight: sc.scrollHeight, seen: Math.round(seeBottom - seeTop), step };
+  for (let y = 0; ; y = Math.min(max, y + step)) {
+    sc.scrollTop = y; await settle(250); const m = measure();
+    examined.lines += m.examined.lines; examined.controls += m.examined.controls; examined.pages++;
+    for (const f of m.faults) { const k = [f.kind, f.a, f.text, f.b, f.by].join('|'); if (!seen.has(k)) seen.set(k, Object.assign({ at: y }, f)); }
+    if (y >= max) break; }
+  const faults = [...seen.values()], kinds = {}; faults.forEach(f => kinds[f.kind] = (kinds[f.kind] || 0) + 1);
+  return { pass: examined.lines > 0 && examined.controls > 0 && faults.length === 0, opened, state, id, examined, kinds,
+    faults: faults.slice(0, 12).map(f => ['@' + f.at, f.kind, f.a, f.text || '', f.b || f.by || '', f.gap != null ? f.gap + 'px' : (f.over != null ? '+' + f.over + 'px' : '')].filter(Boolean).join(' | ')),
+    allFaults: faults.length };
 }

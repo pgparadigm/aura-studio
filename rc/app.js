@@ -13983,8 +13983,11 @@
       // Mood cards lead with the feeling and keep the real preset name as metadata; catalogue
       // cards lead with the preset name. Both carry BPM and key.
       const title=moodTitle||parts[0]||v.label;
-      const sub=moodTitle ? `${v.label.replace(/\s*·\s*/g,' · ')} · ${v.bpm} BPM · ${key}`
-                          : `${parts[1]?parts[1]+' · ':''}${v.bpm} BPM · ${key}`;
+      // rc.18: a no-break space before each "·" keeps the dot on the line it ends and one between the tempo and BPM keeps
+      // them together; in the 215 px column at 1440 lines began "· 86 BPM · Cm" and read "Moody · 90" / "BPM · Am".
+      const sep=' · ';
+      const sub=moodTitle ? `${v.label.replace(/\s*·\s*/g,sep)}${sep}${v.bpm} BPM${sep}${key}`
+                          : `${parts[1]?parts[1]+sep:''}${v.bpm} BPM${sep}${key}`;
       const b=document.createElement('div');
       b.className='vtile'; b.dataset.k=k;
       const main=document.createElement('button');
@@ -16565,7 +16568,8 @@
         b.innerHTML='<button type="button" class="feat-apply"><canvas class="feat-thumb" width="88" height="88" aria-hidden="true"></canvas>'
           +'<span class="feat-text"><b class="feat-name"></b><span class="feat-tags"></span></span></button>'
           +'<button type="button" class="aud">▶</button><canvas class="feat-wave" width="320" height="48" aria-hidden="true"></canvas>';
-        b.querySelector('.feat-name').textContent=c.name; b.querySelector('.feat-tags').textContent=c.sub;
+        // rc.18: "Soft Rhodes · Lush · Warm" wrapped as "Soft Rhodes" / "· Lush ·" / "Warm"; each dot now ends its line
+        b.querySelector('.feat-name').textContent=c.name; b.querySelector('.feat-tags').textContent=c.sub.replace(/ · /g,' · ');
         b.querySelector('.feat-apply').setAttribute('aria-label','Use '+c.name+': '+c.sub);
         b.querySelector('.aud').setAttribute('aria-label','Hear '+c.name);
         b.style.setProperty('--wave', c.wave);
