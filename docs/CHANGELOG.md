@@ -174,6 +174,56 @@ suite l). Fixed:
   (padding takes the same width, and WebKit's test build draws only floating bars); widths from 1400 to 1499 other than
   1440; a window dragged narrower, which is the same fault by reasoning and not by a check.
 
+**Finished for the test** (Philip, 2026-12-13: "Finish the entire Aura Studio in all aspects… design is still not 100%
+either"). Each item with a check was red first, then green in both engines (suite n, `n7*`); the rest were measured by
+a sweep and read on screenshots.
+
+- **No em dash reaches the screen** (house style). 153 in app.js's words, 45 in index.html, 3 written as escapes and
+  1 in a stylesheet's `content:` became a colon, a comma, a full stop, brackets or " · " by what each sentence needed;
+  a bare mark for "no value" is an en dash (n7NoEmDash reads every served literal, attribute and the page's own text).
+- **Shortcuts as this computer spells them:** ⌘S and ⇧⌘S on a Mac, Ctrl+S and Ctrl+Shift+S elsewhere ("Cmd S" before;
+  n7ShortcutHints).
+- **Rows that scroll sideways say so.** The phone's editor tabs, the editor tabs from 768 to 1023 px and the mixer's
+  channels fade at the edge they go on past, and a tab tapped while cut scrolls fully into view (n7PhoneTabsFade,
+  n7StripsFade). From 768 to 1023 px the tab names stay on one line; "Beat / grid" and "Vocal / coach" broke in two
+  (n7TabsOneLine).
+- **The strip under the mixer** pairs each value with its own label ("Pan C", "Low 0.0 dB") with 20 px between controls;
+  at 768 "−30.9 dB" ran 22 px into "Delay" (n7InspectorFits, 768 to 1440 and the phone).
+- **The arrangement's bar** wraps its last buttons to a second row where it cannot hold them; at 768 the overflow went
+  off the left edge and cut the "A" of "Arrangement" (n7ArrBarInside).
+- **The open project's name is always on screen, whole.** Tight, the bar owed the name nothing: "Untitled" read
+  "Untitl…" at 1120 and was 0 px wide at 768 and 900. The bar now gives up 4/4, the position and the rest first; where
+  nothing is left (768) the Project button carries the name (n7NameShown, 768 to 1440). At 1440 on a first visit the
+  wordmark gives way unless the groups keep 32 px between them ("Saved on this device" read as one with ↶).
+- **Labels on one line:** "One-step undo" in the Shape card at 1024 and 1280 (a column is never narrower than its longest
+  label), "Import audio" and "Record sound" from 1400 up (they share a row while both fit, otherwise each takes one).
+- **Read on screenshots, no check:** the loudness box on two lines each ("File −14.2 LUFS / Peak −1.0 dBTP"); the
+  presets' sound on one line and its feel on the next; the lane and group chevrons drawn, not typed; the mix check's
+  status under its title.
+- **A toast stays clear of the control it answers** and of the words around it (suite l, toastClear, 36 placements).
+- **A file stays fetchable for two minutes**, every one: the WAV, the MIDI file, the saved project and the controller
+  mappings each let theirs go after 4 s, too soon for an iPhone, where Safari fetches only when Download is tapped
+  (n7DownloadsKept).
+- **A microphone that can send no sound is refused at Record.** Over iPhone Mirroring Aura showed recording, then kept a
+  silent take and did not say why (2026-12-09). A track the system has ended or muted now leaves Record off and says
+  "The microphone is sending no sound. Another app may be using it…" (n7DeadMicRefused).
+- **Save everything lists each file once:** with the controller mappings asked for, the README named
+  controller-mappings.json twice (n7ExportListsOnce).
+- **Found by the gate, fixed** (the first gate on this pass, 2026-12-13, died at 13:42 when its browser closed, after 543
+  Chromium checks; cause not established, the Mac did not restart): a saved project wrote its file and then failed on
+  its own message, "Saved …" read a variable the download change had removed, so the save never said what it wrote
+  (16 checks that save, 14 `e12*` and 2 `e16*`, all "a is not defined"; n7DownloadsKept now asks for the message
+  too, red on that build); the drawn chevrons hid
+  the typed arrow at 0 px, which n5Type counts as text too small to read (the arrow is gone; the button keeps its
+  label); and the strip's chevron at 18 px made every channel strip 2 px taller, leaving the arrangement 279 px of
+  lanes against e15Height's 280 (back to 16 px, the strips 206 px as before).
+- **Gate** on a snapshot of this tree, 2026-12-14 10:20 to 12:12: Chromium 724/724, WebKit 722/724 (e12RealRecord and
+  cl13MicRawApplied NOT RUN: WebKit has no synthetic microphone). n7DownloadsKept gained the save's message after the
+  snapshot; alone, 1/1 in each engine.
+- **Not established:** any of this on the iPhone (iPhone Mirroring is not working; Philip, 2026-12-13: skip it); a
+  muted track (WebKit's test build cannot mute one; only an ended one is tested); Ctrl+S labels on a non-Mac browser;
+  the items read on screenshots; at 1400 px with a 16 px scroll bar the intention card's title still wraps.
+
 - **Checks** (each red first, both engines): r1 to r12 the real-microphone timing (r9 kills a second clock reading that r8
   could not see; r10 a late capture keeps its blocks; r11 no take on a stopped sound engine; r12 each click in its own window); mt1 to mt13 Make a beat (the
   score, the render, glide, rolls, drive, the door, a take over it at bar 41, Save the beat, a reload, Make another, no

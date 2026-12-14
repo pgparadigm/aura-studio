@@ -1026,6 +1026,156 @@ export async function n6NoDuplicateFunctions() {
   t.split('\n').forEach((l, i) => { const m = /^( *)(?:async )?function ([A-Za-z_$][\w$]*)\s*\(/.exec(l); if (!m) return;
     const k = m[1].length + ':' + m[2]; if (seen.has(k)) dup.push(m[2] + ' at lines ' + seen.get(k) + ' and ' + (i + 1)); else seen.set(k, i + 1); });
   return { pass: r.ok && t.length > 100000 && seen.size > 500 && dup.length === 0, status: r.status, bytes: t.length, declarationsRead: seen.size + dup.length, duplicates: dup }; }
+// rc.18: the project menu spells a shortcut the way this computer's keyboard does: ⌘S and ⇧⌘S on a Mac (Apple's own
+// glyphs and order), Ctrl+S and Ctrl+Shift+S elsewhere. It read "Cmd S" and "⇧ Cmd S" on every computer, Windows too.
+export async function n7ShortcutHints() { await settle(300);
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform), want = mac ? ['⌘S', '⇧⌘S'] : ['Ctrl+S', 'Ctrl+Shift+S'];
+  const items = [...document.querySelectorAll('#projmenu .projmi')], hint = l => { const b = items.find(x => x.getAttribute('aria-label') === l); const k = b && b.querySelector('kbd'); return k ? k.textContent : null; };
+  const got = [hint('Save'), hint('Save As…')];
+  return { pass: items.length > 5 && got[0] === want[0] && got[1] === want[1], platform: navigator.platform, want, got, menuItems: items.length }; }
+// rc.18: on the phone the Mix tab's own tabs (Mixer … Perform) scroll sideways, and the one at the edge was cut through a
+// letter ("Vocal coac") with nothing to say the row goes on. The edge a row continues past fades; a row scrolled to its
+// end fades only the other edge; and a tab tapped while cut scrolls fully into view.
+export async function n7PhoneTabsFade() { await settle(300);
+  const pt = document.querySelector('#phoneTabs [data-p="mix"]'); if (!pt) return { pass: false, why: 'no phone Mix tab' }; pt.click(); await settle(400);
+  const list = document.querySelector('#studioETabs .studio-etablist'); if (!list) return { pass: false, why: 'no tab list' };
+  const fade = () => { const c = getComputedStyle(list), m = c.maskImage || c.webkitMaskImage || ''; return { gradient: /gradient/.test(m), l: list.classList.contains('more-l'), r: list.classList.contains('more-r') }; };
+  const L = list.getBoundingClientRect(), tabs = [...list.querySelectorAll('.etab')].filter(e => e.offsetParent);
+  const cut = tabs.filter(t => { const r = t.getBoundingClientRect(); return r.left < L.right - 1 && r.right > L.right + 1; }).map(t => t.textContent.trim());
+  const overflow = list.scrollWidth > list.clientWidth + 1, atStart = fade();
+  list.scrollLeft = list.scrollWidth; list.dispatchEvent(new Event('scroll')); await settle(250); const atEnd = fade();
+  list.scrollLeft = 0; list.dispatchEvent(new Event('scroll')); await settle(250);
+  const t = tabs.find(x => cut.includes(x.textContent.trim())); let shownAfterTap = null;
+  if (t) { t.click(); await settle(500); const r = t.getBoundingClientRect(), L2 = list.getBoundingClientRect(); shownAfterTap = r.left >= L2.left - 1 && r.right <= L2.right + 1; }
+  return { pass: overflow && cut.length > 0 && atStart.gradient && atStart.r && !atStart.l && atEnd.gradient && atEnd.l && !atEnd.r && shownAfterTap === true,
+    overflow, cutAtRest: cut, atStart, atEnd, shownAfterTap }; }
+// rc.18: in the strip under the mixer each control's value sits beside its own label ("Reverb −30.9 dB"). Every value stays
+// inside its control and at least 12 px before the next control's label: at 768 "−30.9 dB" ran 22 px into "Delay".
+export async function n7InspectorFits() { await settle(300);
+  if (innerWidth < 481) { const t = document.querySelector('#phoneTabs [data-p="mix"]'); if (t) { t.click(); await settle(400); } }
+  const md = document.querySelector('#mixer .mixdetail'); if (!md || !md.offsetParent) return { pass: false, why: 'no strip under the mixer' };
+  const box = e => { const r = document.createRange(); r.selectNodeContents(e); const q = [...r.getClientRects()].filter(x => x.width > 0); return q.length ? { l: Math.min(...q.map(x => x.left)), r: Math.max(...q.map(x => x.right)), t: q[0].top } : null; };
+  const dcs = [...md.querySelectorAll('.dc')].filter(e => e.offsetParent), bad = [];
+  dcs.forEach((d, i) => { const lab = d.querySelector('.lab'), v = d.querySelector('.ctl-val'), V = v && box(v), D = d.getBoundingClientRect(); if (!V) return;
+    if (V.r > D.right + 0.5) bad.push((lab ? lab.textContent : '?') + ' value spills ' + (V.r - D.right).toFixed(1) + ' px out of its control');
+    const nx = dcs[i + 1], NL = nx && box(nx.querySelector('.lab'));
+    if (NL && Math.abs(NL.t - V.t) < 4 && NL.l - V.r < 12) bad.push((lab ? lab.textContent : '?') + ' value is ' + (NL.l - V.r).toFixed(1) + ' px from the next label'); });
+  return { pass: dcs.length >= 5 && bad.length === 0, controls: dcs.length, width: innerWidth, bad }; }
+// rc.18: the editor tabs (Mixer … Perform) keep each name on one line at every width; where the row cannot hold them all
+// it scrolls, and the edge it goes on past fades (at 768 they wrapped into "Beat / grid", "Vocal / coach").
+export async function n7TabsOneLine() { await settle(300);
+  if (innerWidth < 481) { const t = document.querySelector('#phoneTabs [data-p="mix"]'); if (t) { t.click(); await settle(400); } }
+  const list = document.querySelector('#studioETabs .studio-etablist'); if (!list || !list.offsetParent) return { pass: false, why: 'no tab row' };
+  const lines = e => { const r = document.createRange(); r.selectNodeContents(e); const tops = new Set(); for (const q of r.getClientRects()) if (q.width > 1) tops.add(Math.round(q.top)); return tops.size; };
+  const tabs = [...list.querySelectorAll('.etab')].filter(e => e.offsetParent), wrapped = tabs.filter(t => lines(t) > 1).map(t => t.textContent.trim());
+  const L = list.getBoundingClientRect(), cut = tabs.filter(t => { const r = t.getBoundingClientRect(); return (r.left < L.right - 1 && r.right > L.right + 1) || (r.right > L.left + 1 && r.left < L.left - 1); }).map(t => t.textContent.trim());
+  const c = getComputedStyle(list), faded = /gradient/.test(c.maskImage || c.webkitMaskImage || '');
+  return { pass: tabs.length >= 5 && wrapped.length === 0 && (cut.length === 0 || faded), width: innerWidth, tabs: tabs.length, wrapped, cutByEdge: cut, faded }; }
+// rc.18: everything in the arrangement's bar (the title, Snap, zoom, Fit, Sounds, Shape, Ask Aura) is inside the panel that
+// clips it. The bar is right-aligned, so when it needed 4 px more than it had (768) the overflow went off the left edge
+// and cut the "A" of "Arrangement".
+export async function n7ArrBarInside() { await settle(300);
+  const bar = $('saBar'), arr = $('studioArr'); if (!bar || !bar.offsetParent || !arr) return { pass: false, why: 'no arrangement bar' };
+  const A = arr.getBoundingClientRect(), cs = getComputedStyle(arr), inL = A.left + parseFloat(cs.borderLeftWidth), inR = A.right - parseFloat(cs.borderRightWidth);
+  const out = [...bar.children].filter(e => e.offsetParent).map(e => ({ e, r: e.getBoundingClientRect() })).filter(({ r }) => r.left < inL - 0.5 || r.right > inR + 0.5)
+    .map(({ e, r }) => (e.textContent.trim() || e.getAttribute('aria-label') || e.className).slice(0, 24) + ' at ' + r.left.toFixed(0) + '..' + r.right.toFixed(0));
+  return { pass: bar.children.length > 3 && out.length === 0, width: innerWidth, panel: inL.toFixed(0) + '..' + inR.toFixed(0), outside: out }; }
+// rc.18: where the mixer's channels need more room than the panel (768, 820) the row scrolls sideways; the edge it goes on
+// past fades, as the tab row's does, instead of cutting the loudness box through its words with nothing to say why.
+export async function n7StripsFade() { await settle(300);
+  const st = $('strips'); if (!st || !st.offsetParent) return { pass: false, why: 'no mixer row' };
+  const over = st.scrollWidth > st.clientWidth + 1, m = () => { const c = getComputedStyle(st); return /gradient/.test(c.maskImage || c.webkitMaskImage || ''); };
+  const atStart = { faded: m(), r: st.classList.contains('more-r'), l: st.classList.contains('more-l') };
+  st.scrollLeft = st.scrollWidth; st.dispatchEvent(new Event('scroll')); await settle(250);
+  const atEnd = { faded: m(), r: st.classList.contains('more-r'), l: st.classList.contains('more-l') }; st.scrollLeft = 0; st.dispatchEvent(new Event('scroll')); await settle(150);
+  const ok = over ? (atStart.faded && atStart.r && !atStart.l && atEnd.faded && atEnd.l && !atEnd.r) : (!atStart.faded && !atStart.r && !atStart.l);
+  return { pass: ok, width: innerWidth, overflows: over, atStart, atEnd }; }
+// rc.18: every file Aura hands the browser stays fetchable long enough for an iPhone, where Safari asks first and fetches
+// only when Download is tapped. downloadFile keeps it two minutes; the WAV, the MIDI file, the saved project and the
+// controller mappings each kept their own 4 s, so a singer who read the question for five seconds got nothing.
+export async function n7DownloadsKept() { await settle(300);
+  const b = await import('./dashboard-b.qa.js'); await b.loadDemoArrangement(); await settle(400);
+  const clicked = [], revoked = new Map(), origClick = HTMLAnchorElement.prototype.click, origRevoke = URL.revokeObjectURL; let savedSaid = '';
+  HTMLAnchorElement.prototype.click = function () { if (this.download) { clicked.push({ name: this.download, href: this.href, t: performance.now() }); return; } return origClick.apply(this, arguments); };
+  URL.revokeObjectURL = function (u) { if (!revoked.has(u)) revoked.set(u, performance.now()); return origRevoke.call(URL, u); };
+  const want = { wav: /\.wav$/, midi: /\.mid$/, project: /\.aura$/, mappings: /controller-mappings\.json$/ }, waitFor = async (re, ms) => { const t0 = performance.now(); while (!clicked.some(c => re.test(c.name)) && performance.now() - t0 < ms) await settle(100); };
+  try {
+    if (await clPanel()) { await clChoose('wav', '16', 44100); $('xpGo').click(); await waitFor(want.wav, 60000); }
+    const mi = [...document.querySelectorAll('.projmi')].find(x => /^Export MIDI/.test(x.textContent.trim())); if (mi) { mi.click(); await waitFor(want.midi, 5000); }
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true })); await settle(300);
+    if ($('namedlg') && !$('namedlg').hidden) $('nameOk').click(); await waitFor(want.project, 20000);
+    // the save also finishes: it says what it wrote (an error after the download left it silent, and the gate found it)
+    { const t0 = performance.now(); while (!/^Saved .+\.aura$/.test(($('toast') || {}).textContent || '') && performance.now() - t0 < 3000) await settle(100); savedSaid = (($('toast') || {}).textContent || '').trim(); }
+    if ($('midiExport')) { $('midiExport').click(); await waitFor(want.mappings, 5000); }
+    await settle(6000);
+  } finally { HTMLAnchorElement.prototype.click = origClick; URL.revokeObjectURL = origRevoke; }
+  const report = {}, short = [];
+  for (const [k, re] of Object.entries(want)) { const c = clicked.find(x => re.test(x.name)); if (!c) { report[k] = 'no file'; short.push(k + ': no file'); continue; }
+    const r = revoked.get(c.href), kept = r ? +((r - c.t) / 1000).toFixed(1) : null; report[k] = { name: c.name, revokedAfterSec: kept };
+    if (kept !== null && kept < 6) short.push(k + ' dropped after ' + kept + ' s'); }
+  if (!/^Saved .+\.aura$/.test(savedSaid)) short.push('the save did not say what it wrote (toast: "' + savedSaid.slice(0, 60) + '")');
+  return { pass: short.length === 0, report, savedSaid, short }; }
+// rc.18: a microphone that can send no sound (its track already ended, as when iOS hands the mic to another app or to
+// iPhone Mirroring) never starts a take. Aura showed recording, then kept nothing and did not say why (2026-12-09, the
+// iPhone over Mirroring). Now Record stays off, nothing is kept, and the message says what happened and what to do.
+export async function n7DeadMicRefused() { await settle(300); const md = navigator.mediaDevices, orig = md.getUserMedia;
+  md.getUserMedia = async () => { const ac = window.__auraVocal.audioContext(), d = ac.createMediaStreamDestination(); d.stream.getAudioTracks().forEach(t => t.stop()); return d.stream; };
+  const id = 'vocals', before = S().voxBuffer(id), c = $('countin'); if (c && c.checked) c.click();
+  let sawOn = false; const r = $('recX'), mo = new MutationObserver(() => { if (r.classList.contains('on') || document.body.classList.contains('recording-now')) sawOn = true; });
+  mo.observe(r, { attributes: true }); mo.observe(document.body, { attributes: true });
+  try { S().voxSelect(id); r.click(); await settle(2500); if (r.classList.contains('on')) { r.click(); await settle(1500); } }
+  finally { md.getUserMedia = orig; mo.disconnect(); }
+  const st = document.querySelector('[data-state]#recStatus') || document.getElementById('recStatus'), msg = st ? st.textContent.trim() : '';
+  const said = /microphone/i.test(msg) && /no sound|not sending|stopped|another app/i.test(msg);
+  return { pass: !sawOn && S().voxBuffer(id) === before && said, showedRecording: sawOn, keptSomething: S().voxBuffer(id) !== before, message: msg.slice(0, 200) }; }
+// rc.18: the complete export lists each file it wrote once. Asked to include the controller mappings, it listed
+// controller-mappings.json twice (in the README and in what it reports), because the file was counted when written and
+// again just after.
+export async function n7ExportListsOnce() { await settle(300);
+  const r = await S().completeExportCapture({ includeControllerMappings: true }), names = r.written || [];
+  const dup = names.filter((n, i) => names.indexOf(n) !== i);
+  const readme = r.files && r.files['README.txt'] ? await r.files['README.txt'].text() : '', inReadme = (readme.match(/controller-mappings\.json/g) || []).length;
+  return { pass: names.includes('controller-mappings.json') && dup.length === 0 && inReadme === 1, files: names.length, duplicated: dup, mappingsInReadme: inReadme }; }
+// rc.18: the open project's name is on screen, whole, at every desktop width: "Untitled" read "Untitl…" from 1024 to
+// 1120 and was 0 px wide at 768 and 900, because once the bar was tight it owed the name nothing. The name is in the
+// bar, or, where the bar has no room for it (768), it is the Project button's label. The bar still fits.
+export async function n7NameShown() { await settle(400);
+  const look = () => { const x = $('xport'), name = $('projName'), btn = [$('projX'), $('projMenuBtn')].find(b => b && b.offsetParent);
+    const whole = e => e && e.offsetParent && e.getBoundingClientRect().width > 4 && e.scrollWidth <= e.clientWidth + 1;
+    const inBtn = btn ? [...btn.querySelectorAll('*')].concat([btn]).find(e => e.children.length === 0 && e.textContent.trim() === name.textContent.trim() && e.offsetParent) : null;
+    const where = whole(name) ? 'bar' : (inBtn && whole(inBtn) ? 'button' : null), last = btn && btn.getBoundingClientRect().right;
+    return { name: name.textContent.trim(), where, nameW: +name.getBoundingClientRect().width.toFixed(1), barFits: x.scrollWidth - x.clientWidth <= 1, buttonOnScreen: !!btn && last <= innerWidth }; };
+  const a = look(); const b = await import('./dashboard-b.qa.js'); await b.loadDemoArrangement(); await settle(700); const c = look();
+  const ok = r => !!r.where && r.barFits && r.buttonOnScreen;
+  return { pass: ok(a) && ok(c) && a.name !== c.name, width: innerWidth, first: a, demo: c }; }
+// rc.18 (house style): no em dash reaches the screen. Reads the served app.js (every string literal outside comments) and
+// index.html (text and attribute values outside comments, scripts and styles), then the page as drawn (text, titles,
+// labels, placeholders). A file it cannot read fails; the counts of what it read are reported.
+export async function n7NoEmDash() {
+  const ED = '\u2014', found = [], near = (t, i) => t.slice(Math.max(0, i - 30), i + 30).replace(/\s+/g, ' ');
+  const ra = await fetch('app.js', { cache: 'no-store' }), js = ra.ok ? await ra.text() : '';
+  let lits = 0;
+  for (let i = 0, n = js.length; i < n; i++) {
+    const c = js[i];
+    if (c === '/' && js[i + 1] === '/') { const j = js.indexOf('\n', i); i = j < 0 ? n : j; continue; }
+    if (c === '/' && js[i + 1] === '*') { const j = js.indexOf('*/', i + 2); i = j < 0 ? n : j + 1; continue; }
+    if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1; while (j < n && js[j] !== c) { if (js[j] === '\\') { j += 2; continue; } if (c !== '`' && js[j] === '\n') break; j++; }
+      // the character itself, or written as an escape (\u2014, \u{2014}) or an HTML entity inside markup the code builds
+      lits++; const lit = js.slice(i, j + 1), m = /\u2014|\\u2014|\\u\{2014\}|&mdash;|&#8212;|&#x2014;/i.exec(lit); if (m) found.push('app.js: ' + near(lit, m.index)); i = j; }
+  }
+  const rh = await fetch('index.html', { cache: 'no-store' }), html = rh.ok ? await rh.text() : '';
+  const visibleHtml = html.replace(/<!--[\s\S]*?-->|<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>/g, ' ');
+  for (const m of visibleHtml.matchAll(/\u2014|&mdash;|&#8212;|&#x2014;/gi)) found.push('index.html: ' + near(visibleHtml, m.index));
+  // text a stylesheet draws (content: "…"), as the character or as the CSS escape \2014
+  const rc = await fetch('styles.css', { cache: 'no-store' }), css = rc.ok ? await rc.text() : ''; let contents = 0;
+  for (const m of css.matchAll(/content\s*:\s*([^;}]*)/g)) { contents++; if (/\u2014|\\2014/.test(m[1])) found.push('styles.css: ' + m[1].slice(0, 60)); }
+  const drawn = document.body.innerText; let attrs = 0;
+  for (let k = drawn.indexOf(ED); k >= 0; k = drawn.indexOf(ED, k + 1)) found.push('page: ' + near(drawn, k));
+  document.querySelectorAll('[title],[aria-label],[placeholder],[alt]').forEach(e => ['title', 'aria-label', 'placeholder', 'alt'].forEach(a => {
+    const v = e.getAttribute(a); if (v == null) return; attrs++; if (v.includes(ED)) found.push('page ' + a + ': ' + v.slice(0, 60)); }));
+  return { pass: ra.ok && rh.ok && rc.ok && lits > 5000 && html.length > 50000 && contents > 10 && attrs > 100 && found.length === 0,
+    read: { literals: lits, htmlBytes: html.length, cssContents: contents, pageChars: drawn.length, attributes: attrs }, found: found.length, first: found.slice(0, 12) }; }
 
 // ---- S8: the Sounds panel (13.9.0-rc.6), as in docs/mockups/studio-dashboard-target.png ----
 const MX = () => window.__auraMix || {};
@@ -2100,7 +2250,7 @@ export async function cl5AskWraps() {
   await settle(300); const b = await import('./dashboard-b.qa.js'); await b.loadDemoArrangement(); await settle(600);
   if (innerWidth < 481) { const t = document.querySelector('#phoneTabs [data-p="aura"]'); if (t) { t.click(); await settle(450); } } else await openPanel();
   // a note of 80 characters takes three lines in the 1440 column: it must not stop at two (the longest is in cl5PanelFitsLongest)
-  const pres = document.querySelector('#drGuideBlock .presencetxt'); if (pres && shown(pres)) pres.textContent = 'Add as a new version may be safer than Replace — you already have drums written.';
+  const pres = document.querySelector('#drGuideBlock .presencetxt'); if (pres && shown(pres)) pres.textContent = 'Add as a new version may be safer than Replace. You already have drums written.';
   const texts = [$('drGuide'), ...document.querySelectorAll('#drGuideBlock .presencetxt')].filter(e => e && shown(e));
   const rows = texts.map(e => ({ id: e.id || e.className, text: e.textContent.trim().slice(0, 90), whole: e.scrollHeight <= e.clientHeight + 1, clamp: getComputedStyle(e).webkitLineClamp || 'none' }));
   const long = ($('drGuide') || {}).textContent || '';
@@ -3564,3 +3714,32 @@ export async function mt18ZipOutlivesThePrompt() {
   await settle(5000); let bytes = 0, err = null;
   try { bytes = (await (await fetch(r.hrefs[i])).blob()).size; } catch (e) { err = String(e && e.message || e); }
   return { pass: !err && bytes > 1e6, bytes, err }; }
+// vl8 (rc.18, Dec 13): Song tools' Architect and Transitions open what they name. In Studio both switched the editor to
+// Perform and then aimed at cards that Perform never showed (the Song view holds them, hidden in Studio): a toast and a tab
+// change, so the dead-control sweep counted them as working while a person saw no Architect and no Transitions at all.
+// Here the named card's title must be on screen and not covered, and Architect must leave focus on its first action.
+export async function vl8SongToolLands(tool) {
+  await demoInPanel(); const b = $('dr' + tool); if (!b) return { pass: false, why: 'no #dr' + tool };
+  b.click(); await settle(700);
+  const card = $(tool === 'Architect' ? 'archCard' : 'transCard'), title = $(tool === 'Architect' ? 'archTitle' : 'transTitle');
+  const r = title && title.getBoundingClientRect(); const seen = !!r && r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+  const hit = seen && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2), uncovered = !!hit && (hit === title || title.contains(hit));
+  const focusIn = tool !== 'Architect' || (!!$('archActs') && $('archActs').contains(document.activeElement) && document.activeElement !== $('archActs'));
+  return { pass: seen && uncovered && focusIn, W: innerWidth, titleRect: r && [r.left, r.top, r.right, r.bottom].map(Math.round), seen, uncovered, focusIn,
+    host: card && card.parentElement && (card.parentElement.id || card.parentElement.className), active: document.activeElement && (document.activeElement.id || document.activeElement.textContent.trim().slice(0, 30)) };
+}
+
+// rc.18, Dec 13: and what it opens is not under the panel that opened it. Below 1400 px the Shape panel is a drawer over the
+// page; Architect left it open over the card, so "Make it shorter" was cut in half by the drawer's edge. Every action of the
+// card that is on screen must be the thing on top at its own centre.
+export async function vl9SongToolClear(tool) {
+  await demoInPanel(); const b = $('dr' + tool); if (!b) return { pass: false, why: 'no #dr' + tool };
+  b.click(); await settle(700);
+  const row = tool === 'Architect' ? [...document.querySelectorAll('#archActs button')] : [$('transSuggest'), ...document.querySelectorAll('#transBar button')].filter(Boolean);
+  const onScreen = row.filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; });
+  const covered = onScreen.filter(e => { const r = e.getBoundingClientRect(), x = Math.min(Math.max((r.left + r.right) / 2, 1), innerWidth - 1), h = document.elementFromPoint(x, (r.top + r.bottom) / 2);
+    return !(h && (h === e || e.contains(h))) || r.right > innerWidth || r.left < 0; })
+    .map(e => { const r = e.getBoundingClientRect(), h = document.elementFromPoint(Math.min((r.left + r.right) / 2, innerWidth - 1), (r.top + r.bottom) / 2);
+      return e.textContent.trim().slice(0, 24) + ' under ' + (h ? (h.closest('[id]') || h).id || h.tagName : 'nothing'); });
+  return { pass: onScreen.length > 0 && !covered.length, W: innerWidth, checked: onScreen.length, of: row.length, covered };
+}

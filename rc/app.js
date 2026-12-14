@@ -10,6 +10,9 @@
   // ---------- music theory ----------
   const NOTE_NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
   const midiToFreq=m=>440*Math.pow(2,(m-69)/12);
+  // rc.18: a shortcut as this computer's keyboard spells it: Apple's glyphs and order on a Mac, Ctrl elsewhere
+  const ON_MAC=/Mac|iPhone|iPad/.test(navigator.platform||'')||/mac/i.test((navigator.userAgentData||{}).platform||'');
+  const KEY_SAVE=ON_MAC?'\u2318S':'Ctrl+S', KEY_SAVE_AS=ON_MAC?'\u21e7\u2318S':'Ctrl+Shift+S';
   const SCALES={
     major:   {steps:[0,2,4,5,7,9,11], quals:['maj','min','min','maj','maj','min','dim'], romans:['I','ii','iii','IV','V','vi','vii°']},
     minor:   {steps:[0,2,3,5,7,8,10], quals:['min','dim','maj','min','min','maj','maj'], romans:['i','ii°','III','iv','v','VI','VII']},
@@ -851,9 +854,8 @@
   async function exportWav(){
     const rendered=await renderExportBuffer();
     const wav=encodeWav(rendered);
-    const url=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));
-    const a=document.createElement('a'); a.href=url; a.download= voxWithTakes().length?'aura-studio-song-with-vocals.wav':'aura-studio-backing.wav'; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),4000);
+    // rc.18: one download path, so the file is kept as long as an iPhone needs (it was dropped after 4 s here)
+    downloadFile(voxWithTakes().length?'aura-studio-song-with-vocals.wav':'aura-studio-backing.wav', new Blob([wav],{type:'audio/wav'}));
   }
   // ---------- export formats (rc.16, Philip 2026-11-06: "expose and verify 24- and 32-bit, 48 kHz, mp3 and aac as
   // promised, then keep the easy default") ----------
@@ -1020,10 +1022,8 @@
     // When called for the complete-project bundle we hand the bytes back instead of triggering a
     // second download, so the file lands in the bundle with the bundle's own naming.
     if(captureOnly){ __midiCapture=new Uint8Array(bytes); return; }
-    const url=URL.createObjectURL(new Blob([bytes],{type:'audio/midi'}));
-    const a=document.createElement('a'); a.href=url; a.download='aura-studio.mid';
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000);
-    toast('MIDI exported — melody + chords');
+    downloadFile('aura-studio.mid', new Blob([bytes],{type:'audio/midi'}));   // rc.18: kept as long as an iPhone needs
+    toast('MIDI exported: melody + chords');
   }
   // rc.17, the hand-off (Philip, 2026-11-06: "the comped take, dry … one file per vocal track, from bar 1, 24-bit at the
   // song rate, no processing"): one vocal track as edited (the takes chosen, clip gain, fades, crossfades, envelopes,
@@ -1143,7 +1143,12 @@
     if(!(md>=0&&md<=0.3)) return fail('a delay of '+(md*1000).toFixed(1)+' ms is out of range');
     micDelayKeep(md, dev); say('Timing set: takes from this microphone are placed '+Math.round(rt*1000)+' ms earlier, to match what you heard.');
     return {ok:true, rt:+rt.toFixed(5), micDelay:+md.toFixed(5), heard:rts.length, spreadMs:+(spread*1000).toFixed(3), dev}; }
+  // rc.18: a microphone track that can send no sound: ended, or muted by the system (iOS mutes it while another app, a
+  // call or iPhone Mirroring holds the microphone). Aura showed recording on one and kept a silent take (2026-12-09).
+  const MIC_DEAD_MSG='The microphone is sending no sound. Another app may be using it (on an iPhone, a call or iPhone Mirroring can hold it). Close that, then press Record again.';
+  const micTrackDead=s=>{ const t=s&&s.getAudioTracks()[0]; return !t||t.readyState==='ended'||t.muted; };
   async function ensureMic(){
+    if(micStream&&micTrackDead(micStream)) releaseMic();   // a kept stream the system has since taken back is asked for again
     if(micStream) return true;
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ recSay('blocked','Recording is not supported in this browser'); return false; }
     try{ micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}}); }
@@ -1155,6 +1160,7 @@
                 : n==='SecurityError'    ? '🎤 Recording needs a secure page (https). Open the live site rather than a local file.'
                 : '🎤 Could not start the microphone: '+(n||'unknown error');
       recSay('blocked',msg); toast(msg); return false; }
+    if(micTrackDead(micStream)){ releaseMic(); recSay('blocked',MIC_DEAD_MSG); toast(MIC_DEAD_MSG); return false; }
     ensureCtx();
     micSource=ac.createMediaStreamSource(micStream);
     micAnalyser=ac.createAnalyser(); micAnalyser.fftSize=1024; micSource.connect(micAnalyser);
@@ -2310,7 +2316,7 @@
       sum.textContent = takeEdited()
         ? ord.length + (ord.length === 1 ? ' part' : ' parts') + ' · ' + takeFmt(total) +
           ' of your ' + takeFmt(vocalBuffer.duration) + ' recording · the recording itself is untouched'
-        : 'The whole take, exactly as you sang it — ' + takeFmt(vocalBuffer.duration) + '.';
+        : 'The whole take, exactly as you sang it: ' + takeFmt(vocalBuffer.duration) + '.';
     }
     const sel = takeClip(take.sel);
     const dis = (id, off) => { const e = document.getElementById(id); if(e) e.disabled = !!off; };
@@ -2556,7 +2562,7 @@
     el.querySelector('.v').textContent=v!=null?(v+1):'·';
     let lb=el.querySelector('.lbl'); if(!lb){ lb=document.createElement('span'); lb.className='lbl'; el.appendChild(lb); }
     lb.textContent=v!=null?(secNames[v]||('Sec '+(v+1))):'';
-    el.title=v!=null?`Bar ${i+1} — ${secNames[v]||('Section '+(v+1))}`:`Bar ${i+1} — empty`; }
+    el.title=v!=null?`Bar ${i+1}, ${secNames[v]||('Section '+(v+1))}`:`Bar ${i+1}: empty`; }
   // Arrangement changes are what make an observation true or false, so the quiet layer is
   // refreshed here as well as on arrival and is never describing the project as it was.
   function renderAllSlots(){ for(let i=0;i<SONG_SLOTS;i++) renderSlot(i); renderSongTimeline();
@@ -2864,13 +2870,13 @@
         b.setAttribute('aria-label',
           name+', bars '+(r.start+1)+' to '+(r.start+r.bars)+', '+ROLE_READS[role]+
           ', energy '+e+' per cent, room for the voice '+room+' per cent'+lyricSay);
-        b.title=name+' — '+r.bars+' bars from bar '+(r.start+1);
+        b.title=name+': '+r.bars+' bars from bar '+(r.start+1);
         // Opening a section means editing it: select it as the current pattern, exactly as the
         // pattern bar does, so there is one notion of "the section you are working on".
         b.addEventListener('click',()=>{ currentPattern=r.pat; renderGrid(); refreshPatBtns();
           songSel=r.start; renderSongTimeline();
           setSongHint(runs, finalIdx, r);
-          toast(name+' — bars '+(r.start+1)+'–'+(r.start+r.bars)+'. The Beat tab now edits this section.'); });
+          toast(name+' · bars '+(r.start+1)+'–'+(r.start+r.bars)+'. The Beat tab now edits this section.'); });
 
         // DIRECT MANIPULATION — a handle on the trailing edge. Dragging it changes how many bars
         // this section lasts, and the block's width IS its duration, so the gesture and the result
@@ -3057,7 +3063,7 @@
   function setRollPart(part){ part=part==='bass'?'bass':'melody'; const t=document.getElementById('prTitle'), pr=document.querySelector('.proll');
     if(part!==rollPart){ rollPart=part; PR_LO=part==='bass'?BASS_LO:MEL_LO; PR_HI=part==='bass'?BASS_HI:MEL_HI; buildPianoRoll(); }
     if(pr) pr.classList.toggle('bass', part==='bass');
-    if(t) t.lastChild.textContent=part==='bass'?'Bass — the low end, per section':'Melody — draw your hook';
+    if(t) t.lastChild.textContent=part==='bass'?'Bass: the low end, per section':'Melody: draw your hook';
     const clr=document.getElementById('melClear'); if(clr) clr.textContent=part==='bass'?'Clear bass':'Clear melody';
     renderRoll(); }
   function renderRoll(){ if(!prGrid) return; prGrid.querySelectorAll('.pnote').forEach(el=>el.remove());
@@ -3286,7 +3292,7 @@
   }
 
   function lyricsDocument(){
-    const lines = ['# ' + (projName || 'Untitled') + ' — lyrics', ''];
+    const lines = ['# ' + (projName || 'Untitled') + ' · lyrics', ''];
     for (let i = 0; i < N_PATTERNS; i++) {
       const t = lyrics.sections[i];
       if (!t || !t.trim()) continue;
@@ -3301,7 +3307,7 @@
 
   function exportReadme(list){
     return [
-      'AURA STUDIO — COMPLETE PROJECT EXPORT',
+      'AURA STUDIO · COMPLETE PROJECT EXPORT',
       '',
       'Project:  ' + (projName || 'Untitled'),
       'Aura:     ' + APP_VERSION,
@@ -3401,8 +3407,7 @@
       emit('controller-mappings.json', JSON.stringify({
         note: 'Message type, number and channel only. No hardware identity is recorded.',
         maps: midi.maps.map(m => ({ type:m.type, number:m.number, channel:m.channel, action:m.action })),
-      }, null, 1), 'application/json');
-      written.push('controller-mappings.json');
+      }, null, 1), 'application/json');   // emit counts it; rc.18: it was counted twice, so the README listed it twice
     }
     // 8. the README goes last, because it lists what was actually written
     const readme = new Blob([exportReadme(written)], { type: 'text/plain' });
@@ -3466,7 +3471,7 @@
     // singer wants to know that the parts they cut are the parts that will leave the room.
     add('recording','Recording', vocalBuffer ? 'complete' : 'needs review',
       !vocalBuffer ? (voxWithTakes().length ? 'The selected track has no take; another vocal track does.' : 'No vocal recorded yet.')
-      : !takeEdited() ? 'A take is loaded, unshaped — the whole recording goes into the export.'
+      : !takeEdited() ? 'A take is loaded, unshaped. The whole recording goes into the export.'
       : (take.clips.length + (take.clips.length === 1 ? ' part' : ' parts') +
          ' of your recording, ' + takeEndSec().toFixed(1) + 's long, exactly as shaped. ' +
          'The shaping is kept with the take, on this device and in the project file.'));
@@ -3534,7 +3539,7 @@
       canShare: blocked.length === 0,
       // Deliberately not "your record is ready". Aura cannot judge that and will not pretend to.
       statement: blocked.length
-        ? 'Not yet — ' + blocked.map(b => b.name).join(', ') + ' ' +
+        ? 'Not yet: ' + blocked.map(b => b.name).join(', ') + ' ' +
           (blocked.length === 1 ? 'is blocking.' : 'are blocking.')
         : review.length
           ? 'Nothing is blocking. ' + review.length + ' stage' + (review.length === 1 ? '' : 's') +
@@ -3698,7 +3703,7 @@
 
   const SOUND_FAMILIES = [
     { id:'warm',      name:'Warm',       voice:'keys',  oct: 0, hi:-3, lo: 3, rev:22, why:'Rounded and close. Sits under a voice without arguing with it.' },
-    { id:'vintage',   name:'Vintage',    voice:'keys',  oct:-1, hi:-6, lo: 4, rev:30, why:'Darker and older-sounding — the analog-leaning colour this music grew out of.' },
+    { id:'vintage',   name:'Vintage',    voice:'keys',  oct:-1, hi:-6, lo: 4, rev:30, why:'Darker and older-sounding: the analog-leaning colour this music grew out of.' },
     { id:'dark',      name:'Dark',       voice:'pad',   oct:-1, hi:-8, lo: 2, rev:38, why:'Low and shadowed. Good for a verse you want to feel enclosed.' },
     { id:'glassy',    name:'Glassy',     voice:'bell',  oct: 1, hi: 4, lo:-4, rev:34, why:'Bright and clear on top, out of the way of the voice.' },
     { id:'soft',      name:'Soft',       voice:'pad',   oct: 0, hi:-2, lo: 0, rev:44, why:'Quiet and diffuse. Almost atmosphere rather than a part.' },
@@ -3707,7 +3712,7 @@
     { id:'metallic',  name:'Metallic',   voice:'bell',  oct: 0, hi: 6, lo:-6, rev:26, why:'Hard and ringing. Cuts through a dense arrangement.' },
     { id:'dreamlike', name:'Dreamlike',  voice:'pad',   oct: 1, hi: 2, lo:-2, rev:60, why:'Long and washed out. Time feels slower under it.' },
     { id:'orchestral',name:'Orchestral', voice:'pad',   oct:-1, hi:-1, lo: 3, rev:48, why:'Broad and cinematic. Carries a final chorus.' },
-    { id:'guitarlike',name:'Guitar-like',voice:'pluck', oct: 0, hi: 2, lo: 1, rev:20, why:'Plucked and rhythmic — the broken-chord feel without playing one.' },
+    { id:'guitarlike',name:'Guitar-like',voice:'pluck', oct: 0, hi: 2, lo: 1, rev:20, why:'Plucked and rhythmic: the broken-chord feel without playing one.' },
     { id:'analoglike',name:'Analog-like',voice:'lead',  oct: 0, hi:-4, lo: 5, rev:24, why:'Thick and slightly unruly. Present without being bright.' },
   ];
 
@@ -3767,7 +3772,7 @@
         ? 'Hold notes and let them overlap. A pad playing a busy line just turns to mud.'
         : dense
           ? 'Short repeated notes suit this. It will read as rhythm as much as melody.'
-          : 'It will carry a plain line well — you do not need to make it clever.',
+          : 'It will carry a plain line well. You do not need to make it clever.',
     };
   }
 
@@ -3895,7 +3900,7 @@
     { id:'subject',   label:'What it is about',         ph:'Leaving somewhere you loved' },
     { id:'motif',     label:'An idea worth keeping',    ph:'The three-note figure in the intro' },
     { id:'voiceNote', label:'About the voice',          ph:'Sits better low; chorus can open up' },
-    { id:'rejected',  label:'Already tried, not this',  ph:'Faster and brighter — lost the feeling' },
+    { id:'rejected',  label:'Already tried, not this',  ph:'Faster and brighter: lost the feeling' },
     { id:'nextTime',  label:'Next time, start with',    ph:'Writing the second verse' },
   ];
   const intention = Object.assign({}, INTENTION_DEFAULT);
@@ -4092,7 +4097,7 @@
     { id:'dembow',  name:'Dembow',     hint:'How far the snare leans onto the 3-3-2 accents.' },
     { id:'swing',   name:'Swing',      hint:'How much the off-steps lean, so the bar rolls.' },
     { id:'breath',  name:'Bass Breath',hint:'How much room the low end leaves before the backbeat.' },
-    { id:'vintage', name:'Vintage',    hint:'Darker, warmer top — the older-sounding colour.' },
+    { id:'vintage', name:'Vintage',    hint:'Darker, warmer top, the older-sounding colour.' },
     { id:'heat',    name:'Heat',       hint:'How much the hats and shaker vary, so it is not a machine.' },
     { id:'space',   name:'Space',      hint:'How much room the melodic parts sit in.' },
     { id:'lift',    name:'Lift',       hint:'A final-chorus push: one more open hat, a denser shaker.' },
@@ -4133,7 +4138,7 @@
   function paintGrooveIdea(){
     const el = document.getElementById('grooveIdea'); if(!el) return;
     el.textContent = 'Idea Code ' + grooveIdeaCode() +
-      ' — the same code and the same tempo rebuild this groove exactly.';
+      '. The same code and the same tempo rebuild this groove exactly.';
   }
 
   // The Idea Code for the groove: the controls plus the seed, in a short readable form. Book II's
@@ -4833,13 +4838,13 @@
       if (CLUSTER_END.test(last))
         flags.push({ id:'cluster-on-hold', text:'"' + last + '" ends in a consonant cluster and this note is held. You cannot sustain on that.' });
       else if (OPEN_VOWELS.test(last))
-        flags.push({ id:'open-vowel-hold', text:'"' + last + '" opens out — good place for the held note.' });
+        flags.push({ id:'open-vowel-hold', text:'"' + last + '" opens out: good place for the held note.' });
     }
     if (PLOSIVE_START.test(last) && note && note.l <= 2)
-      flags.push({ id:'plosive-punch', text:'"' + last + '" starts hard and the note is short — that lands as rhythm.' });
+      flags.push({ id:'plosive-punch', text:'"' + last + '" starts hard and the note is short. That lands as rhythm.' });
     // an inversion or a padding word at the line end is the usual signature of a bent rhyme
     if (/\b(do|does|did|so|then|now|there)\s*$/i.test(line) && words.length > 4)
-      flags.push({ id:'possible-forced', text:'That line ends on a filler word — worth checking you would say it out loud.' });
+      flags.push({ id:'possible-forced', text:'That line ends on a filler word, worth checking you would say it out loud.' });
     return { text:line, words:words.length, syllables:syl, flags:flags };
   }
 
@@ -4921,18 +4926,18 @@
     } else {
       if (r.semitones > 14)
         cues.push('This section spans ' + r.semitones + ' semitones, from ' + r.lowName + ' to ' + r.highName +
-                  '. That is a wide stretch — try it once before you commit to it.');
+                  '. That is a wide stretch. Try it once before you commit to it.');
       else
         cues.push('This section sits between ' + r.lowName + ' and ' + r.highName + '.');
     }
     if (/chorus/i.test(name) && !/pre/i.test(name)) cues.push('Open up here. Let the chorus be the loudest thing you do.');
     else if (/verse/i.test(name)) cues.push('Keep the verse closer and quieter than the chorus, so the chorus has somewhere to go.');
-    else if (/bridge/i.test(name)) cues.push('The bridge is the place to change character — try it further back, or more spoken.');
+    else if (/bridge/i.test(name)) cues.push('The bridge is the place to change character. Try it further back, or more spoken.');
 
     var breaths = suggestBreaths(i);
     if (breaths.length) cues.push('There ' + (breaths.length === 1 ? 'is a natural gap' : 'are ' + breaths.length + ' natural gaps') +
                                   ' in this melody. Breathe there rather than mid-phrase.');
-    if (em && em.vocalSpace < 0.5) cues.push('The music is busy here. Sing forward — do not fight it by pushing harder.');
+    if (em && em.vocalSpace < 0.5) cues.push('The music is busy here. Sing forward. Do not fight it by pushing harder.');
     if (bpm >= 100) cues.push('At ' + bpm + ' BPM the words come quickly. Practise it slower first.');
 
     var la = lyricAnalysis(i);
@@ -4982,7 +4987,7 @@
       b.addEventListener('focus', show);
       b.addEventListener('click', function () {
         a.run();
-        if (prev) prev.textContent = a.label + ' — done. One undo puts it back.';
+        if (prev) prev.textContent = a.label + ': done. One undo puts it back.';
       });
       host.appendChild(b);
     });
@@ -5017,12 +5022,12 @@
           var ok = applyTransition(t.id, bar);
           note.textContent = ok
             ? t.name + ' written into bar ' + bar + '. ' + t.why + ' Undo puts it back.'
-            : t.name + ' cannot be made here — ' +
+            : t.name + ' cannot be made here: ' +
               (t.id === 'samplerfill' ? 'no sound is loaded to slice.' : 'there is nothing in the bar before.');
         });
         opts.appendChild(b);
       });
-      note.textContent = 'Going from ' + from + ' into ' + to + ' — ' +
+      note.textContent = 'Going from ' + from + ' into ' + to + ': ' +
         (r.direction === 'energy-up' ? 'energy is rising, so these lift into it.'
          : r.direction === 'energy-down' ? 'energy is falling, so these pull back.'
          : 'energy is level, so these carry across.');
@@ -5099,18 +5104,18 @@
       if (!a.lines.length) { craftList(out, ['Nothing written in this section yet.']); return; }
       a.lines.forEach(function (l, n) {
         lines.push('Line ' + (n + 1) + ': ' + l.syllables + ' syllable' + (l.syllables === 1 ? '' : 's') +
-                   (l.flags.length ? ' — ' + l.flags.map(function (f) { return f.text; }).join(' ') : ''));
+                   (l.flags.length ? ': ' + l.flags.map(function (f) { return f.text; }).join(' ') : ''));
       });
       if (a.fit) {
         lines.push(a.fit.over
           ? 'The melody here has ' + a.fit.notes + ' notes and you have written ' + a.fit.syllables +
-            ' syllables — ' + a.fit.over + ' more than there is room for.'
+            ' syllables: ' + a.fit.over + ' more than there is room for.'
           : a.fit.under
             ? 'The melody has ' + a.fit.notes + ' notes and you have ' + a.fit.syllables +
               ' syllables, so there is room for ' + a.fit.under + ' more.'
             : 'Your syllables and the melody notes match exactly.');
       } else {
-        lines.push('There is no melody in this section yet, so Aura cannot check the fit — only the counts.');
+        lines.push('There is no melody in this section yet, so Aura cannot check the fit, only the counts.');
       }
       if (a.spread >= 4) lines.push('The lines vary a lot in length (' + a.spread +
         ' syllables between the shortest and longest). That can be deliberate; it is worth a look.');
@@ -5123,7 +5128,7 @@
       var m = suggestBreaths(+sel.value | 0);
       out.innerHTML = '';
       craftList(out, m.length
-        ? m.map(function (x) { return 'Breathe after phrase ' + x.afterLine + ' — there is a ' + x.gap + '-step gap there.'; })
+        ? m.map(function (x) { return 'Breathe after phrase ' + x.afterLine + ': there is a ' + x.gap + '-step gap there.'; })
         : ['There are no clear gaps in this melody yet. Add a melody, or plan the breaths yourself.']);
     });
   }
@@ -5175,7 +5180,7 @@
       r.auraMade.forEach(function (a) { lines.push('Aura made: ' + a.name); });
       r.userMade.forEach(function (a) { lines.push('You made: ' + a.name); });
       r.needsPermission.forEach(function (a) {
-        lines.push('Needs your permission: ' + a.name + (a.rightsNote ? ' — ' + a.rightsNote : '')); });
+        lines.push('Needs your permission: ' + a.name + (a.rightsNote ? ': ' + a.rightsNote : '')); });
       r.excluded.forEach(function (a) { lines.push('Left out of the export: ' + a.name); });
       r.unknown.forEach(function (a) { lines.push('Unknown origin, and included: ' + a.name); });
       craftList(out, lines.length ? lines : ['Nothing in this project yet.']);
@@ -5186,7 +5191,7 @@
     });
     var rc = document.getElementById('rightsConfirm');
     if (rc) rc.addEventListener('click', function () {
-      if (confirmRights()) { toast('Recorded. Aura has not checked anything — that is your statement.');
+      if (confirmRights()) { toast('Recorded. Aura has not checked anything. That is your statement.');
         document.getElementById('rightsRun').click(); }
       else toast('Aura cannot confirm while a source of unknown origin is included.');
     });
@@ -5220,7 +5225,7 @@
         var go = document.createElement('button');
         go.type='button'; go.className='perfbtn primary';
         go.textContent = 'Open ' + nx.stage.name;
-        go.setAttribute('aria-label','Open ' + nx.stage.name + ' — ' + nx.stage.note);
+        go.setAttribute('aria-label','Open ' + nx.stage.name + ': ' + nx.stage.note);
         // scrollTo() already refuses a hidden destination and says which prerequisite is missing,
         // so a recommendation can never send someone to a panel that is not there.
         go.addEventListener('click', nx.go);
@@ -5268,7 +5273,7 @@
       b.type = 'button'; b.className = 'soundfam'; b.dataset.fam = f.id; b.textContent = f.name;
       b.setAttribute('aria-pressed', String(soundPick.tryingId === f.id));
       b.classList.toggle('kept', soundPick.keptId === f.id);
-      if (soundPick.keptId === f.id) b.setAttribute('aria-label', f.name + ' — saved');
+      if (soundPick.keptId === f.id) b.setAttribute('aria-label', f.name + ', saved');
       host.appendChild(b);
     });
   }
@@ -5277,7 +5282,7 @@
     const f = soundFamily(id); if(!f) return;
     const acts = document.getElementById('fsActs'); if(acts) acts.hidden = false;
     const hint = soundMelodyHint(id);
-    fsSay(f.name + ' — ' + f.why + ' ' + (hint ? hint.advice : ''));
+    fsSay(f.name + ': ' + f.why + ' ' + (hint ? hint.advice : ''));
     renderFindSound();
   }
   function wireFindSound(){
@@ -5291,14 +5296,14 @@
       if (again) trySound(b.dataset.fam, { reset:true });
       else trySound(b.dataset.fam);
       fsShow(b.dataset.fam);
-      if (again) fsSay(soundFamily(b.dataset.fam).name + ' — back to how it started.');
+      if (again) fsSay(soundFamily(b.dataset.fam).name + ', back to how it started.');
     });
     // opts are built when the button is pressed, not when it is wired — otherwise every press
     // sends the same value and the second one appears to do nothing.
     const nudge = (mk, said) => () => {
       if(!soundPick.tryingId) return;
       trySound(soundPick.tryingId, mk()); renderFindSound();
-      fsSay(soundFamily(soundPick.tryingId).name + ' — ' + said + edgeNote());
+      fsSay(soundFamily(soundPick.tryingId).name + ': ' + said + edgeNote());
     };
     // and it says so when a control has reached its limit, rather than silently ignoring the press
     const AT_LIMIT = ' That is as far as it goes in that direction.';
@@ -5319,10 +5324,10 @@
     });
     on('fsUp',   nudge(() => ({ octaveBy:  1 }), 'played higher.'));
     on('fsDown', nudge(() => ({ octaveBy: -1 }), 'played lower.'));
-    on('fsWarm', nudge(() => ({ warmer: 3, brighter: -3 }), 'warmer — more body, less top.'));
-    on('fsWide', nudge(() => ({ wider: 12 }), 'wider — more room around it.'));
+    on('fsWarm', nudge(() => ({ warmer: 3, brighter: -3 }), 'warmer: more body, less top.'));
+    on('fsWide', nudge(() => ({ wider: 12 }), 'wider: more room around it.'));
     on('fsDark', nudge(() => ({ brighter: -5 }), 'darker.'));
-    on('fsSimple', nudge(() => ({ wider: -18, brighter: -2 }), 'simpler — drier and closer.'));
+    on('fsSimple', nudge(() => ({ wider: -18, brighter: -2 }), 'simpler: drier and closer.'));
     on('fsWrite', () => {
       if(!soundPick.tryingId) return;
       keepSound(); renderFindSound();
@@ -5435,7 +5440,7 @@
     const tem  = CREATE_TEMPO.filter(t=>t.id===createChoice.tempo)[0];
     const el = document.getElementById('crSummary');
     if(el) el.textContent = lane.name + ', ' + tem.name.toLowerCase() + ' at ' + tem.bpm +
-      ' BPM, ' + mood.name.toLowerCase() + '. Aura writes the sections, the groove and a sound — one undo takes it all back.';
+      ' BPM, ' + mood.name.toLowerCase() + '. Aura writes the sections, the groove and a sound. One undo takes it all back.';
   }
   // 13.8.0-rc.17: remembers what opened it (an explicit opener, else whatever had focus) and gives focus back on close.
   let crPrevFocus=null;
@@ -5515,7 +5520,7 @@
   // since opening one closes the other.
   function syncGroupArrows(){ [['mixDrumsX','drums-open','Kick, Snare and Hats'],['mixVoxX','vox-open','the Double and Harmony tracks']].forEach(([id,cls,what])=>{
     const x=document.getElementById(id); if(!x||!mixerEl) return; const open=mixerEl.classList.contains(cls);
-    x.textContent=open?'\u25c2':'\u25b8'; x.setAttribute('aria-expanded',String(open)); const t=(open?'Hide ':'Show ')+what; x.setAttribute('aria-label',t); x.title=t; }); }
+    x.textContent=''; x.setAttribute('aria-expanded',String(open)); const t=(open?'Hide ':'Show ')+what; x.setAttribute('aria-label',t); x.title=t; }); }   // rc.18: the chevron is drawn (styles.css)
   // The compact mixer's detail row serves one channel at a time: the selected one.
   let detailId='vocals', drumPick='kick';
   const detailCtls=[];
@@ -5680,9 +5685,9 @@
     // all three are silent. Shown in the compact dashboard mixer, collapsed; the arrow shows the three.
     { const el=document.createElement('div'); el.className='strip grp'; el.dataset.g='__drums';
       el.innerHTML='<div class="nm">Drums<span>Kick \u00b7 Snare \u00b7 Hats</span></div>';
-      const x=document.createElement('button'); x.type='button'; x.className='grp-x'; x.id='mixDrumsX'; x.textContent='\u25b8';
+      const x=document.createElement('button'); x.type='button'; x.className='grp-x'; x.id='mixDrumsX';
       const lab=open=>{ const t=open?'Hide Kick, Snare and Hats':'Show Kick, Snare and Hats';
-        x.textContent=open?'\u25c2':'\u25b8'; x.setAttribute('aria-expanded',String(open)); x.setAttribute('aria-label',t); x.title=t; };
+        x.textContent=''; x.setAttribute('aria-expanded',String(open)); x.setAttribute('aria-label',t); x.title=t; };
       lab(false); el.querySelector('.nm').appendChild(x);
       x.addEventListener('click',e=>{ e.stopPropagation(); const open=!mixerEl.classList.contains('drums-open');
         mixerEl.classList.toggle('drums-open',open); if(open) mixerEl.classList.remove('vox-open'); lab(open); syncGroupArrows(); });
@@ -5764,7 +5769,7 @@
       stripUI.vocals.el.after(stripUI.double.el, stripUI.harmony.el);
       const x=document.createElement('button'); x.type='button'; x.className='grp-x'; x.id='mixVoxX';
       const lab=open=>{ const t=open?'Hide the Double and Harmony tracks':'Show the Double and Harmony tracks';
-        x.textContent=open?'\u25c2':'\u25b8'; x.setAttribute('aria-expanded',String(open)); x.setAttribute('aria-label',t); x.title=t; };
+        x.textContent=''; x.setAttribute('aria-expanded',String(open)); x.setAttribute('aria-label',t); x.title=t; };
       lab(false); stripUI.vocals.el.querySelector('.nm').appendChild(x);
       x.addEventListener('click',e=>{ e.stopPropagation(); const open=!mixerEl.classList.contains('vox-open');
         mixerEl.classList.toggle('vox-open',open); if(open) mixerEl.classList.remove('drums-open'); lab(open); syncGroupArrows(); });
@@ -5789,14 +5794,14 @@
     // The Master's loudness, in the mixer itself: short-term and integrated LUFS, true peak, the
     // streaming targets (-14 LUFS, -1 dBTP) and whether the limiter is working.
     const loud=document.createElement('div'); loud.className='loud'; loud.setAttribute('aria-label','Master loudness');
-    loud.innerHTML='<div class="lrow"><span class="k" title="Short-term loudness: the last 3 seconds">S</span><b id="mLufsS">\u2014</b><span class="u">LUFS</span></div>'
-      +'<div class="lrow"><span class="k" title="Integrated loudness: this whole play, from the top">I</span><b id="mLufsI">\u2014</b><span class="u">LUFS</span>'
+    loud.innerHTML='<div class="lrow"><span class="k" title="Short-term loudness: the last 3 seconds">S</span><b id="mLufsS">\u2013</b><span class="u">LUFS</span></div>'
+      +'<div class="lrow"><span class="k" title="Integrated loudness: this whole play, from the top">I</span><b id="mLufsI">\u2013</b><span class="u">LUFS</span>'
       +'<button type="button" id="mLufsReset" class="lreset" title="Start the integrated reading again" aria-label="Restart integrated loudness">\u21ba</button></div>'
       +'<div class="lbar" title="Short-term loudness against the streaming target"><i id="mLufsBar"></i><em style="left:'+(((-14+30)/24)*100)+'%"></em></div>'
-      +'<div class="lrow"><span class="k" title="True peak: the highest point between samples too">TP</span><b id="mTp">\u2014</b><span class="u">dBTP</span></div>'
+      +'<div class="lrow"><span class="k" title="True peak: the highest point between samples too">TP</span><b id="mTp">\u2013</b><span class="u">dBTP</span></div>'
       +'<div class="lim" id="mLim" hidden></div>'
-      +'<div class="lfile" id="mFile" title="The exported file, measured by the export itself">File: measured after Stop</div>'
-      +'<div class="tgt">Target \u221214\u00a0LUFS \u00b7 \u22121\u00a0dBTP</div>';   // rc.18: a number never parts from its unit ("\u22121" ended a line, "dBTP" began the next)
+      +'<div class="lfile" id="mFile" title="The exported file, measured by the export itself">File: measured\nafter Stop</div>'
+      +'<div class="tgt">Target \u221214\u00a0LUFS\nPeak \u22121\u00a0dBTP</div>';   // rc.18: two lines by intent (the box is ~130 px at every desk width); a number never parts from its unit
     // S12: the readouts sit in their own column beside the Master strip, so every strip can be the same width; in Studio
     // the column also holds Mix effects and Reset mixer (applyStudioShell moves them in and back).
     const mcol=document.createElement('div'); mcol.className='mcol'; mcol.id='mixMasterCol'; mcol.appendChild(loud);
@@ -6015,11 +6020,11 @@
     const adj=v=>(v==null||!(v>-Infinity))?v:v+gdb;
     return { s:adj(masterLoud.s), i:adj(masterLoud.i), tp:adj(masterLoud.tp), approx:!cur, g, file:cur?{i:mExport.i,tp:mExport.tp}:null, measuring:!!mExportBusy }; }
   function paintLoudness(){
-    const f=v=>v==null?'—':(v>-Infinity?(v<0?MINUS:'')+Math.abs(v).toFixed(1):MINUS+'∞');
+    const f=v=>v==null?'–':(v>-Infinity?(v<0?MINUS:'')+Math.abs(v).toFixed(1):MINUS+'∞');
     const set=(id,v)=>{ const e=document.getElementById(id); if(e&&e.textContent!==v) e.textContent=v; };
     const sh=masterShown(), fa=v=>(sh.approx&&v!=null&&v>-Infinity?'\u2248':'')+f(v);
     set('mLufsS',fa(sh.s)); set('mLufsI',fa(sh.i)); set('mTp',fa(sh.tp));
-    set('mFile', sh.file?'File '+f(sh.file.i)+'\u00a0LUFS \u00b7 '+f(sh.file.tp)+'\u00a0dBTP':(sh.measuring?'File: measuring\u2026':'File: measured after Stop'));
+    set('mFile', sh.file?'File '+f(sh.file.i)+'\u00a0LUFS\nPeak '+f(sh.file.tp)+'\u00a0dBTP':(sh.measuring?'File: measuring\u2026':'File: measured\nafter Stop'));
     const tp=document.getElementById('mTp'); if(tp) tp.classList.toggle('over',sh.tp!=null&&sh.tp>-1);
     const bar=document.getElementById('mLufsBar'); if(bar){ const s=sh.s; bar.style.width=(s==null||!(s>-30)?0:Math.min(1,(s+30)/24)*100).toFixed(1)+'%'; }
     // "Limiting -x dB", from the limiter's own gain reduction, held half a second so it can be read
@@ -6178,7 +6183,7 @@
     // musical definitions are Aura's own; see STYLE-REFERENCES.md for what each one descends from and
     // what it deliberately does not borrow. Swing here is Aura's 0-60 scale, not a percentage.
     soulblueprint: { label:'Soul Blueprint',      family:1, key:9,  mode:'minor',    prog:'blueprint', beat:'soulblueprint',  bpm:92,  swing:22, reverb:18, cs:'soul',  bs:'sub', ms:'keys',
-                     promise:'A warm, chopped chord bed that lifts into your range — then gets out of the way so you can sing over it.' },
+                     promise:'A warm, chopped chord bed that lifts into your range, then gets out of the way so you can sing over it.' },
     stadium:       { label:'Stadium Ascension',   family:1, key:0,  mode:'major',    prog:'ascension', beat:'stadiumchorus',  bpm:104, swing:4,  reverb:26, cs:'pluck', bs:'sub', ms:'lead',
                      promise:'A verse that leaves you room, and a chorus that opens like a room three times the size.' },
     maximal:       { label:'Maximal Opus',        family:1, key:4,  mode:'phrygian', prog:'opus',      beat:'maximalopus',    bpm:84,  swing:4,  reverb:34, cs:'pad',   bs:'sub', ms:'keys',
@@ -7767,7 +7772,7 @@
   function applyBeatRebuild(){
     if(beatApplyMode==='variation'){
       const v=applyAsVariation('New drums',{beat:true,tempo:true},()=>applyBeatRebuild__direct());
-      toast('Saved as a new version — “'+v.name+'”. Your current version is untouched.');
+      toast('Saved as a new version, “'+v.name+'”. Your current version is untouched.');
       return;
     }
     return applyBeatRebuild__direct();
@@ -7803,8 +7808,8 @@
     });
     const n=currentPattern+1;
     toast(fill
-      ? (wrote ? 'Filled '+wrote+' empty step'+(wrote===1?'':'s')+' in section '+n+' — review and adjust'
-               : 'Nothing to fill — every detected hit already exists in section '+n+'. Your project was not changed.')
+      ? (wrote ? 'Filled '+wrote+' empty step'+(wrote===1?'':'s')+' in section '+n+', review and adjust'
+               : 'Nothing to fill: every detected hit already exists in section '+n+'. Your project was not changed.')
       : 'Drums applied to section '+n+'. '+B.steps+' step'+(B.steps===1?'':'s')+' written'
         +(B.reviewSteps?', '+B.reviewSteps+' still worth a look':'')
         +(B.swingApply?'. Swing set to '+B.swing:'')+'.');
@@ -7849,13 +7854,13 @@
     imp.beat.timingConf=imp.timingConf; imp.beat.classConf=imp.classConf;
     if(imp.edit) imp.edit.dropStep={};
     renderRebuild();
-    toast('Preview refitted at '+imp.beat.refitBpm+' BPM — nothing has been applied');
+    toast('Preview refitted at '+imp.beat.refitBpm+' BPM: nothing has been applied');
   }
 
   function applySectionsRebuild(){
     if(beatApplyMode==='variation'){
       const v=applyAsVariation('New song shape',{song:true,tempo:true},()=>applySectionsRebuild__direct());
-      toast('Saved as a new version — “'+v.name+'”. Your current version is untouched.');
+      toast('Saved as a new version, “'+v.name+'”. Your current version is untouched.');
       return;
     }
     return applySectionsRebuild__direct();
@@ -7882,7 +7887,7 @@
       document.querySelectorAll('#secnames input').forEach((el,i)=>el.value=secNames[i]||'');
     });
     const used=Math.min(SONG_SLOTS,segs.reduce((a,s)=>a+s.bars,0));
-    toast('Parts applied — '+used+' bar'+(used===1?'':'s')+' arranged. Rename them in Song.');
+    toast('Parts applied: '+used+' bar'+(used===1?'':'s')+' arranged. Rename them in Song.');
   }
 
   // ---- ORIGINAL low-end part, generated from the analysis -------------------------------------
@@ -7979,7 +7984,7 @@
   function applyLowEndRebuild(){
     if(beatApplyMode==='variation'){
       const v=applyAsVariation('New low end',{lowEnd:true,tempo:true},()=>applyLowEndRebuild__direct());
-      toast('Saved as a new version — “'+v.name+'”. Your current version is untouched.');
+      toast('Saved as a new version, “'+v.name+'”. Your current version is untouched.');
       return;
     }
     return applyLowEndRebuild__direct();
@@ -8064,7 +8069,7 @@
 
     try{ const anyDrums=patterns.some(p=>drums.some(d=>p[d.id].some(Boolean)));
       if(anyDrums&&imp) push('safer',
-        'Add as a new version may be safer than Replace — you already have drums written.',
+        'Add as a new version may be safer than Replace. You already have drums written.',
         { label:'Open the reconstruction', go:scrollTo('rebuild') }); }catch(e){}
 
     try{ if(midi&&midi.inputs&&midi.inputs.length) push('midi',
@@ -8200,7 +8205,7 @@
         +' · '+c.mode+' mode',
       'Section: '+c.section+' of '+c.sections.length,
       'Key '+c.projectKey+', '+c.projectBpm+' BPM'+(c.detectedBpm?(' (detected '+c.detectedBpm+' BPM, '+c.detectedKey+')'):''),
-      'Version: '+c.variation+(c.variationCount?(' — '+c.variationCount+' saved'):''),
+      'Version: '+c.variation+(c.variationCount?(', '+c.variationCount+' saved'):''),
       'Parts written: '+[c.hasBeat&&'beat',c.hasLow&&'low end',c.hasChords&&'harmony',c.hasMelody&&'melody']
         .filter(Boolean).join(', ')||'Parts written: none yet',
       yn(c.hasLyrics,'Lyrics: written','Lyrics: nothing written yet'),
@@ -8228,7 +8233,7 @@
   // Why a card the Guide can offer might not be on screen yet. Switching tabs cannot reveal these —
   // they are hidden until the project has the thing they operate on.
   const NEEDS_FIRST={
-    rebuild:  'Import a recording first — the reconstruction is built from what Aura hears in it.',
+    rebuild:  'Import a recording first: the reconstruction is built from what Aura hears in it.',
     impTempo: 'Import a recording first, then choose Rebuild with Aura, and the tempo choice appears.',
     varCard:  'Versions appear once you have made one, or once a reference is loaded.',
   };
@@ -8284,13 +8289,13 @@
         const has=c.hasTake;
         return {
         say: has ? 'You want to record another take.' : 'You want to record yourself singing.',
-        why:'Press ● Sing on the ready strip, or ● Record in the Vocals tab. Aura counts you in — four '
-           +'clicks, and you can turn that off — then plays the backing track while it records you. '
+        why:'Press ● Sing on the ready strip, or ● Record in the Vocals tab. Aura counts you in (four '
+           +'clicks, and you can turn that off), then plays the backing track while it records you. '
            +'Press the same button to stop. The take appears in Vocals, where you can trim it, move it, '
            +'cut a bad bar out or slow it down, and nothing you do there changes the recording itself.'
            +(has ? ' You already have a take: a new one replaces it, so shape the one you have if it is '
                   +'nearly right.' : '')
-           +' Wear headphones if you can — a speaker feeds the backing track back into the microphone. '
+           +' Wear headphones if you can. A speaker feeds the backing track back into the microphone. '
            +'Your takes are kept in this browser on this device, and in the project file when you download one (.aura). Nothing is sent anywhere.',
         actions:[gNav('Open Vocals',goTo('voc')),
                  gDo('Start recording',()=>{ const b=document.getElementById('readySing')||document.getElementById('recBtn'); if(b) b.click(); },
@@ -8303,18 +8308,18 @@
       f:c=>{
         if(!c.hasTake) return {
           say:'There is no take to shape yet.',
-          why:'Record something first — then the recording gets a waveform you can trim, cut and fade, '
+          why:'Record something first, then the recording gets a waveform you can trim, cut and fade, '
              +'and none of it changes the recording itself.',
           actions:[gNav('Go and sing',()=>{ goTo('voc')(); })] };
         const edited = takeEdited();
         return {
           say: edited
             ? ('Your take is in ' + take.clips.length + (take.clips.length===1?' part':' parts') +
-               ' — keep cutting, or put it back the way you sang it.')
+               '. Keep cutting, or put it back the way you sang it.')
             : 'You do not have to sing it again. Cut the part you do not want.',
           why:'Shape the take draws the recording with the beat lines of this song over it. Trim the quiet '
              +'ends, cut at a point and drop the part you do not want, fade a part in or out, line one up to '
-             +'the beat. The recording is never altered — the edits describe it, and "back to the raw take" '
+             +'the beat. The recording is never altered. The edits describe it, and "back to the raw take" '
              +'always returns the whole thing. The edits are kept with the recording: in this browser on this '
              +'device, and in the project file when you download one (.aura).',
           actions:[gNav('Open Shape the take',()=>{ goTo('voc')(); scrollTo('takeRoom')(); }),
@@ -8342,7 +8347,7 @@
       f:c=>{
         if(!c.hasReference) return {
           say:'There is nothing imported to loop yet.',
-          why:'Bring in a recording you own and it gets a waveform you can choose a part of — Aura then '
+          why:'Bring in a recording you own and it gets a waveform you can choose a part of. Aura then '
              +'plays that part round and round while you sing along to it.',
           actions:[gNav('Open the Sound tab',goTo('smp'))] };
         const r=refRegion(), whole=refWholeFile();
@@ -8352,10 +8357,10 @@
             : 'You are already looping '+fmtTime(r.start)+' to '+fmtTime(r.end)+' of “'+smp.name+'”.',
           why:'Drag across the reference’s waveform, or drag either gold edge. Aura reads the tempo of '
              +'what you imported but not where its bar one is, so the grid is counted from the start of the '
-             +'file and "Whole beats" rounds the LENGTH — a loop that is not a whole number of beats drifts '
+             +'file and "Whole beats" rounds the LENGTH: a loop that is not a whole number of beats drifts '
              +'further out of time every pass. Nothing is cut: the buffer is untouched, "Use the whole thing" '
              +'puts it back, and the section is never written into a project file. It also does not turn the '
-             +'reference on — that is still the one control that says "Include it in my track".',
+             +'reference on: that is still the one control that says "Include it in my track".',
           // "Use the whole thing" is offered ONLY when there is a section to put back. Offering it
           // against a whole file would be a button that is there and does nothing, which is the
           // failure this project treats as worse than a missing one.
@@ -8378,7 +8383,7 @@
 
     { id:'analyzeOnly', re:/\b(analy[sz]e only|just tell me|do(es)?n.?t change|do not change|only analy)/i, f:c=>({
         say:'You want Aura to report what it hears and change nothing.',
-        why:c.hasReference?'That is the “Analyze only” path — it writes nothing into your project.'
+        why:c.hasReference?'That is the “Analyze only” path. It writes nothing into your project.'
                           :'Import a recording first; then “Analyze only” reports without changing anything.',
         actions:c.hasReference?[gNav('Show the import paths',scrollTo('impMode'))]:[gNav('Open the Sound tab',goTo('smp'))] }) },
 
@@ -8396,7 +8401,7 @@
           actions:[gNav('Open the Sound tab',goTo('smp'))] };
         return {
           say:'You want to change the balance between the lead voice and the rest.',
-          why:'Aura can reduce what sits dead centre — usually the lead — and keep what is spread wide, which is usually the adlibs. '
+          why:'Aura can reduce what sits dead centre (usually the lead) and keep what is spread wide, which is usually the adlibs. '
              +'It is approximate, not separation, and it depends on how the recording was mixed. Preview before you use it.',
           actions:[gNav('Open Adjust the original',()=>{ const b=document.querySelector('#impModeSeg button[data-im="adjust"]'); if(b) b.click(); scrollTo('vocCard')(); })] }; } },
 
@@ -8429,7 +8434,7 @@
 
     { id:'verseSofter', re:/\b(verse|quieter|softer|calm|gentle)\b/i, f:c=>({
         say:'You want the verse to sit back.',
-        why:'Aura can take energy out — less reverb and a quieter chord bed — so your voice sits in front.',
+        why:'Aura can take energy out (less reverb and a quieter chord bed) so your voice sits in front.',
         actions:[gDo('Preview a softer verse',()=>{
             const r=document.getElementById('reverb');
             if(r){ r.value=String(Math.max(0,(+r.value)-14)); r.dispatchEvent(new Event('input',{bubbles:true})); }
@@ -8465,7 +8470,7 @@
         why:!c.analysed ? 'Import and rebuild a recording and Aura can write an original low-end part from what it hears.'
           : (!c.lowEndFound ? 'Aura did not find a bass part it could build from in this recording, so it wrote none.'
           : (c.lowEndNeedsReview
-             ? 'Aura found a low end but is not confident about it — that is what “Needs review” means. Listen before you apply it, and drop any note that sounds wrong.'
+             ? 'Aura found a low end but is not confident about it. That is what “Needs review” means. Listen before you apply it, and drop any note that sounds wrong.'
              : 'Aura wrote an original low-end part that follows the detected harmony, rhythm and section energy.')),
         actions:[gNav('Open the low end',scrollTo('rebuild'))] }) },
 
@@ -8495,13 +8500,13 @@
     { id:'perform', re:/\b(perform|live|play out|stage|record (a )?performance|arrangement)\b/i, f:c=>({
         say:'You want to perform or capture a live arrangement.',
         why:c.recording?'You are recording now. Stop when you are done and you can keep or discard the take.'
-          :(c.takePending?'You have a take waiting. Listen, then keep it or throw it away — nothing is in your project yet.'
+          :(c.takePending?'You have a take waiting. Listen, then keep it or throw it away. Nothing is in your project yet.'
           :'Perform gives you the few things you reach for mid-take, and can record what you do as editable moves.'),
         actions:[gNav('Open Perform',scrollTo('perfCard'))] }) },
 
     { id:'sampler', re:/\b(sampler|sample|chop|slice|record a sound|pad)\b/i, f:c=>({
         say:'You are asking about making a sound of your own.',
-        why:'Record something, import a file you own, or make a tone — then chop it and play the pieces. Everything stays on this device.',
+        why:'Record something, import a file you own, or make a tone, then chop it and play the pieces. Everything stays on this device.',
         actions:[gNav('Open Sound',goTo('smp'))] }) },
 
     { id:'save', re:/\b(save|save as|keep my work|store)\b/i, f:c=>({
@@ -8520,7 +8525,7 @@
         why:'Nothing leaves this device. There is no account, no analytics, no cloud processing and no model download. '
            +'Your vocal takes are kept in this browser on this device, and go into a project file (.aura) only when you download one. '
            +'Imported audio is never written anywhere, and a share link never carries audio. '
-           +'This guide is offline too — it reads your project and nothing else.',
+           +'This guide is offline too. It reads your project and nothing else.',
         actions:[] }) },
 
     { id:'chords', re:/\b(chords?|harmony|key|progressions?|minor|major)\b/i, f:c=>({
@@ -8533,13 +8538,13 @@
     { id:'melody', re:/\b(melod(y|ies)|tune|topline|lead line|piano roll)\b/i, f:c=>({
         say:'You are asking about the melody.',
         why:c.hasMelody?'You have melody notes in this section. They transpose with the key.'
-                       :'There is no melody yet. Melody ideas from a recording are always optional — Aura never forces one on you.',
+                       :'There is no melody yet. Melody ideas from a recording are always optional. Aura never forces one on you.',
         actions:[gNav('Open Melody',goTo('piano'))] }) },
 
     { id:'sections', re:/\b(sections?|arrangements?|structure|verses?|bridges?|intro|outro|song shape)\b/i, f:c=>({
         say:'You are asking about the song’s sections.',
         why:c.songBuilt?'Your arrangement has sections placed. Each one is a bar of its own.'
-                       :'Nothing is arranged yet. Sections are the parts of the song; a version is a different take on the whole song — they are not the same thing.',
+                       :'Nothing is arranged yet. Sections are the parts of the song; a version is a different take on the whole song. They are not the same thing.',
         actions:[gNav('Open Song',goTo('play'))] }) },
 
     { id:'undo', re:/\b(undo|redo|go back|mistake|revert)\b/i, f:c=>({
@@ -8557,7 +8562,7 @@
     { id:'groove', re:/\b(reggaeton|reggaetón|dembow|groove|tresillo|3-3-2|kick on the floor)\b/i, f:c=>{
         const k=gKnow('reggaeton dembow tresillo groove');
         return { say:(k?k.say:'You are asking about the groove.'),
-          why:(k?k.why:'')+' The kick stays on every beat — that part is not adjustable, because it is what makes this style this style.',
+          why:(k?k.why:'')+' The kick stays on every beat. That part is not adjustable, because it is what makes this style this style.',
           actions:[ gNav('Open the Groove controls',()=>{ goTo('rack')(); scrollTo('grooveCard')(); }),
                     gDo('Build this groove now',()=>{ applyGroove({seed:grooveSeed}); },
                         'Writes drums and a low end across every section from the current Groove settings.') ] }; } },
@@ -8607,7 +8612,7 @@
     { id:'lyricfit', re:/\b(lyric|words|syllab|fit.*(melody|line)|rhyme|breath mark|topline)\b/i, f:c=>{
         const k=gKnow('syllables fit the melody');
         return { say:(k?k.say:'You are working on the words.'),
-          why:(k?k.why:'')+' Aura measures what you wrote — it does not write lyrics and has no language model.',
+          why:(k?k.why:'')+' Aura measures what you wrote. It does not write lyrics and has no language model.',
           actions:[ gNav('Open Lyrics',()=>{ goTo('voc')(); scrollTo('lyricCard')(); }) ] }; } },
 
     { id:'singing', re:/\b(sing|vocal|voice|range|too high|too low|practice|take|deliver)\b/i, f:c=>{
@@ -8680,7 +8685,7 @@
         const has=id=>st.filter(x=>x.id===id&&x.state==='complete').length>0;
         if(!has('beat')&&!has('harmony')) return {
           say:'Nothing is written yet, so the fastest way in is a feeling.',
-          why:'Pick a vibe and Aura writes the backing track — the drums, the chords and the low end — '
+          why:'Pick a vibe and Aura writes the backing track (the drums, the chords and the low end) '
              +'and you sing over it. Everything it writes is editable afterwards.',
           actions:[gNav('Pick a vibe',()=>{ goTo('rack')(); openVibes(); }),
                    gNav('Answer four questions instead',()=>openCreate())] };
@@ -8724,12 +8729,12 @@
           why:'Adjust the original and the reconstruction both need an imported recording. The Versions list needs at least one saved version. Aura hides a panel rather than showing one that cannot do anything.',
           actions:[gNav('Import a recording',()=>{ goTo('smp')(); pickReferenceFile(); })] };
         return { say:'Nothing obvious is locked right now.',
-          why:'Aura disables a control for one of three reasons: a performance is recording, the panel needs an import it does not have, or there is nothing yet to act on — an empty take cannot be played back. Point at the control by name and I can be more specific.',
+          why:'Aura disables a control for one of three reasons: a performance is recording, the panel needs an import it does not have, or there is nothing yet to act on. An empty take cannot be played back. Point at the control by name and I can be more specific.',
           actions:[] }; } },
 
     // "why won't it record" — the honest list, in the order they actually happen.
     { id:'whyNoRec', re:/\b(why (won'?t|will not|doesn'?t|does not|can'?t|cannot) (it|aura|the app)? ?record|record(ing)? (is )?not working|no (mic|microphone))\b/i,
-      f:c=>({ say:'Recording needs the microphone, and the browser asks you — Aura cannot grant it.',
+      f:c=>({ say:'Recording needs the microphone, and the browser asks you. Aura cannot grant it.',
         why:'Three things stop a take, in the order they happen: the browser has not been given microphone permission, another app is holding the device, or this browser has no MediaRecorder. The status line beside Record says which one, and it announces to a screen reader.',
         actions:[gNav('Open Vocals',goTo('voc'))] }) },
 
@@ -8760,7 +8765,7 @@
         for(const [re,name,go] of map) if(re.test(t))
           return { say:'Opening '+name+'.', why:'', actions:[gNav('Open '+name,go)] };
         return { say:'I did not recognise that destination.',
-          why:'Aura has six workspaces — Beat, Melody, Song, Vocals, Balance and Sound — plus Versions, Perform, Rights & Sources and Finish the Record. Name one of those and I will open it.',
+          why:'Aura has six workspaces (Beat, Melody, Song, Vocals, Balance and Sound) plus Versions, Perform, Rights & Sources and Finish the Record. Name one of those and I will open it.',
           actions:[] }; } },
 
     // "build a chorus" · "make this more emotional" — routed to the tools that exist, and no further.
@@ -8779,7 +8784,7 @@
              +'recording is in. Import one and the three paths appear together.',
           actions:[gNav('Import a recording',()=>{ goTo('smp')(); pickReferenceFile(); })] };
         return { say:'Adjust the original keeps your recording and changes what sits around it.',
-          why:'Unlike Rebuild, it does not write new parts — it balances the reconstruction against the file you brought. '
+          why:'Unlike Rebuild, it does not write new parts. It balances the reconstruction against the file you brought. '
              +'The imported recording stays muted until you include it, because anything audible is in your exported WAV.',
           actions:[gNav('Open Adjust the original',()=>{ const b=document.querySelector('#impModeSeg button[data-im="adjust"]');
             if(b) b.click(); scrollTo('vocCard')(); })] }; } },
@@ -8789,18 +8794,18 @@
         const any=Object.keys(lyrics.sections).some(k=>(lyrics.sections[k]||'').trim());
         if(!any) return {
           say:'There are no lyrics written yet, so there is nothing to count.',
-          why:'Aura measures what you wrote against the melody in that section — syllables per line, and whether they fit the notes. '
+          why:'Aura measures what you wrote against the melody in that section: syllables per line, and whether they fit the notes. '
              +'It does not write lyrics and has no language model.',
           actions:[gNav('Open the words',()=>{ goTo('voc')(); scrollTo('lyricCard')(); })] };
         return { say:'Aura counts what you wrote against the melody in that section.',
           why:'Syllables per line, whether they fit the notes there, how much the lines vary, and where the gaps are for breaths. '
-             +'Measurement, not opinion — and it does not write lyrics for you.',
+             +'Measurement, not opinion, and it does not write lyrics for you.',
           actions:[gNav('Check the flow',()=>{ goTo('voc')(); scrollTo('lyricCard')();
             setTimeout(()=>{ const b=document.getElementById('lyricCheck'); if(b) b.click(); },300); })] }; } },
 
     { id:'moreEmotion', re:/\b(more emotional|more feeling|more emotion|feel (bigger|more)|make it (sadder|happier|darker|warmer|bigger))\b/i,
       f:c=>({ say:'Aura can measure the shape of the feeling, not the feeling itself.',
-        why:'Emotion Map reads each section for energy, density and how much room a voice has, and names where the record is flat. Changing the vibe changes the sound of every part at once. Neither is a claim about how anyone will feel — that is yours.',
+        why:'Emotion Map reads each section for energy, density and how much room a voice has, and names where the record is flat. Changing the vibe changes the sound of every part at once. Neither is a claim about how anyone will feel. That is yours.',
         actions:[gNav('Read my song',()=>{ goTo('play')(); scrollTo('emoCard')(); }),
                  gNav('Change the vibe',()=>{ goTo('rack')(); openVibes(); })] }) },
 
@@ -8821,15 +8826,15 @@
     if(GUIDE_DESTRUCTIVE.test(text)) return {
       intent:'destructive',
       say:'You are asking to clear your work.',
-      why:'Aura will not do that from here. If you really want a blank project, use New Project in the Project menu — '
-         +'it asks first, and your saved files are untouched.',
+      why:'Aura will not do that from here. If you really want a blank project, use New Project in the Project menu. '
+         +'It asks first, and your saved files are untouched.',
       actions:[gNav('Open the Project menu',()=>{ const b=document.getElementById('projX'); if(b) b.click(); })], ctx:c };
     for(const it of GUIDE_INTENTS){
       if(it.re.test(text)){ const a=it.f(c); a.intent=it.id; a.ctx=c; return a; }
     }
     return { intent:'unknown', ctx:c,
       say:'I did not understand that one.',
-      why:'This guide is a fixed set of answers about controls Aura actually has — it is not a chatbot, so it would rather '
+      why:'This guide is a fixed set of answers about controls Aura actually has. It is not a chatbot, so it would rather '
          +'say so than invent something. Try naming a part: beat, low end, chords, melody, sections, versions, controller, '
          +'perform, sampler, export or privacy.',
       actions:[] };
@@ -8919,14 +8924,14 @@
           let done=false;
           oneCheckpoint(()=>{ try{ a.apply(); done=true; }catch(e){ console.warn(e); } });
           guide.pending=null;
-          guide.log.push({who:'aura', say:done?('Done — '+a.label.toLowerCase()+'.'):'That did not work, and nothing was changed.',
+          guide.log.push({who:'aura', say:done?('Done: '+a.label.toLowerCase()+'.'):'That did not work, and nothing was changed.',
             why:done?'One undo puts it back exactly as it was.':'', actions:[]});
           guideRender();
         });
         const no=mk('button','gcard','Cancel'); no.type='button';
         no.setAttribute('aria-label','Cancel: leave the project as it is');
         no.addEventListener('click',()=>{ guide.pending=null;
-          guide.log.push({who:'aura',say:'Cancelled — nothing was changed.',why:'',actions:[]});
+          guide.log.push({who:'aura',say:'Cancelled: nothing was changed.',why:'',actions:[]});
           guideRender(); });
         row.appendChild(yes); row.appendChild(no);
         box.appendChild(row);
@@ -8971,7 +8976,7 @@
     const btn=document.getElementById('askOpen'); if(btn) btn.setAttribute('aria-expanded','true');
     if(!guide.log.length) guide.log.push({who:'aura',
       say:'Tell me what you want to make or change and I will take you to it.',
-      why:'I read your project on this device to answer. I am offline structured guidance, not a generative AI model — '
+      why:'I read your project on this device to answer. I am offline structured guidance, not a generative AI model, '
          +'so if I do not know something I will say so rather than invent it.', actions:[]});
     guideRender();
     const inp=document.getElementById('guideInput'); if(inp) inp.focus();
@@ -9076,7 +9081,7 @@
   function perfDiscard(){
     // Zero mutation: the take never touched the project, so throwing it away is not an edit.
     perf.take=null; perf.events=[]; paintPerform();
-    toast('Performance discarded — your project was not changed.');
+    toast('Performance discarded: your project was not changed.');
     return true;
   }
   function perfClearAutomation(){
@@ -9179,7 +9184,7 @@
   // destructive controls in the app, so they are locked by container instead — every button
   // inside these cards, whatever renderRebuild happened to draw this time.
   const PERF_LOCKED_IN=['rebuild','varCard'];
-  const PERF_LOCK_WHY='Not while a performance is recording — stop the take first.';
+  const PERF_LOCK_WHY='Not while a performance is recording. Stop the take first.';
   function syncPerformLock(){
     const on=!!(perf&&perf.recording);
     document.body.classList.toggle('performing',on);
@@ -9222,7 +9227,7 @@
       const n=$('perfReviewNote');
       if(n&&perf.take) n.textContent=perf.take.events.length+' move'
         +(perf.take.events.length===1?'':'s')+' over '+(perf.take.dur/1000).toFixed(1)
-        +'s. Nothing is in your project yet — listen, then keep or discard.'; }
+        +'s. Nothing is in your project yet. Listen, then keep or discard.'; }
     const an=$('perfAutoNote'), aa=$('perfAutoActs');
     // Say exactly what lands in the file, counted from the same maps the export uses. Three classes,
     // not two: mutes and level moves are both rendered per step; section launches and pads move where
@@ -9236,7 +9241,7 @@
            +(heard? (', and the '+heard+' mute and level move'+(heard===1?'':'s')+' render into your export')
                   : '')
            +'.'
-           +(nav? (' The other '+nav+' move'+(nav===1?'':'s')+' — section launches and pads — change'
+           +(nav? (' The other '+nav+' move'+(nav===1?'':'s')+' (section launches and pads) change'
                    +' where you are while you play, and are not written into the file.')
                 : ''))
         : ''; }
@@ -9271,7 +9276,7 @@
     if($('perfKeep'))   $('perfKeep').addEventListener('click',()=>perfKeep());
     if($('perfDiscard'))$('perfDiscard').addEventListener('click',()=>perfDiscard());
     if($('perfSimplify'))$('perfSimplify').addEventListener('click',()=>{
-      const n=perfSimplify(); toast(n?('Simplified — removed '+n+' move'+(n===1?'':'s')+' that changed nothing audible.')
+      const n=perfSimplify(); toast(n?('Simplified: removed '+n+' move'+(n===1?'':'s')+' that changed nothing audible.')
                                     :'Nothing to simplify.'); });
     if($('perfClearAuto')) $('perfClearAuto').addEventListener('click',()=>{
       if(!confirm('Remove the kept performance moves from this project? Undo puts them back.')) return;
@@ -9441,9 +9446,9 @@
 
   const MIDI_STATE_TEXT={
     unknown:     'Checking whether this browser can talk to a controller…',
-    unsupported: 'This browser cannot connect to a MIDI controller. Everything in Aura still works — a controller is optional.',
+    unsupported: 'This browser cannot connect to a MIDI controller. Everything in Aura still works. A controller is optional.',
     idle:        'Aura can use a MIDI controller. Connect one to map its buttons and knobs.',
-    denied:      'Permission to use MIDI was refused. Aura carries on without it — allow MIDI access in your browser settings if you want to use a controller.',
+    denied:      'Permission to use MIDI was refused. Aura carries on without it. Allow MIDI access in your browser settings if you want to use a controller.',
     error:       'Aura could not reach the MIDI system on this device. Everything else still works.',
     none:        'No controller detected. Plug one in and it will appear here.',
     connected:   '',            // filled in with the device names
@@ -9525,11 +9530,7 @@
       midi.maps=[]; saveMidiMaps(); renderMidi(); toast('Controller mappings cleared.'); });
     if($('midiExport')) $('midiExport').addEventListener('click',()=>{
       // Mappings are exported ONLY when the singer asks. They are never bundled into a song file.
-      const blob=new Blob([JSON.stringify(midi.maps,null,2)],{type:'application/json'});
-      const url=URL.createObjectURL(blob), a=document.createElement('a');
-      a.href=url; a.download='aura-controller-mappings.json';
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),4000); });
+      downloadFile('aura-controller-mappings.json', new Blob([JSON.stringify(midi.maps,null,2)],{type:'application/json'})); });
     if($('midiImport')) $('midiImport').addEventListener('click',()=>{ const f=$('midiFile'); if(f) f.click(); });
     if($('midiFile')) $('midiFile').addEventListener('change',async e=>{
       const f=e.target.files&&e.target.files[0]; if(!f) return;
@@ -9727,7 +9728,7 @@
         toast('“'+v.name+'” is now the main version.'); });
       const del=mk('button','danger','Delete'); del.type='button';
       del.addEventListener('click',()=>{
-        if(!confirm('Delete the version “'+v.name+'”? This cannot be undone from here — use Undo.')) return;
+        if(!confirm('Delete the version “'+v.name+'”? This cannot be undone from here. Use Undo.')) return;
         oneCheckpoint(()=>deleteVariation(v.id));
         toast('Deleted “'+v.name+'”.'); });
       acts.appendChild(ren); acts.appendChild(pro); acts.appendChild(del);
@@ -9745,7 +9746,7 @@
       // one promise "Add as a new version" makes is that your current version is untouched.
       const v=applyAsVariation('New chords',{chords:true,key:true,tempo:true,song:true,melody:true},
                                ()=>applyChordsRebuild__direct());
-      toast('Saved as a new version — “'+v.name+'”. Your current version is untouched.');
+      toast('Saved as a new version, “'+v.name+'”. Your current version is untouched.');
       return;
     }
     return applyChordsRebuild__direct();
@@ -9820,8 +9821,8 @@
       imp.chordSlots=wrote;
     });
     const n=imp.chordSlots||0;
-    toast(n>1 ? 'Chords applied across '+n+' parts — one chord each, a starting point you can change'
-              : 'Chord applied — a starting point you can change');
+    toast(n>1 ? 'Chords applied across '+n+' parts: one chord each, a starting point you can change'
+              : 'Chord applied: a starting point you can change');
   }
 
   // Melody is opt-in and previewed before it touches anything. Dominant f0 by harmonic product
@@ -9971,7 +9972,7 @@
           ? 'Section '+n+' has no drums yet, so both choices do the same thing.'
           : beatApplyMode==='fill'
             ? 'Keeps every drum already in section '+n+' and only adds Aura’s hits where a step is empty.'
-            : 'Clears every drum in section '+n+' — including claps, percussion and any accents you added — then writes Aura’s. Undo puts it back.';
+            : 'Clears every drum in section '+n+' (including claps, percussion and any accents you added), then writes Aura’s. Undo puts it back.';
       };
       [{k:'replace',lbl:'Replace what’s there'},{k:'fill',lbl:'Only fill the gaps'},
        {k:'variation',lbl:'Add as a new version'}].forEach(m=>{
@@ -9995,11 +9996,11 @@
           c.appendChild(mk('span','st',(s+1)+''));
           c.appendChild(mk('b',null,LANE_LABEL[id]||id));
           const conf=B.laneConfStep[id][s]||0;
-          c.title=(V.review[id][s]?'Needs review — ':'')+LANE_LABEL[id]+' on step '+(s+1)
+          c.title=(V.review[id][s]?'Needs review: ':'')+LANE_LABEL[id]+' on step '+(s+1)
             +' · instrument confidence '+Math.round(conf*100)+'%'
             +' · moved '+(B.offs[id][s]>=0?'+':'')+Math.round((B.offs[id][s]||0)*1000)+' ms to reach the grid';
           c.setAttribute('aria-label','Change what plays on step '+(s+1)+', now '+LANE_LABEL[id]
-            +(V.review[id][s]?' — needs review':''));
+            +(V.review[id][s]?' · needs review':''));
           // This chip opens a chooser, it does not toggle. Saying so is the difference between
           // "button" and "menu button, opens a menu" when a screen reader reaches it.
           c.setAttribute('aria-haspopup','menu');
@@ -10020,13 +10021,13 @@
       if(moved.length){
         const w=moved[0];
         extra.appendChild(mk('div','rbtiming',
-          'The drums sit slightly off Aura’s grid — the biggest difference is '+Math.abs(Math.round(w.o*1000))
+          'The drums sit slightly off Aura’s grid. The biggest difference is '+Math.abs(Math.round(w.o*1000))
           +' ms on the '+(LANE_LABEL[w.id]||w.id).toLowerCase()+'. Applying tidies every hit onto the grid.'
           +(B.swingApply?' Aura also heard about '+B.swing+' swing and will set it.':'')));
       }
       // ---- rolls finer than the grid, and the metre question, both stated rather than hidden ----
       if(B.roll) extra.appendChild(mk('div','rbtiming',
-        'Parts of this move faster than Aura’s grid can hold — hi-hat rolls, most likely. Aura writes the steps it can '
+        'Parts of this move faster than Aura’s grid can hold (hi-hat rolls, most likely). Aura writes the steps it can '
         +'and leaves the rest out rather than inventing them.'));
       const alts=(imp.bpmAlts||[]).filter(a=>Math.abs(a.bpm-imp.bpm)>0.6);
       if(B.metre||alts.length){
@@ -10052,7 +10053,7 @@
         +`${B.windowLabel?', around '+B.windowLabel:''}, because one section holds one groove. `
         +`${laneTxt?laneTxt+'.':'Aura could not pick out any drums here.'}`
         +(B.reviewSteps?` Aura is confident about WHEN the drums hit and less confident about WHICH drum, so `
-          +`${B.reviewSteps} step${B.reviewSteps===1?' is':'s are'} marked Needs review — tap to move or drop them.`
+          +`${B.reviewSteps} step${B.reviewSteps===1?' is':'s are'} marked Needs review: tap to move or drop them.`
          :' Aura is confident about every drum it found here.'),
         {timing:imp.timingConf, instruments:imp.classConf},
         'Apply these drums', ()=>applyBeatRebuild(), extra);
@@ -10087,7 +10088,7 @@
       ex.appendChild(bounds);
       ex.appendChild(mk('div','rbtiming', neutral
         ? 'Aura can hear which parts come back, but this recording does not get louder and quieter enough for it to tell '
-          +'a verse from a chorus. That is why the parts are called A, B and C — rename them once you have applied them.'
+          +'a verse from a chorus. That is why the parts are called A, B and C. Rename them once you have applied them.'
         : 'These names come from which parts repeat and which are loudest. Aura does not understand song form, so a part '
           +'marked Needs review is one it could only recognise by the fact that it comes back.'));
       if(plan.scaled) ex.appendChild(mk('div','rbtiming',
@@ -10123,7 +10124,7 @@
         });
         prow.appendChild(grp); ex.appendChild(prow);
         if(H.phaseUncertain) ex.appendChild(mk('div','rbtiming',
-          'Aura is not sure which beat your bar starts on — two of these fit almost equally well. Listen to the chords '
+          'Aura is not sure which beat your bar starts on. Two of these fit almost equally well. Listen to the chords '
           +'and pick the one that feels right.'));
       }
       // Editable per-bar chords. Tap a bar to change it before applying.
@@ -10164,7 +10165,7 @@
       const L=imp.lowEnd;
       if(!L||L.noBass){
         row('The low end',
-          'Aura did not find a bass part it could build from — '+((L&&L.why)||'there is not enough held low frequency in this recording')+
+          'Aura did not find a bass part it could build from: '+((L&&L.why)||'there is not enough held low frequency in this recording')+
           '. Nothing has been written. You can still play a bass yourself, and Aura’s chords will carry the low end.',
           null, null, null, null);
       } else {
@@ -10203,7 +10204,7 @@
           });
           ex.appendChild(chips);
           ex.appendChild(mk('p','rbtiming',
-            'Tap a note to drop it. Aura writes an ORIGINAL low-end part — it follows the detected '
+            'Tap a note to drop it. Aura writes an ORIGINAL low-end part. It follows the detected '
             +'harmony, rhythm and section energy, and it is not the original bassline.'));
           row('The low end',
             'Aura created an original low-end part that follows the detected harmony, rhythm and '
@@ -10221,7 +10222,7 @@
     // element. Say it instead.
     const mc=mk('span','rbconf c-none','not looked for yet'); mh.appendChild(mc);
     const mb=mk('div','rbbody','Aura can look for the strongest tune it can hear. In a finished song this is the least '
-      +'reliable of the four results, so it stays out of your project until you apply it. It is a line Aura heard — not '
+      +'reliable of the four results, so it stays out of your project until you apply it. It is a line Aura heard, not '
       +'the original singer, and not any one instrument.');
     mel.appendChild(mh); mel.appendChild(mb);
     // `rbapply` means "writes into the project". Finding melody ideas does not — it computes
@@ -10235,7 +10236,7 @@
       mc.className='rbconf c-'+confLabel(r.conf);
       if(r.conf<0.42){ const n=mk('span','rbneeds','Needs review'); mh.appendChild(n); }
       mb.textContent=`${r.notes.length} candidate note${r.notes.length===1?'':'s'} from ${r.examined} detected pitches, `
-        +`kept inside ${NOTE_NAMES[imp.key]}${imp.mode==='minor'?'m':''}. Steady means the pitch held still — a wobbly note `
+        +`kept inside ${NOTE_NAMES[imp.key]}${imp.mode==='minor'?'m':''}. Steady means the pitch held still. A wobbly note `
         +`probably was not a melody note at all. Listen to it, drop what you do not want, then apply.`;
       const tbl=mk('div','rbnotes');
       r.notes.forEach((n,i)=>{
@@ -10268,7 +10269,7 @@
       aud.addEventListener('click',()=>auditionMelodyIdeas());
       if(app) app.addEventListener('click',()=>applyMelodyRebuild());
       dis.addEventListener('click',()=>{ imp.melody=null; if(imp.edit) imp.edit.dropNote={};
-        renderRebuild(); toast('Melody ideas discarded — your project was not changed'); });
+        renderRebuild(); toast('Melody ideas discarded: your project was not changed'); });
     };
     if(imp.melody&&imp.melody.notes&&imp.melody.notes.length){ find.remove(); showMelody(imp.melody); }
     else find.addEventListener('click',()=>{
@@ -10318,7 +10319,7 @@
     if(anchor&&anchor.hasAttribute('aria-haspopup')){
       rbPopAnchor=anchor; anchor.setAttribute('aria-expanded','true'); }
     const hd=document.createElement('div'); hd.className='rbpophd';
-    hd.textContent='Step '+(step+1)+' — now '+(LANE_LABEL[id]||id);
+    hd.textContent='Step '+(step+1)+', now '+(LANE_LABEL[id]||id);
     pop.appendChild(hd);
     OUT_IDS.forEach(to=>{
       if(to===id) return;
@@ -10366,18 +10367,18 @@
     // Silent failure is banned: say why rather than doing nothing.
     if(playing){ toast('Stop playback to audition the melody ideas'); return; }
     const notes=melodyIdeasKept();
-    if(!notes.length){ toast('Every note is dropped — nothing to audition'); return; }
+    if(!notes.length){ toast('Every note is dropped. Nothing to audition'); return; }
     ensureCtx();
     const spb=secondsPerStep(), t0=now()+0.06;
     notes.forEach(n=>{
       playMelody(ac,liveBus.melody,liveBus.melodySend,n.p,t0+n.s*spb,Math.max(0.12,n.l*spb*0.9),n.v,melodySound);
     });
-    toast('Auditioning melody ideas — nothing has been applied');
+    toast('Auditioning melody ideas. Nothing has been applied');
   }
   function applyMelodyRebuild(){
     if(beatApplyMode==='variation'){
       const v=applyAsVariation('New melody',{melody:true,tempo:true},()=>applyMelodyRebuild__direct());
-      toast('Saved as a new version — “'+v.name+'”. Your current version is untouched.');
+      toast('Saved as a new version, “'+v.name+'”. Your current version is untouched.');
       return;
     }
     return applyMelodyRebuild__direct();
@@ -10385,18 +10386,18 @@
   function applyMelodyRebuild__direct(){
     if(!imp||!imp.melody) return;
     const notes=melodyIdeasKept();
-    if(!notes.length){ toast('Every note is dropped — your project was not changed'); return; }
+    if(!notes.length){ toast('Every note is dropped: your project was not changed'); return; }
     oneCheckpoint(()=>{
       applyChosenTempo();
       P().melody=notes.map(n=>({p:n.p,s:n.s,l:n.l,v:n.v}));
       renderRoll(); refreshPatBtns();
     });
-    toast('Melody ideas applied to section '+(currentPattern+1)+' — '+notes.length+' note'+(notes.length===1?'':'s')+', review and edit');
+    toast('Melody ideas applied to section '+(currentPattern+1)+': '+notes.length+' note'+(notes.length===1?'':'s')+', review and edit');
   }
   function discardRebuild(){
     if(!imp){ toast('There is no reconstruction to discard'); return; }
     imp=null; closeRbPop(); renderRebuild();     // no mutation, no autosave, no history entry
-    toast('Reconstruction discarded — your project was not changed');
+    toast('Reconstruction discarded: your project was not changed');
   }
 
   // ---------- history · projects · metronome (Phase 4) ----------
@@ -10475,7 +10476,7 @@
     renderGrid(); refreshPatBtns(); syncMixerUI(); applyAllGroupsLive();
     try{ localStorage.setItem(SAVE_KEY, JSON.stringify(serialize())); nameFree=true; }catch(e){}   // persist the demo
     hist.past.length=0; hist.future.length=0; uj.past.length=0; uj.future.length=0; hist.last=snapshot(); setDirty(false);
-    toast('Loaded the Aura demo — press Play');
+    toast('Loaded the Aura demo. Press Play');
   }
 
   function newProject(){ if(!confirm('Start a new project? Your current track will be cleared.')) return; newProjectNow(); }
@@ -10773,13 +10774,11 @@
         const gen=Object.assign({},voxEditGen);      // rc.16: which takes change while the file is being written
         let blob; try{ blob=await buildProjectBlob(name, asNew, 2); }     // mutates projMeta when asNew (new identity)
         catch(e){ console.warn('Aura: writing the project on the page', e); blob=new Blob([JSON.stringify(buildProjectFile(name, asNew),null,2)],{type:'application/json'}); }
-        const url=URL.createObjectURL(blob), a=document.createElement('a');
-        a.href=url; a.download=(name.replace(/[^\w\- ]/g,'')||'Untitled')+'.aura';
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(()=>URL.revokeObjectURL(url),4000);
+        const file=(name.replace(/[^\w\- ]/g,'')||'Untitled')+'.aura';
+        downloadFile(file, blob);   // rc.18: kept as long as an iPhone needs
         voxMarkFiled(id=>(voxEditGen[id]||0)===(gen[id]||0));   // rc.12/16: the file holds these takes as they are now
         pushRecent(name, serialize());               // separate recent entry (new name); after the file, so it knows its takes are in one
-        setDirty(false); toast((asNew?'Saved copy ':'Saved ')+a.download);
+        setDirty(false); toast((asNew?'Saved copy ':'Saved ')+file);
         return name;
   }
   function saveProjectAs(){ return saveProject(true); }
@@ -10852,7 +10851,7 @@
       if(!storageWarned){ storageWarned=true;
         const quota = e && (e.name==='QuotaExceededError'||e.code===22);
         toast(quota
-          ? 'Storage is full — Aura can’t autosave. Save a .aura file to keep this track.'
+          ? 'Storage is full. Aura can’t autosave. Save a .aura file to keep this track.'
           : 'Autosave is unavailable in this browser (private mode?). Save a .aura file to keep your work.');
       }
       setSaveState('nosave');
@@ -10872,7 +10871,7 @@
   }
   function setSaveState(s){ const d=document.getElementById('saveDot'); if(!d) return;
     d.classList.toggle('nosave', s==='nosave');
-    d.title = s==='nosave' ? 'Autosave unavailable — save a .aura file' : 'Autosaved in this browser'; }
+    d.title = s==='nosave' ? 'Autosave unavailable: save a .aura file' : 'Autosaved in this browser'; }
   // The share payload in one place: shareLink() puts it in the address bar, and a test hook reads it,
   // so a test exercises the encoder that ships rather than a copy of it.
   function shareData(){ return btoa(unescape(encodeURIComponent(JSON.stringify(serialize())))); }
@@ -10880,7 +10879,7 @@
     const data=shareData();
     voxLinkRemember(voxLinkId(data), voxOwner);   // rc.12: this link is this project's; opened from it again, its takes come back
     const url=location.origin+location.pathname+'#p='+data;
-    if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(url).then(()=>toast('Link copied — paste it anywhere'),()=>toast('Link is in your address bar')); }
+    if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(url).then(()=>toast('Link copied: paste it anywhere'),()=>toast('Link is in your address bar')); }
     else toast('Link is in your address bar');
     try{ history.replaceState(null,'', '#p='+data); }catch(e){}
     return url;
@@ -10896,7 +10895,30 @@
     return false;
   }
   let toastTimer=null;
-  function toast(msg, ms){ const el=document.getElementById('toast'); el.textContent=msg; el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),ms||2600); }
+  // rc.18: the toast floats over the page, which is what a toast is, but never over what is open (the tour card, a sheet,
+  // a menu, a dialog's card, a panel drawn over the page): that is what the person is reading. Its lane is the bottom; when
+  // that lands on something open it takes the top, then the room just above or below the open thing. It sits above every
+  // layer (styles: z-index), so its own words are never cut either.
+  const TOAST_AVOID='.tourcard, .modal, .msheet, .welcome.on, .helpdrawer, .projmenu, .xpop, .metpop, .rbpop, .guidesheet, .mixfind, [role=dialog], dialog[open], #inspect, #browser';
+  function toastPlace(el){
+    el.style.top=''; el.style.bottom=''; el.classList.remove('lane');
+    const W=innerWidth, H=innerHeight, w=el.offsetWidth, h=el.offsetHeight, gap=8;
+    const shown=e=>e.getClientRects().length && (!e.checkVisibility || e.checkVisibility({opacityProperty:true, visibilityProperty:true}));
+    const big=q=>q.width*q.height>0.85*W*H, open=[];
+    document.querySelectorAll(TOAST_AVOID).forEach(e=>{ if(!shown(e)) return;
+      if((e.id==='inspect'||e.id==='browser') && !/^(absolute|fixed)$/.test(getComputedStyle(e).position)) return;   // a column, not over the page
+      const q=e.getBoundingClientRect(); if(!big(q)){ open.push(q); return; }
+      for(const c of e.children) if(shown(c)){ const r=c.getBoundingClientRect(); if(!big(r)) open.push(r); } });
+    if(!open.length) return;
+    const x0=(W-w)/2, x1=(W+w)/2, hit=y=>open.reduce((s,q)=>s+Math.max(0,Math.min(x1,q.right)-Math.max(x0,q.left))*Math.max(0,Math.min(y+h,q.bottom)-Math.max(y,q.top)),0);
+    const yBottom=H-(parseFloat(getComputedStyle(el).bottom)||28)-h, ys=[yBottom, 12];
+    open.forEach(q=>{ ys.push(q.top-gap-h, q.bottom+gap); });
+    const fits=ys.filter(y=>y>=4 && y+h<=H-4);
+    let best=fits.find(y=>hit(y)===0); if(best===undefined) best=fits.reduce((b,y)=>hit(y)<hit(b)?y:b, fits[0]!==undefined?fits[0]:yBottom);
+    if(Math.abs(best-yBottom)<1) return;
+    el.classList.add('lane'); el.style.top=Math.round(best)+'px'; el.style.bottom='auto';
+  }
+  function toast(msg, ms){ const el=document.getElementById('toast'); el.textContent=msg; try{ toastPlace(el); }catch(e){} el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),ms||2600); }
 
   // ---------- controls ----------
   NOTE_NAMES.forEach((n,i)=>{ const o=document.createElement('option'); o.value=i; o.textContent=n; keyRootEl.appendChild(o); }); keyRootEl.value='0';
@@ -11075,7 +11097,7 @@
       else say('Trimmed ' + takeFmt(a.head) + ' before you came in and ' + takeFmt(a.tail) +
                ' after you stopped, measured from this recording’s own quiet level.');
     });
-    on('tkSplit', () => { if(takeSplitAt(takePlayhead)) say('Cut. Two parts now — each one moves and fades on its own.'); });
+    on('tkSplit', () => { if(takeSplitAt(takePlayhead)) say('Cut. Two parts now. Each one moves and fades on its own.'); });
     on('tkFadeIn', () => { const c = takeClip(take.sel); if(!c) return;
       takeSetFade(c.id, 'in', c.fadeIn > 0 ? 0 : 0.12);
       say(c.fadeIn > 0 ? 'Fades in over 0.12s.' : 'Fade in removed.'); });
@@ -11085,7 +11107,7 @@
     on('tkShape', () => {
       const c = takeClip(take.sel); if(!c) return;
       if(Array.isArray(c.env) && c.env.length){
-        takeEnvClear(c.id); say('Level shape removed — this part plays flat again.'); return;
+        takeEnvClear(c.id); say('Level shape removed. This part plays flat again.'); return;
       }
       // Start from a shape that already means something rather than a flat line the singer must
       // bend into usefulness: quieter at the edges, full in the middle. Three points, draggable.
@@ -11099,7 +11121,7 @@
       const d = Math.abs(c.at - was);
       say(d < 0.0005 ? 'Already on the beat.'
                      : 'Moved ' + Math.round(d * 1000) + ' ms to sit on the beat.'); });
-    on('tkDrop', () => { if(takeDelete(take.sel)) say('Part removed. The recording still has it — undo brings it back.'); });
+    on('tkDrop', () => { if(takeDelete(take.sel)) say('Part removed. The recording still has it. Undo brings it back.'); });
     on('tkUndo', () => { if(takeUndo()) say('Undone.'); });
     on('tkRedo', () => { if(takeRedo()) say('Redone.'); });
     on('tkReset', () => { if(takeResetEdits()) say('Back to the whole take, exactly as you sang it.'); });
@@ -11142,7 +11164,7 @@
       });
       rEl.addEventListener('change', () => { const c = takeClip(take.sel); if(!c) return;
         takeSetRate(c.id, (+rEl.value) / 100);
-        say('Playing at ' + takeRateOf(c).toFixed(2) + '× — speed and pitch together, like a record.'); });
+        say('Playing at ' + takeRateOf(c).toFixed(2) + '×: speed and pitch together, like a record.'); });
     }
 
     const list = document.getElementById('takeClipList');
@@ -11426,7 +11448,7 @@
   const URL_REFUSED_HOSTS=['youtube.com','youtu.be','music.youtube.com','open.spotify.com',
     'spotify.com','music.apple.com','soundcloud.com','on.soundcloud.com','tidal.com',
     'listen.tidal.com','deezer.com','pandora.com'];
-  const URL_FALLBACK='Download the file, then use Import — the result is identical.';
+  const URL_FALLBACK='Download the file, then use Import. The result is identical.';
   function urlRefusal(u){
     let p; try{ p=new URL(String(u||'').trim()); }catch(e){ return 'That doesn’t look like a web address.'; }
     if(p.protocol!=='http:'&&p.protocol!=='https:') return 'Only http and https links can be loaded.';
@@ -11452,7 +11474,7 @@
     try{ resp=await fetch(url,{signal:ctl.signal,credentials:'omit',redirect:'follow'}); }
     catch(e){
       if(jobLost(job)) return;
-      smpStatus('Couldn’t read that link — the host refuses browser access, or it’s offline. '+URL_FALLBACK);
+      smpStatus('Couldn’t read that link: the host refuses browser access, or it’s offline. '+URL_FALLBACK);
       return;
     }
     if(jobLost(job)){ try{ctl.abort();}catch(e){} return; }
@@ -11479,7 +11501,7 @@
             ||text.match(/href=["']([^"']+\.(?:mp3|wav|m4a|aac|flac)(?:\?[^"']*)?)["']/i);
       if(m){ let media=m[1];
         try{ media=new URL(media,url).href; }catch(e){}
-        smpStatus('That page points at audio — following it…');
+        smpStatus('That page points at audio, following it…');
         return loadSampleUrl(media); }
       smpStatus('That link is a page, and Aura couldn’t find audio on it. Paste a direct audio link, or '+URL_FALLBACK.toLowerCase());
       return;
@@ -11596,7 +11618,7 @@
       smp.detBpm=smp.bpm; smp.detKey=smp.key; smp.detMode=smp.mode;   // remember for "reset to detected"
       impMode='rebuild'; impTempo.choice=null; impTempo.custom=null;   // a new file is a new decision
       const conf = smp.conf>0.55?'good':smp.conf>0.35?'fair':'low';
-      smpStatus(`${file.name} · ${buf.duration.toFixed(1)}s · estimated ${smp.bpm} BPM · estimated ${NOTE_NAMES[smp.key]}${smp.mode==='minor'?'m':''} · confidence ${conf} — check this result`);
+      smpStatus(`${file.name} · ${buf.duration.toFixed(1)}s · estimated ${smp.bpm} BPM · estimated ${NOTE_NAMES[smp.key]}${smp.mode==='minor'?'m':''} · confidence ${conf}: check this result`);
       drawWave(); refreshSmpRate(); buildRemixPlan(); renderRefCard(); refreshImportList(); paintImpMode();
       voc.mode='full'; voc.buf=null; voc.ready=false; vocPaint();
       syncBalance(); showAudioTab(true);
@@ -11656,11 +11678,11 @@
   async function describeMediaFailure(file,err){
     const n=file.name;
     if(file.size===0)
-      return {reason:'empty', message:`“${n}” is empty — there is no audio in it to read. Choose another file.`};
+      return {reason:'empty', message:`“${n}” is empty. There is no audio in it to read. Choose another file.`};
     if(file.size>MEDIA_LIMIT_MB*1024*1024)
-      return {reason:'too-large', message:`“${n}” is ${(file.size/1048576).toFixed(0)} MB — past the ${MEDIA_LIMIT_MB} MB this browser can decode reliably. Try a shorter clip.`};
+      return {reason:'too-large', message:`“${n}” is ${(file.size/1048576).toFixed(0)} MB: past the ${MEDIA_LIMIT_MB} MB this browser can decode reliably. Try a shorter clip.`};
     if(err&&err.auraReason==='too-short')
-      return {reason:'too-short', message:`“${n}” holds less than a moment of audio — it looks cut off or only partly saved. Try the file again, or re-export it.`};
+      return {reason:'too-short', message:`“${n}” holds less than a moment of audio. It looks cut off or only partly saved. Try the file again, or re-export it.`};
     const c=await sniffContainer(file);
     if(c.kind==='mp4'&&c.hasVideoTrack&&!c.hasAudioTrack)
       return {reason:'video-no-audio', message:'Aura could not read the audio in this video. Choose an audio file instead.'};
@@ -11698,9 +11720,9 @@
       const kit=imp.beat.noKit
         ? 'no drum kit could be separated from it'
         : `${imp.beat.steps} step${imp.beat.steps===1?'':'s'} of percussion`;
-      smpStatus(`${name} · ${buf.duration.toFixed(1)}s · detected ${imp.bpm} BPM · suggested ${NOTE_NAMES[imp.key]}${imp.mode==='minor'?'m':''} · ${kit} — review the reconstruction below`);
+      smpStatus(`${name} · ${buf.duration.toFixed(1)}s · detected ${imp.bpm} BPM · suggested ${NOTE_NAMES[imp.key]}${imp.mode==='minor'?'m':''} · ${kit}: review the reconstruction below`);
       toast(imp.beat.noKit?'Imported. Aura found no percussion to rebuild in this recording.'
-                          :'Backing track mapped — review the reconstruction');
+                          :'Backing track mapped: review the reconstruction');
     }catch(err){ console.warn(err);
       if(job!==undefined&&jobLost(job)) return;        // a failure in a job nobody is waiting for
       imp=null; renderRebuild();
@@ -11727,16 +11749,16 @@
     const lowHeavy=false;
     const moves=[
       {id:'tempo', on:true, txt:`Set the project to ${dbl?halfBpm:Math.round(smp.bpm)} BPM`,
-       why:dbl?`The sample reads ${smp.bpm} BPM — halving it gives the half-time pocket most of your references sit in.`
+       why:dbl?`The sample reads ${smp.bpm} BPM. Halving it gives the half-time pocket most of your references sit in.`
               :`Matches the sample so your drums lock to it instead of fighting it.`},
       {id:'key', on:true, txt:`Move the project to ${keyName}`,
        why:`Detected ${keyName} (${Math.round(smp.conf*100)}% confidence). Aura's chords and Stay-in-key follow, so nothing you draw can clash.`},
       {id:'half', on:dbl, txt:'Play the sample at half-time',
-       why:'Slows it to the beat you just set, tape-style — pitch drops with it, which is the classic chop sound.'},
+       why:'Slows it to the beat you just set, tape-style. Pitch drops with it, which is the classic chop sound.'},
       {id:'lowcut', on:lowHeavy, txt:'Cut the sample below 140 Hz',
        why:'Clears the bottom so Aura’s 808 owns the low end instead of doubling the sample’s bass.'},
       {id:'beat', on:true, txt:'Load a boom-bap kit under it',
-       why:'Dry, simple drums leave the sample as the hook — the groove layer stays unchanging.'},
+       why:'Dry, simple drums leave the sample as the hook. The groove layer stays unchanging.'},
       {id:'duck', on:true, txt:'Duck the sample under the kick',
        why:'Sidechains the imported track so every kick punches through the loop.'},
     ];
@@ -11941,7 +11963,7 @@
     if(Math.abs(want)<=AB_WINDOW_DB){ abMatchDb=0; abMatchMsg=''; return; }
     abMatchDb=Math.max(-AB_MAX_DB,Math.min(AB_MAX_DB,want));
     if(Math.abs(want)>AB_MAX_DB)
-      abMatchMsg='One side is much louder. Aura evened it out as far as it safely could — use Level for the rest.';
+      abMatchMsg='One side is much louder. Aura evened it out as far as it safely could. Use Level for the rest.';
   }
   function abSetMode(m){
     if(!smp.buf) return;
@@ -12397,7 +12419,7 @@
       {id:'chop',   label:'Chop',   hint:'How many times the chords re-trigger in a bar.'},
       {id:'soul',   label:'Soul',   hint:'Adds 7ths and 9ths to the chords.'},
       {id:'swing',  label:'Swing',  hint:'How far behind the beat the offbeats sit.'},
-      {id:'warmth', label:'Warmth', hint:'Record level — rolls the top off and pushes the middle.'},
+      {id:'warmth', label:'Warmth', hint:'Record level: rolls the top off and pushes the middle.'},
       {id:'lift',   label:'Lift',   hint:'Raises the chords and melody into your range.'},
     ],
     stadium:[
@@ -12409,7 +12431,7 @@
     ],
     maximal:[
       {id:'layers',   label:'Layers',   hint:'How many parts play at once. Six is the ceiling on purpose.'},
-      {id:'orchestra',label:'Orchestra',hint:'How wide the chord stack spreads — always below your voice.'},
+      {id:'orchestra',label:'Orchestra',hint:'How wide the chord stack spreads, always below your voice.'},
       {id:'drama',    label:'Drama',    hint:'How much quieter the verses are than the chorus.'},
       {id:'contrast', label:'Contrast', hint:'How much only happens in one section.'},
       {id:'finale',   label:'Finale',   hint:'The ending. It never fades out.'},
@@ -12685,14 +12707,14 @@
       const sl=document.createElement('input'); sl.type='range'; sl.id='fam-'+c.id;
       sl.min = c.id==='layers'?'1':'0'; sl.max = c.id==='layers'?'6':'100';
       sl.value=String(famVal[fam][c.id]);
-      sl.setAttribute('aria-label',c.label+' — '+c.hint);
+      sl.setAttribute('aria-label',c.label+': '+c.hint);
       sl.title=c.hint;
       const val=document.createElement('span'); val.className='val';
       val.textContent = c.id==='layers'? sl.value : sl.value+'%';
       sl.addEventListener('input',()=>{ val.textContent = c.id==='layers'? sl.value : sl.value+'%'; });
       sl.addEventListener('change',()=>{
         oneCheckpoint(()=>famApply(fam,c.id,+sl.value));
-        toast(c.label+' — '+c.hint);
+        toast(c.label+': '+c.hint);
       });
       row.appendChild(lab); row.appendChild(sl); row.appendChild(val);
       const hint=document.createElement('span'); hint.className='famhint'; hint.textContent=c.hint;
@@ -12701,7 +12723,7 @@
     });
     host.appendChild(grid);
     const note=document.createElement('p'); note.className='famhint';
-    note.textContent='These five shape this family only. Everything they change is real — it saves with '
+    note.textContent='These five shape this family only. Everything they change is real. It saves with '
       +'your project, it exports, and one move is one undo.';
     host.appendChild(note);
   }
@@ -12728,8 +12750,8 @@
   const VOC_FFT=2048, VOC_HOP=512;
   const VOC_MODES={
     full:    {label:'Everything',            hint:'The recording exactly as it is.'},
-    music:   {label:'Music only',            hint:'Takes out what sits dead centre — usually the lead voice, and some of the kick and bass with it.'},
-    adlibs:  {label:'Music and adlibs',      hint:'Takes out the centre but keeps what is spread wide — usually the adlibs, harmonies and responses.'},
+    music:   {label:'Music only',            hint:'Takes out what sits dead centre, usually the lead voice, and some of the kick and bass with it.'},
+    adlibs:  {label:'Music and adlibs',      hint:'Takes out the centre but keeps what is spread wide, usually the adlibs, harmonies and responses.'},
     lead:    {label:'Lead voice only',       hint:'Keeps only what sits dead centre. Whatever else was centred comes with it.'},
   };
   const voc={ mode:'full', width:60, detail:35, buf:null, srcName:'', mono:false, conf:0, ready:false, busy:false };
@@ -12827,7 +12849,7 @@
     const info=stereoWidthOf(smp.buf);
     voc.mono=info.mono;
     if(mode!=='full' && info.mono){
-      vocStatus('This recording is mono — both sides are identical, so there is no centre for Aura to '
+      vocStatus('This recording is mono: both sides are identical, so there is no centre for Aura to '
         +'take out. Nothing was changed.');
       vocPaint(); return;
     }
@@ -12856,7 +12878,7 @@
     const q=info.side<0.06?'Almost everything in this recording sits in the middle, so there is little for Aura to separate and this is a rough result.'
            :info.side<0.16?'This recording has some width away from the centre, so the result is usable but not clean.'
            :'This recording has plenty of width away from the centre to work with.';
-    return VOC_MODES[mode].label+' — approximate. '+q+' Listen before you use it.';
+    return VOC_MODES[mode].label+', approximate. '+q+' Listen before you use it.';
   }
   const vocStatus=t=>{ const el=document.getElementById('vocStatus'); if(el) el.textContent=t; };
 
@@ -12879,9 +12901,9 @@
     analyze:'Aura will tell you the tempo, key, chords, sections and drums it hears. Nothing in your '
       +'track changes, and nothing is written until you switch to Rebuild with Aura.',
     rebuild:'Aura builds a new backing track from what it heard, using its own sounds. Your recording '
-      +'is only a reference — none of its audio goes into the result.',
+      +'is only a reference: none of its audio goes into the result.',
     adjust:'Aura reshapes this recording by where things sit in the stereo picture. This is approximate '
-      +'and it is not separation — the result is still the recording, not new parts.',
+      +'and it is not separation. The result is still the recording, not new parts.',
   };
   function setImpMode(m){
     if(!IMP_MODE_NOTE[m]) return;
@@ -12990,7 +13012,7 @@
     const t=Math.max(r.lo,Math.min(r.hi,Math.round(want)));
     return t===Math.round(want)
       ? 'Apply will set the project to '+t+' BPM.'
-      : 'Apply will set the project to '+t+' BPM — Aura plays between '+r.lo+' and '+r.hi
+      : 'Apply will set the project to '+t+' BPM. Aura plays between '+r.lo+' and '+r.hi
         +', so it cannot reach '+Math.round(want)+'.';
   }
   function renderTempoChoice(){
@@ -13124,7 +13146,7 @@
     const m=document.getElementById('sndMeta');
     if(m) m.textContent=buf.duration.toFixed(2)+'s · '+Math.round(buf.sampleRate/1000)+' kHz · '+how;
     sndDrawWave(); sndRenderPads();
-    sndStatus(name+' — '+buf.duration.toFixed(2)+'s. Press Find slices, or play it first.');
+    sndStatus(name+': '+buf.duration.toFixed(2)+'s. Press Find slices, or play it first.');
   }
 
   // ---- getting a sound in ----
@@ -13174,7 +13196,7 @@
       ensureCtx();
       const buf=await ac.decodeAudioData((await file.arrayBuffer()).slice(0));
       if(buf.duration>60){ sndStatus('That file is '+Math.round(buf.duration)+' seconds. Chopping works best '
-        +'on something short — a few seconds is plenty.'); }
+        +'on something short: a few seconds is plenty.'); }
       sndAdopt(buf,file.name,'your file');
       sndFindSlices();
     }catch(e){ console.warn(e);
@@ -13466,8 +13488,8 @@
       renderGrid(); refreshPatBtns(); applyAllGroupsLive();
     });
     sndStatus('Built '+wrote+' hit'+(wrote===1?'':'s')+' into section '+(currentPattern+1)
-      +'. Edit them in Beat — your recording itself is not saved into the project.');
-    toast('Section built from your sound — review it in Beat');
+      +'. Edit them in Beat. Your recording itself is not saved into the project.');
+    toast('Section built from your sound. Review it in Beat');
   }
   function sndBuildSong(){
     if(!snd.buf||!snd.slices.length){ sndStatus('Find some slices first.'); return; }
@@ -13492,7 +13514,7 @@
       document.querySelectorAll('#secnames input').forEach((el,i)=>{ el.value=secNames[i]||''; });
     });
     sndStatus('Made a 32-bar song from your sound: Thin, Main, Big and Quiet parts. Open Song to hear the shape.');
-    toast('Song built from your sound — open Song');
+    toast('Song built from your sound. Open Song');
   }
   function sndBuildInto(p){
     const F=snd.slices.map((_,i)=>sndSliceFeature(i)).filter(Boolean);
@@ -13559,7 +13581,7 @@
           say('Drag to move this cut. The recording is not changed.');
           return; }
         // No boundary here: adding one is the obvious meaning of a click on bare waveform.
-        if(sndAddCut(tAt(ev))) say('Cut added — '+snd.slices.length+' slices. Undo is beside Find slices.');
+        if(sndAddCut(tAt(ev))) say('Cut added: '+snd.slices.length+' slices. Undo is beside Find slices.');
       });
       cv.addEventListener('pointermove',ev=>{
         if(!drag||!snd.buf) return;
@@ -13579,7 +13601,7 @@
       cv.addEventListener('dblclick',ev=>{
         if(!snd.buf) return;
         const i=hitCut(ev);
-        if(i>0&&sndRemoveCut(i)) say('Cut removed — '+snd.slices.length+' slices.');
+        if(i>0&&sndRemoveCut(i)) say('Cut removed: '+snd.slices.length+' slices.');
       });
       if(window.ResizeObserver){
         let last=0;
@@ -13588,9 +13610,9 @@
       }
     })();
     if($('sndUndoCut')) $('sndUndoCut').addEventListener('click',()=>{
-      if(sndUndo()) sndStatus('Undone — '+snd.slices.length+' slices.'); });
+      if(sndUndo()) sndStatus('Undone: '+snd.slices.length+' slices.'); });
     if($('sndRedoCut')) $('sndRedoCut').addEventListener('click',()=>{
-      if(sndRedo()) sndStatus('Redone — '+snd.slices.length+' slices.'); });
+      if(sndRedo()) sndStatus('Redone: '+snd.slices.length+' slices.'); });
     if($('sndBuild')) $('sndBuild').addEventListener('click',sndBuildSection);
     if($('sndSong')) $('sndSong').addEventListener('click',sndBuildSong);
     if($('sndAgain')) $('sndAgain').addEventListener('click',sndReset);
@@ -13820,7 +13842,7 @@
   const W_ROUTES={
     vibe:   ()=>{ setMode(true); railStep=0; buildRail(); showView('rack'); openVibes(); },
     beat:   ()=>{ setMode(true); railStep=1; buildRail(); showView('rack'); toast('Click the grid to place drums'); },
-    melody: ()=>{ setMode(true); railStep=2; buildRail(); showView('piano'); toast('Click the grid to draw notes — Stay in key keeps them right'); },
+    melody: ()=>{ setMode(true); railStep=2; buildRail(); showView('piano'); toast('Click the grid to draw notes. Stay in key keeps them right'); },
     record: ()=>{ setMode(true); railStep=4; buildRail(); showView('voc'); toast('Headphones on, then press Record'); },
     hum:    ()=>{ setMode(true); railStep=4; buildRail(); showView('voc');
                   toast('Record the tune you are humming, then shape it into a melody'); },
@@ -14138,13 +14160,20 @@
     // Project menu — the single visible home for New / Open / Save / Save As.
     const projX=mk('projX','Project','Project menu');
     projX.className='ghost projbtn';
+    // rc.18: the button can carry the project's name, where the bar has no room for it (xport.noname: 768 px)
+    { const lab=document.createElement('span'), nm=document.createElement('span'), src=$('projName');
+      lab.className='pjlabel'; lab.textContent='Project'; nm.className='pjname'; projX.textContent=''; projX.append(lab,nm);
+      const sync=()=>{ const t=src?src.textContent.trim():''; nm.textContent=t;
+        projX.title=t?'Project menu: '+t:'Project menu'; projX.setAttribute('aria-label',projX.title); };
+      if(src) new MutationObserver(sync).observe(src,{childList:true,characterData:true,subtree:true}); sync(); }
     projX.setAttribute('aria-haspopup','menu'); projX.setAttribute('aria-expanded','false');
     right.insertBefore(projX,recentX);
     const pmenu=document.createElement('div');
     pmenu.id='projmenu'; pmenu.className='projmenu'; pmenu.hidden=true;
     pmenu.setAttribute('role','menu'); pmenu.setAttribute('aria-label','Project');
-    [ {label:'Save',          hint:'Cmd S',       run:()=>saveProject()},
-      {label:'Save As…',      hint:'⇧ Cmd S',     run:()=>saveProjectAs()},
+    // rc.18: shortcuts as this computer's keyboard spells them (⌘S on a Mac, Ctrl+S elsewhere; it said "Cmd S" everywhere)
+    [ {label:'Save',          hint:KEY_SAVE,      run:()=>saveProject()},
+      {label:'Save As…',      hint:KEY_SAVE_AS,   run:()=>saveProjectAs()},
       {label:'Open Project…', hint:'',            run:()=>fi.click()},
       {label:'New Project',   hint:'',            run:()=>newProject()},
       {label:'Sing over my beat…', hint:'',       run:()=>pickMyBeat()},
@@ -14321,13 +14350,19 @@
       let b; if(xport.classList.contains('tight')) b=$('emblem').getBoundingClientRect().width+(parseFloat(getComputedStyle(brand).columnGap)||0);
       else b=natural(brand);
       return inner-(b+natural(mid)+natural(right)+2*(parseFloat(cs.columnGap)||0)); }
-    const done=()=>fits()&&(WIDE.matches||spare()>=ROOM);
+    // rc.18: the fit also asks that the open project's name be on screen: whole, or at least NAME_MIN px of a long one.
+    // Tight, the bar owed it nothing, so "Untitled" read "Untitl…" at 1120 and was 0 px wide at 768 and 900. Where
+    // nothing is left to give (768), the Project button carries the name instead (noname).
+    const NAME_MIN=96;
+    const nameOK=()=>{ const n=$('projName'); if(!n||xport.classList.contains('noname')) return true;
+      const w=n.clientWidth; return w>4&&(n.scrollWidth<=w+1||w>=NAME_MIN); };
+    const done=()=>fits()&&(WIDE.matches||spare()>=ROOM)&&nameOK();
     function expandAll(){
       ACTIONS.forEach(a=>{ a.el.hidden=false; a.row.hidden=true; });
       const meta=$('dashMeta'); if(meta){ meta.hidden=false; [...meta.children].forEach(c=>{ c.hidden=false; }); }
       if(ctrlsOut){ CTRLS.forEach(c=>right.insertBefore(c,undoX)); ctrlsOut=false; }
       xport.classList.remove('compact'); moreX.hidden=true;
-      xport.classList.remove('tight'); ['modeSeg','readout'].forEach(id=>{ const e=$(id); if(e) e.hidden=false; });
+      xport.classList.remove('tight','noname'); ['modeSeg','readout'].forEach(id=>{ const e=$(id); if(e) e.hidden=false; });
       // One control for the play mode at a time (rc.11): Loop | Song wherever it fits; step 6 swaps in the Loop button.
       { const l=$('dashLoop'); if(l) l.hidden=true; }
     }
@@ -14374,7 +14409,9 @@
       const seg=$('modeSeg'), loop=$('dashLoop');
       if(seg&&loop){ seg.hidden=true; loop.hidden=false; if(done()) return; }
       // 7. the bar · beat readout (the arrangement's playhead still shows where you are)
-      const ro=$('readout'); if(ro) ro.hidden=true;
+      const ro=$('readout'); if(ro) ro.hidden=true; if(done()) return;
+      // 8. rc.18: the project's name moves into the Project button (the bar has no room left for it beside the emblem)
+      xport.classList.add('noname');
     }
     function openMM(){ const r=moreX.getBoundingClientRect();
       mmenu.style.left=Math.min(innerWidth-244,Math.max(8,r.right-236))+'px';
@@ -14490,8 +14527,11 @@
     // Its fit, by each group's natural width (so nothing is squeezed: at 1280 a plain overflow test let the grid crush
     // the name to "U…"): the whole row where it fits; then the wordmark gives way (the emblem stays), then the save line
     // (the name may ellipsize), then 4/4, then the position (the playhead still shows it); ROOM px to spare under 1280.
+    // rc.18: at 1280 and up the wordmark also gives way unless the groups keep 32 px between them. With the first visit's
+    // "▶ Play" at 1440 it left 25 px, and "Saved on this device" read as one with the undo arrow beside it. The steps after
+    // it (the save line, 4/4) still ask nothing more than they did.
     function fitBar7(){ meterX.hidden=false; xport.classList.remove('nowm');
-      const ok=()=>fits()&&spare()>=(WIDE.matches?0:ROOM);
+      const ok=()=>fits()&&spare()>=(WIDE.matches?(xport.classList.contains('nowm')?0:32):ROOM)&&nameOK();
       if(ok()) return;
       xport.classList.add('nowm'); if(ok()) return;
       xport.classList.add('tight'); if(ok()) return;
@@ -14553,7 +14593,7 @@
     if(navHost){
       const navVibes=document.createElement('button');
       navVibes.type='button'; navVibes.className='wtab-vibes'; navVibes.id='navVibes';
-      navVibes.setAttribute('aria-label','Vibes — choose the sound of your backing track');
+      navVibes.setAttribute('aria-label','Vibes: choose the sound of your backing track');
       // One tap does what the label says, from any room. It used to only switch to Beat when
       // another room was showing, so the picker took a second tap. Beat is still where it lands,
       // and tapping Vibes again with the picker open closes it back onto Beat.
@@ -14620,8 +14660,8 @@
       sheetBody.appendChild(msRow('Import a vocal…','',()=>pickTakeFile()));
       sheetBody.appendChild(msRow('Export as…','',()=>openXp()));   // rc.16
       sheetBody.appendChild(msRow('Open Project…','',()=>fi.click()));
-      sheetBody.appendChild(msRow('Save','Cmd S',()=>saveProject()));
-      sheetBody.appendChild(msRow('Save As…','⇧ Cmd S',()=>saveProjectAs()));
+      sheetBody.appendChild(msRow('Save',KEY_SAVE,()=>saveProject()));
+      sheetBody.appendChild(msRow('Save As…',KEY_SAVE_AS,()=>saveProjectAs()));
       sheetBody.appendChild(msRow('Recent Projects','',()=>openRecent()));
       sheetBody.appendChild(msGroup('View'));
       sheetBody.appendChild(msRow('Balance','',()=>{ const t=document.querySelector('.wtab[data-v="mix"]'); if(t) t.click(); }));
@@ -14922,6 +14962,8 @@
     urlProbe(u){ return urlRefusal(u); },
     _setUrlCap(n){ URL_MAX_BYTES=n; },
     _urlCap(){ return URL_MAX_BYTES; },
+    // rc.18 (L, toastClear): shows a message through the app's own toast, so the suite can check where it lands on every screen.
+    toast(m){ toast(m); },
     snapshot(){ return JSON.stringify(serialize()); },
     serializedKeys(){ return Object.keys(serialize()); },
     shareData(){ return shareData(); },
@@ -15449,7 +15491,7 @@
     const lane=DASH_LANES.find(l=>l.id===dash.track);
     const tn=document.getElementById('drTrackName');
     if(tn){
-      let label = lane?lane.name:'—';
+      let label = lane?lane.name:'–';
       if(lane&&lane.id==='keys'){
         const cs=chordStyleEl?chordStyleEl.value:chordStyle;
         label = (cs==='soul'?'Soft Rhodes':cs==='piano'?'E-Piano':cs==='pad'?'Pad':'Nylon')+' · '+label;
@@ -15499,7 +15541,7 @@
       if(m){
         if(energyPct(energyTransform(pat,dashParamsFor(pat)).report,m.energy)<45) msg='Give this section more lift. Add atmosphere. Open the keys. Your voice stays untouched.';
         else if(m.vocalSpace<0.5) msg='This section is dense. Thin competing parts so the voice has room.'+(dash.preserve.melody?' Keep the melody.':'');
-        else msg='Energy reads steady. Nudge Warmth or Space, or leave it — Preview before Apply.';
+        else msg='Energy reads steady. Nudge Warmth or Space, or leave it. Preview before Apply.';
       }
       g.textContent=msg;
     }
@@ -15616,7 +15658,7 @@
   const VOICE_FOLD_KEY='aura-voice-fold';
   const voiceFolded=()=>{ try{ return localStorage.getItem(VOICE_FOLD_KEY)==='1'; }catch(e){ return false; } };
   function voiceFoldBtn(expanded){ const b=document.createElement('button'); b.type='button'; b.id='saVoiceFold'; b.className='vfold';
-    b.textContent=expanded?'▾':'▸'; b.setAttribute('aria-expanded',String(expanded));
+    b.setAttribute('aria-expanded',String(expanded));   // rc.18: the chevron is drawn (styles.css), named by its label
     b.setAttribute('aria-label',expanded?'Fold Lead, Double and Harmony into one Voice row':'Show Lead, Double and Harmony');
     b.title=expanded?'Fold the vocal tracks':'Show the vocal tracks';
     b.addEventListener('click',e=>{ e.stopPropagation(); try{ if(expanded) localStorage.setItem(VOICE_FOLD_KEY,'1'); else localStorage.removeItem(VOICE_FOLD_KEY); }catch(e2){}
@@ -16211,6 +16253,40 @@
   // The Your song tab is there while a song is imported; without one it hides, and its editor gives way to the mixer.
   function paintRefTab(){ const t=document.getElementById('etabRef'); if(t) t.hidden=!smp.buf;
     if(!smp.buf && dash.editor==='ref') setStudioEditor('mix'); }
+  // rc.18: brings a card in the editor pane to the top of the pane, and never leaves a row cut across the pane's top edge
+  // (the editor tabs sit right above it, so a half-scrolled row read as a broken button jammed under the tabs). When the
+  // pane cannot scroll that far, the row it would have cut comes in whole instead.
+  let etabsPaint=()=>{};
+  // rc.18: a row that scrolls sideways carries more-l / more-r while it goes on past that edge (styles.css fades it there)
+  function edgeFade(el){ el.dataset.fadeWired='1';
+    const paint=()=>{ const more=el.scrollWidth>el.clientWidth+1;
+      el.classList.toggle('more-l',more&&el.scrollLeft>1);
+      el.classList.toggle('more-r',more&&el.scrollLeft+el.clientWidth<el.scrollWidth-1); };
+    el.addEventListener('scroll',paint,{passive:true}); addEventListener('resize',paint);
+    if(window.ResizeObserver){ const ro=new ResizeObserver(paint); ro.observe(el); [...el.children].forEach(c=>ro.observe(c));
+      // a channel or tab added later is watched too (a strip shown or hidden changes the row's width, not the box's)
+      new MutationObserver(ms=>{ ms.forEach(m=>m.addedNodes.forEach(n=>{ if(n.nodeType===1) ro.observe(n); })); paint(); }).observe(el,{childList:true}); }
+    paint(); return paint; }
+  // rc.18: a tab cut by its scrolling row's edge comes fully into view when tapped (28 px clear of the edge's fade).
+  function etabReveal(tab){ const list=tab&&tab.closest('.studio-etablist'); if(!list||list.scrollWidth<=list.clientWidth+1) return;
+    const L=list.getBoundingClientRect(), r=tab.getBoundingClientRect(), pad=28;
+    if(r.right>L.right-pad) list.scrollLeft+=r.right-(L.right-pad); else if(r.left<L.left+pad) list.scrollLeft-=(L.left+pad)-r.left;
+    etabsPaint(); }
+  function revealInEditor(card){
+    // Below 1400 px the Shape panel is a drawer over the page: a Song tool in it takes you to a card, so the drawer steps
+    // aside (a column stays). It sat over Architect's actions and cut "Make it shorter" in half.
+    const ins=document.getElementById('inspect');
+    if(ins && ins.classList.contains('open') && /^(absolute|fixed)$/.test(getComputedStyle(ins).position)) setInspect(false);
+    const host=document.getElementById('studioEdHost'); if(!card) return;
+    if(!host || !host.contains(card)){ card.scrollIntoView({block:'nearest'}); return; }
+    const sb=host.style.scrollBehavior; host.style.scrollBehavior='auto';
+    host.scrollTop += card.getBoundingClientRect().top - host.getBoundingClientRect().top - 8;
+    for(let i=0;i<4;i++){ const top=host.getBoundingClientRect().top; let cut=Infinity;
+      host.querySelectorAll('button,input,select,textarea,label,h2,h3,h4,p,[role=button],.perfnote,.tsay').forEach(e=>{
+        const r=e.getBoundingClientRect(); if(r.height>0 && r.width>0 && r.top<top-0.5 && r.bottom>top+0.5) cut=Math.min(cut,r.top); });
+      if(cut===Infinity) break; host.scrollTop -= (top-cut)+8; }
+    host.style.scrollBehavior=sb;
+  }
   function setStudioEditor(ed){
     dash.editor=ed;
     document.querySelectorAll('#studioETabs .etab').forEach(b=>{
@@ -16252,8 +16328,9 @@
       const card=document.getElementById('rightsCard'); if(card) dashParkMove(card, host);
     } else if(ed==='perform'){
       showView('play');
-      const perf=document.getElementById('perfCard')||document.getElementById('archCard')||document.getElementById('transCard');
-      if(perf) dashParkMove(perf, host);
+      // rc.18: all three, in this order. Song tools' Architect and Transitions open this tab and go to their own card;
+      // with only the first card moved, the other two stayed in the Song view, which Studio never shows.
+      ['perfCard','archCard','transCard'].forEach(id=>{ const c=document.getElementById(id); if(c) dashParkMove(c, host); });
     }
   }
   // ---------- energy that changes the section's music (sub-project C) ----------
@@ -16521,7 +16598,7 @@
           phrase:(ctx,dest,send,t)=>{ playChord(ctx,dest,null,deg0(0,true),t,.9,'soul'); playChord(ctx,dest,null,deg0(3,true),t+.95,.9,'soul'); },
           shape:[[0,.9,'hit'],[.95,.9,'hit']],
           apply:()=>{ chordStyle='soul'; if(chordStyleEl) chordStyleEl.value='soul';
-            selectDashTrack('keys',null); try{ chordStyleEl.dispatchEvent(new Event('change')); }catch(e){} toast('Warm keys — Soft Rhodes'); }},
+            selectDashTrack('keys',null); try{ chordStyleEl.dispatchEvent(new Event('change')); }catch(e){} toast('Warm keys · Soft Rhodes'); }},
         {id:'deep-pulse', name:'Deep pulse', sub:'Analog Bass · Deep · Movement', wave:'#2DB4A0', feel:'grounded',
           phrase:(ctx,dest,send,t)=>{ const f=midiToFreq(chordRootMidi(0)-24); [0,.45,.9,1.2].forEach((o,k)=>playBass(ctx,dest,k===3?f*1.5:f,t+o,.32,'808')); },
           shape:[[0,.32,'hit'],[.45,.32,'hit'],[.9,.32,'hit'],[1.2,.32,'hit']],
@@ -16568,8 +16645,10 @@
         b.innerHTML='<button type="button" class="feat-apply"><canvas class="feat-thumb" width="88" height="88" aria-hidden="true"></canvas>'
           +'<span class="feat-text"><b class="feat-name"></b><span class="feat-tags"></span></span></button>'
           +'<button type="button" class="aud">▶</button><canvas class="feat-wave" width="320" height="48" aria-hidden="true"></canvas>';
-        // rc.18: "Soft Rhodes · Lush · Warm" wrapped as "Soft Rhodes" / "· Lush ·" / "Warm"; each dot now ends its line
-        b.querySelector('.feat-name').textContent=c.name; b.querySelector('.feat-tags').textContent=c.sub.replace(/ · /g,' · ');
+        // rc.18: the sound on one line, its character on the next ("Analog Bass" / "Deep · Movement"). Left to wrap, the
+        // 110 px text column broke it a word at a time ("Analog Bass ·" / "Deep ·" / "Movement").
+        const [snd,...feel]=c.sub.split(' · ');
+        b.querySelector('.feat-name').textContent=c.name; b.querySelector('.feat-tags').textContent=snd+(feel.length?'\n'+feel.join(' · '):'');
         b.querySelector('.feat-apply').setAttribute('aria-label','Use '+c.name+': '+c.sub);
         b.querySelector('.aud').setAttribute('aria-label','Hear '+c.name);
         b.style.setProperty('--wave', c.wave);
@@ -16704,10 +16783,13 @@
     if(un&&!un.dataset.wired){ un.dataset.wired='1'; un.addEventListener('click', undoEnergy); }
     const goArch=document.getElementById('drArchitect');
     if(goArch&&!goArch.dataset.wired){ goArch.dataset.wired='1';
-      goArch.addEventListener('click',()=>{ setStudioEditor('perform'); const b=document.querySelector('#archActs button'); if(b) b.focus(); toast('Song Architect'); }); }
+      // rc.18: no toast here; it said "Song Architect" over the card that says so, on the words the person was reading.
+      goArch.addEventListener('click',()=>{ setStudioEditor('perform'); revealInEditor(document.getElementById('archCard'));
+        const b=document.querySelector('#archActs button'); if(b) b.focus({preventScroll:true}); }); }
     const goTr=document.getElementById('drTransitions');
     if(goTr&&!goTr.dataset.wired){ goTr.dataset.wired='1';
-      goTr.addEventListener('click',()=>{ setStudioEditor('perform'); const t=document.getElementById('transSuggest'); if(t) t.click(); }); }
+      goTr.addEventListener('click',()=>{ setStudioEditor('perform'); const t=document.getElementById('transSuggest'); if(t) t.click();
+        revealInEditor(document.getElementById('transCard')); }); }
     // Song settings (S6): in Studio the song-wide settings (.keybar: key, chord mood, sounds, levels, Reverb, the beat)
     // fold away under this button, so the panel shows its four cards with nothing scrolling; open, they follow the cards.
     const st=document.getElementById('drSettings');
@@ -16721,8 +16803,12 @@
     // Editor tabs
     document.querySelectorAll('#studioETabs .etab').forEach(b=>{
       if(b.dataset.wired) return; b.dataset.wired='1';
-      b.addEventListener('click',()=>setStudioEditor(b.dataset.ed));
+      b.addEventListener('click',()=>{ setStudioEditor(b.dataset.ed); etabReveal(b); });
     });
+    // rc.18: where the tab row or the mixer's channels scroll sideways, the edge they go on past fades, and a tab tapped
+    // while cut by that edge scrolls fully into view ("Vocal coac" was cut through a letter with nothing to say why).
+    { const list=document.querySelector('#studioETabs .studio-etablist'); if(list&&!list.dataset.fadeWired) etabsPaint=edgeFade(list);
+      const st=document.getElementById('strips'); if(st&&!st.dataset.fadeWired) edgeFade(st); }
     // S12: each strip wears its track's icon in the lane's colour, as the lane head does (the Master its own).
     { const laneOf=g=>g==='__drums'||DRUM_IDS.includes(g)?'drums':g==='chords'?'keys':g==='sample'?'atmosphere':g==='vocals'?'voice':g;
       Object.keys(stripUI).forEach(g=>{ const u=stripUI[g], nm=u&&u.el&&u.el.querySelector('.nm'); if(!nm||nm.querySelector('.lane-ico')) return;
@@ -16808,7 +16894,7 @@
   function ensureDashTransport(){
     const mid=document.getElementById('xmid'); if(!mid||mid.querySelector('.xmeta')) return;
     const meta=document.createElement('div'); meta.className='xmeta'; meta.id='dashMeta';
-    meta.innerHTML='<span><b>Key</b><i id="dashKey">—</i></span><span><b>Meter</b>4/4</span><span id="dashPosWrap"><b>Pos</b><i id="dashPos">1.1</i></span>';
+    meta.innerHTML='<span><b>Key</b><i id="dashKey">–</i></span><span><b>Meter</b>4/4</span><span id="dashPosWrap"><b>Pos</b><i id="dashPos">1.1</i></span>';
     const loop=document.createElement('button'); loop.type='button'; loop.className='xloop'; loop.id='dashLoop';
     loop.textContent='Loop'; loop.setAttribute('aria-pressed','false');
     loop.addEventListener('click',()=>{

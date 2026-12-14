@@ -249,6 +249,27 @@ export function measure(opt = RULES) {
       if (lastTop !== null && r.top > lastTop + 2 && /[·•]/.test(t[i])) faults.push({ kind: 'line starts with a separator', a: name(n.parentElement), text: t.slice(i, i + 24) });
       if (lastTop !== null && r.top > lastTop + 2 && /\d/.test(lastCh) && UNIT.test(t.slice(i))) faults.push({ kind: 'number split from its unit', a: name(n.parentElement), text: t.slice(Math.max(0, i - 6), i + 6) });
       if (lastTop === null || r.top > lastTop + 2) lastTop = r.top; lastCh = t[i]; } }
+  // A label and its value are one thing; the next control's label is another (rc.18, Dec 13). When a word sits nearer the
+  // next item's words than its own partner's on the same row, a person reads the two as one: the Lead row drew "C" 13 px
+  // from "Low" and about 100 px from its own "Pan", so it read "C Low", "0.0 dB Mid". Words inside controls are left to the
+  // control rules; a word with no partner in its item (a lone link, a badge) has nothing to be mistaken for.
+  // Each word's group is the child of the two words' nearest shared box that holds it: the Pan control holds "Pan" and "C".
+  const groupsOf = (a, b) => { const up = new Set(); for (let p = a; p; p = p.parentElement) up.add(p); let c = b; while (c && !up.has(c)) c = c.parentElement;
+    const under = (x) => { let p = x; while (p && p.parentElement !== c) p = p.parentElement; return p || x; }; return [under(a), under(b)]; };
+  // Words that are a control's own label are left to the control rules (a slider's readout is not its label). A drawn edge
+  // between two words (a strip, a capsule, a badge) separates them already.
+  const LABELLED = 'button, a[href], summary, select, [role=button], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=switch]';
+  // ...unless the control is drawn as bare words (no fill, edge or shadow: the mixer's click-to-type readouts), which read as text.
+  const drawnControl = el => { const c = el.closest(LABELLED); return !!c && !plain(c); };
+  const cardOf = el => { for (let p = el; p && p !== document.body; p = p.parentElement) if (isCard(p)) return p; return null; };
+  const sameRow = (a, b) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) >= 0.5 * Math.min(a.bottom - a.top, b.bottom - b.top);
+  const partner = (L, I) => top.filter(q => q !== L && I.contains(q.el) && sameRow(q.v, L.v))
+    .reduce((m, q) => Math.min(m, Math.max(0, q.v.left >= L.v.right ? q.v.left - L.v.right : L.v.left - q.v.right)), Infinity);
+  for (const A of top) for (const B of top) { if (A === B || B.v.left < A.v.right - 1 || !sameRow(A.v, B.v) || layer(A.el) !== layer(B.el)) continue;
+    const g = B.v.left - A.v.right; if (g >= 40 || drawnControl(A.el) || drawnControl(B.el) || cardOf(A.el) !== cardOf(B.el)) continue;
+    const [IA, IB] = groupsOf(A.el, B.el); if (IA === IB || IA.contains(IB) || IB.contains(IA)) continue;
+    const pA = partner(A, IA), pB = partner(B, IB);
+    if ((isFinite(pA) && g < pA) || (isFinite(pB) && g < pB)) faults.push({ kind: 'words read as one with the next', a: name(A.el), text: A.txt + ' | ' + B.txt, gap: +g.toFixed(1), own: Math.round(Math.min(pA, pB)) }); }
   return { vw, vh, examined: { lines: top.length, behindLayers: lines.length - top.length, controls: ctrls.length }, faults };
 }
 
@@ -293,4 +314,30 @@ export async function spacingPages(state, id) {
   return { pass: examined.lines > 0 && examined.controls > 0 && faults.length === 0, opened, state, id, examined, kinds,
     faults: faults.slice(0, 12).map(f => ['@' + f.at, f.kind, f.a, f.text || '', f.b || f.by || '', f.gap != null ? f.gap + 'px' : (f.over != null ? '+' + f.over + 'px' : '')].filter(Boolean).join(' | ')),
     allFaults: faults.length };
+}
+
+// rc.18, Dec 13: the toast. It is a floating message, and covering the page for its two and a half seconds is what one is.
+// What it may never do: be hidden itself (it sat under the first-visit tour card and behind every dialog's backdrop, so its
+// own words were cut), or sit on the card, sheet, menu or dialog that is open, which is what the person is reading.
+// Shown through the app's own toast with a message as long as the long ones are, on the screen as opened.
+export async function toastClear(state) {
+  if (!(await openState(state))) return { pass: false, why: 'did not open ' + state };
+  S().toast('Groove built across every section. The kick is on the floor; one Undo puts it back.'); await settle(450);
+  const t = document.querySelector('#toast.show'); if (!t) return { pass: false, why: 'no toast showing' };
+  const r = t.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  const pe = t.style.pointerEvents; t.style.pointerEvents = 'auto';   // pointer-events none hides it from elementFromPoint
+  const pts = [[.06, .5], [.5, .5], [.94, .5], [.5, .15], [.5, .85]].map(([x, y]) => [r.left + x * r.width, r.top + y * r.height]);
+  const hidden = pts.filter(([x, y]) => { const h = document.elementFromPoint(x, y); return !(h && (h === t || t.contains(h))); }).length;
+  t.style.pointerEvents = pe;
+  const vis = e => e.getClientRects().length && (!e.checkVisibility || e.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  const big = q => q.width * q.height > 0.85 * W * H;   // a backdrop: what is read is the card inside it
+  const layers = [];
+  for (const e of document.querySelectorAll(TRANSIENT + ',' + SHEET_PANELS)) { if (!vis(e) || e.contains(t)) continue;
+    if (e.matches(SHEET_PANELS) && !/^(absolute|fixed)$/.test(getComputedStyle(e).position)) continue;
+    const q = e.getBoundingClientRect(); if (!big(q)) { layers.push(e); continue; }
+    for (const c of e.children) if (vis(c) && !big(c.getBoundingClientRect())) layers.push(c); }
+  const nm = e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className ? '.' + e.className.split(/\s+/)[0] : '');
+  const over = layers.filter(e => { const q = e.getBoundingClientRect(); return q.left < r.right - 1 && q.right > r.left + 1 && q.top < r.bottom - 1 && q.bottom > r.top + 1; }).map(nm);
+  const inView = r.left >= 0 && r.top >= 0 && r.right <= W && r.bottom <= H;
+  return { pass: !hidden && !over.length && inView, W, hidden, over, inView, rect: [r.left, r.top, r.right, r.bottom].map(Math.round) };
 }

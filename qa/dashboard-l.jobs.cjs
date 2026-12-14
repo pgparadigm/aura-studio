@@ -24,4 +24,8 @@ module.exports = (job, V) => {
   DESKS.forEach(([w, vp]) => { pages(w, vp, w === '1440' ? 'base' : 'panel:sounds', 'browser'); pages(w, vp, 'base', 'studioArr'); });
   pages('1440', V.w1440, 'scrollbar:16', 'browser');
   PHONES.forEach(([w, vp]) => { pages(w, vp, 'ptab:sounds', 'browser'); pages(w, vp, 'ptab:aura', 'inspectHost'); });
+  // The toast, on every screen where something is open over the page (and on the first visit, with its tour card).
+  const toast = (w, vp, s, first) => job('l', 'toast@' + w + ':' + s, { file: 'l', vp, firstRun: !!first, steps: [{ fn: 'toastClear', args: [s] }] });
+  PHONES.forEach(([w, vp]) => { toast(w, vp, 'welcome', true); ['base', 'more', 'ask', 'create', 'export'].forEach(s => toast(w, vp, s)); });
+  DESKS.forEach(([w, vp]) => { toast(w, vp, 'welcome', true); ['base', 'ask', 'projmenu', 'create', 'export', 'tool:Settings', 'bpm'].forEach(s => toast(w, vp, s)); });
 };

@@ -96,6 +96,17 @@ module.exports = (job, V) => {
   n('n7PerformSectionLoop');
   n('n6MelodyIdeasApply', { audio: true });
   n('n6NoDuplicateFunctions');
+  n('n7NoEmDash');
+  n('n7ShortcutHints');
+  n('n7PhoneTabsFade@390', { vp: [390, 844], steps: [{ fn: 'n7PhoneTabsFade' }] });
+  n('n7DownloadsKept');
+  n('n7DeadMicRefused');
+  n('n7ExportListsOnce');
+  [['768', [768, 1024]], ['900', [900, 800]], ['1024', V.w1024], ['1100', [1100, 800]], ['1120', [1120, 800]], ['1180', [1180, 800]], ['1280', V.w1280], ['1440', V.w1440]].forEach(([w, vp]) => n('n7NameShown@' + w, { vp, steps: [{ fn: 'n7NameShown' }] }));
+  [['768', [768, 1024]], ['820', [820, 1180]], ['1024', V.w1024], ['1440', V.w1440]].forEach(([w, vp]) => n('n7StripsFade@' + w, { vp, steps: [{ fn: 'n7StripsFade' }] }));
+  [['768', [768, 1024]], ['820', [820, 1180]], ['1024', V.w1024], ['1280', V.w1280], ['1440', V.w1440]].forEach(([w, vp]) => n('n7ArrBarInside@' + w, { vp, steps: [{ fn: 'n7ArrBarInside' }] }));
+  [['768', [768, 1024]], ['820', [820, 1180]], ['1024', V.w1024], ['1280', V.w1280], ['1440', V.w1440], ['390', [390, 844]]].forEach(([w, vp]) => n('n7TabsOneLine@' + w, { vp, steps: [{ fn: 'n7TabsOneLine' }] }));
+  [['768', [768, 1024]], ['820', [820, 1180]], ['1024', V.w1024], ['1440', V.w1440], ['390', [390, 844]]].forEach(([w, vp]) => n('n7InspectorFits@' + w, { vp, steps: [{ fn: 'n7InspectorFits' }] }));
   // S8 (13.9.0-rc.6): the Sounds panel.
   n('n8PreviewPlays', { audio: true });
   n('n8CardApplies');
@@ -258,4 +269,10 @@ module.exports = (job, V) => {
   n('vl-vl6PianoHint@390', { vp: [390, 844], steps: [{ fn: 'vl6PianoHint' }] });
   n('vl-vl7RecSettings@1440', { steps: [{ fn: 'vl7RecSettings' }] });
   n('vl-vl7RecSettings@390', { vp: [390, 844], steps: [{ fn: 'vl7RecSettings' }] });
+  // Song tools open what they name (Architect, Transitions), at the desk widths where they live in the Shape panel
+  for (const [w, vp] of [['1440', V.w1440], ['1280', V.w1280], ['1024', V.w1024]]) for (const t of ['Architect', 'Transitions'])
+    n('vl-vl8SongToolLands:' + t + '@' + w, { vp, steps: [{ fn: 'vl8SongToolLands', args: [t] }] });
+  // and nothing of the card it opens sits under the drawer it came from
+  for (const [w, vp] of [['1440', V.w1440], ['1280', V.w1280], ['1024', V.w1024]]) for (const t of ['Architect', 'Transitions'])
+    n('vl-vl9SongToolClear:' + t + '@' + w, { vp, steps: [{ fn: 'vl9SongToolClear', args: [t] }] });
 };

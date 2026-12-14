@@ -178,7 +178,10 @@
   .slot.playing{outline:2px solid var(--amber);outline-offset:1px}
   .disabled{opacity:.4;pointer-events:none}
   .cue{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(8,10,20,.6);font-size:120px;font-weight:800;color:var(--silver-100);z-index:50;text-shadow:0 0 44px rgba(189,76,255,.65)}
-  .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);background:var(--panel2);border:1px solid var(--accent);color:var(--ink);padding:11px 18px;border-radius:12px;font-weight:600;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:60;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:528px}
+  /* rc.18: z-index above every layer (the tour card 71, menus 83-84, dialogs 90, sheets 92), so the toast's own words are
+     never cut; app.js toastPlace() keeps it off whatever of those is open. Width capped to the window on a phone. */
+  .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);background:var(--panel2);border:1px solid var(--accent);color:var(--ink);padding:11px 18px;border-radius:12px;font-weight:600;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:100;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:min(528px,calc(100vw - 32px));box-sizing:border-box}
+  .toast.lane{transform:translate(-50%,-12px)}
   .toast.show{opacity:1;transform:translate(-50%,0)}
   /* The toast's lane. Uncapped it grew to 50vw and landed on the Balance dock's channel
      labels and live meters — transient content over the only copy of persistent chrome.
@@ -301,6 +304,10 @@
   .mixfind .mfhead b{font:600 13px/18px var(--font-ui);color:var(--silver-100)}
   .mixfind .mfhead span{font:12px/16px var(--font-ui);color:var(--silver-300)}
   .mixfind .mfclose{margin-left:auto;min-height:28px;padding:2px 8px}
+  /* rc.18: what it is doing reads under its name ("Check my mix" / "Listening to your mix…"), not run on 10 px after it */
+  .mixfind .mfhead{flex-wrap:wrap;row-gap:2px}
+  .mixfind .mfhead #mfStatus{order:2;flex:1 1 100%}
+  .mixfind .mfhead #mfStatus:empty{display:none}
   .mflist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
   .mflist li{display:grid;grid-template-columns:1fr auto;column-gap:10px;align-items:center;padding:7px 9px;border-radius:8px;background:rgba(141,43,255,.08);border:1px solid rgba(201,192,209,.08)}
   .mflist li.sev-high{border-color:rgba(240,187,97,.45)}
@@ -339,6 +346,8 @@
   .loud .lim{font:600 11px/14px var(--font-ui);color:#F0BB61}
   .loud .tgt{font:500 11px/13px var(--font-ui);color:var(--silver-400)}
   .loud .lfile{font:600 11px/13px var(--font-ui);color:var(--silver-300)}
+  /* rc.18: the file and target lines are two lines by intent ("File: measured" / "after Stop"), never a wrap that strands a word */
+  .loud .lfile, .loud .tgt{white-space:pre-line}
   #mixer.compact .strip.master{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto 1fr auto auto;column-gap:6px;row-gap:2px;align-items:start}
   #mixer.compact .strip.master .nm{grid-column:1 / 3}
   #mixer.compact .strip.master .fz{grid-column:1;grid-row:2}
@@ -369,13 +378,19 @@
   #mixer.compact.vox-open .strip[data-g="double"],#mixer.compact.vox-open .strip[data-g="harmony"]{background:linear-gradient(180deg,#221a2e,#1a1424)}
   #mixer.compact:not(.fx-open) .fxrow{display:none}
   #mixer.compact .fxrow{margin-top:6px;padding-top:6px}
-  #mixer.compact .mixdetail{display:flex;align-items:center;gap:10px;margin-top:5px;padding:4px 4px 0;border-top:1px solid rgba(201,192,209,.08);min-width:0}
+  #mixer.compact .mixdetail{display:flex;align-items:center;gap:20px;margin-top:5px;padding:4px 4px 0;border-top:1px solid rgba(201,192,209,.08);min-width:0}
   .mixdetail .dname{font:600 12px/16px var(--font-ui);color:var(--silver-100);min-width:52px;white-space:nowrap}
   .mixdetail .dpick{display:none;gap:2px}
   .mixdetail.drums .dpick{display:flex}
   .mixdetail .dpick button{min-height:22px;padding:1px 6px;font-size:11px;border-radius:5px}
   .mixdetail .dpick button.on{border-color:var(--electric-violet,#8D2BFF);color:var(--silver-100)}
-  .mixdetail .dc{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:2px;flex:1 1 0;min-width:70px;max-width:150px}
+  /* rc.18: a control's value sits beside its own label ("Low 0.0 dB"), the slider under both. Label left and value right put
+     each value 13 px from the NEXT control's label and 100 px from its own, so the row read "C Low", "0.0 dB Mid". */
+  .mixdetail .dc{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:4px;flex:1 1 0;min-width:70px;max-width:150px}
+  .mixdetail .dc>.ctl-val{justify-self:start}
+  /* rc.18: a control is never narrower than its label and value side by side ("Reverb −30.9 dB" needs 105 px; at 768 it
+     had 83 and the value ran into "Delay"). The row still fits from 768 up; the phone's row wraps (below). */
+  .mixdetail .dc{min-width:max-content}
   .mixdetail .dc .lab{font:600 11px/14px var(--font-ui);color:var(--silver-400)}
   .mixdetail .dc .ctl{grid-column:1 / 3}
   .fxrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
@@ -567,7 +582,11 @@
   .wmore-opts{display:grid;gap:8px;margin-top:8px}
   .wclose{position:sticky;top:0;align-self:flex-end;display:inline-flex;align-items:center;justify-content:center;
     min-width:44px;min-height:44px;padding:0;font-size:14px;line-height:1;border-color:transparent;
-    color:var(--silver-300);z-index:2}
+    color:var(--silver-300);z-index:2;margin-bottom:-44px}
+  /* rc.18: the close button rode on its own 44px row, so every dialog opened on an empty band with a lone x over its
+     heading. It still sticks to the top while the card scrolls; the negative margin lets the heading share its row, and the
+     heading keeps clear of it. */
+  .wcard>.wclose~h2{padding-right:52px}
   .wclose:hover{color:var(--silver-100);border-color:var(--aura-border,rgba(201,192,209,.16))}
   /* The way out stays on screen while the card's own content scrolls under it. */
   /* 44px on phone: root still ships 40; the checklist's thumb target is the platform floor. */
@@ -1067,6 +1086,11 @@
   .projbtn{padding:0 10px;height:30px;font:600 11px/1 var(--font-display);letter-spacing:0;
     text-transform:none;color:var(--silver-300);white-space:nowrap}
   .projbtn[aria-expanded="true"]{color:var(--silver-100);border-color:rgba(201,192,209,.28)}
+  /* rc.18: where the bar has no room for the project's name (768), the Project button carries it; a long one ends in … */
+  .projbtn .pjname{display:none}
+  .xport.noname .projbtn .pjlabel{display:none}
+  .xport.noname .projbtn .pjname{display:inline-block; max-width:8em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom}
+  .xport.noname #projName{display:none}
   .projmenu{position:fixed;z-index:83;min-width:212px;padding:6px;border:1px solid rgba(201,192,209,.14);
     border-radius:12px;background:linear-gradient(180deg,var(--surface-2),var(--surface-0));
     box-shadow:0 24px 60px rgba(0,0,0,.7);display:flex;flex-direction:column;gap:2px}
@@ -2259,6 +2283,9 @@ body.shell .dockbar .dockmini .dm span,.dockmini .dm span{font-size:12px;line-he
    while the chip field scrolls. Measured at 320x568: the primary ends at y=343 of 568, which is
    what "one unmistakable primary action" has to mean on the smallest screen we support. */
 .wcard{max-height:calc(100vh - 32px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+/* rc.18: on a desk a dialog keeps 80px clear above and below, so a message (the toast) has somewhere to go that is not on
+   the dialog. The card scrolls inside itself as before. */
+@media (min-width:768px){ .wcard, .createcard{max-height:min(760px,calc(100vh - 160px))} }
 @media (max-width:600px){
   /* styles.css:408 already tried to shrink the emblem on small screens and has never once
      worked: .wlogo at styles.css:901 sets 72px and comes later, so it wins. Restated here,
@@ -2547,7 +2574,7 @@ body.has-take .vocroom #playTake{border-color:var(--violet-400);color:var(--silv
 /* ---- recording a performance: unmistakable, and never by colour alone ---- */
 body.performing .perfsec:first-child{border-color:#ff5c8a}
 body.performing #perfRec{color:#ffd9e4}
-body.performing #perfCard .refablbl::after{content:" — RECORDING";color:#ff5c8a;font-weight:700;
+body.performing #perfCard .refablbl::after{content:" · RECORDING";color:#ff5c8a;font-weight:700;
   letter-spacing:.10em}
 body.performing #perfCard{box-shadow:inset 0 0 0 2px rgba(255,92,138,.45);border-radius:12px}
 /* A locked control states its refusal in the cursor, the border and its title. */
@@ -3103,7 +3130,7 @@ body.shell:not(.guided) #soundsTitle{font:600 16px/1.2 var(--font-ui); color:var
 .feat-card .feat-thumb{width:44px; height:44px; border-radius:6px; display:block}
 .feat-card .feat-text{display:flex; flex-direction:column; gap:2px; min-width:0}
 .feat-card .feat-name{font:600 13px/1.25 var(--font-ui); color:var(--silver)}
-.feat-card .feat-tags{font:11px/1.3 var(--font-ui); color:var(--silver-muted)}
+.feat-card .feat-tags{font:11px/1.3 var(--font-ui); color:var(--silver-muted); white-space:pre-line}
 .feat-card .aud{grid-column:2; grid-row:1; align-self:center; width:28px; height:28px; padding:0; border:0; border-radius:50%;
   background:transparent; color:var(--silver); font-size:13px; cursor:pointer}
 .feat-card .aud:hover{background:rgba(141,43,255,.18)}
@@ -3121,6 +3148,10 @@ body.shell:not(.guided) #soundsTitle{font:600 16px/1.2 var(--font-ui); color:var
 .intent-card [hidden]{display:none}
 .snd-acts{display:flex; gap:8px}
 .snd-acts .ghost{flex:1; min-height:40px}
+/* rc.18: the two buttons share a row while both labels fit on one line, and otherwise each takes its own row; a label
+   never breaks ("Record sound" wrapped at 1512 and 1600, where the row was 233 px and the pair needs 243). */
+.snd-acts{flex-wrap:wrap}
+.snd-acts .ghost{flex:1 1 0; min-width:max-content; white-space:nowrap}
 .local-pill{margin:0; font:11px/1.3 var(--font-ui); color:var(--violet-muted)}
 /* S8: the column's foot: Local project (or the unsaved-take notice), below whatever scrolls above it. */
 .snd-foot{flex:none; margin-top:auto; padding:10px 14px; border-top:1px solid rgba(201,192,209,.08); background:var(--ns-panel)}
@@ -3360,6 +3391,13 @@ body.shell .dr-ask .askbtn, body.shell.dockopen .dr-ask .askbtn{position:static;
    drawer and takes nothing, so this stops at 1400. */
 @media (min-width:1400px) and (max-width:1499px){
   body.shell .app{grid-template-columns:clamp(190px,calc(17vw - 30px),290px) minmax(0,1fr) var(--insp-col,clamp(280px,20vw,360px))}
+  /* rc.18: what sits in that narrower column fits it rather than wrapping a word at a time. At 1440 a card's text had
+     83 px ("Deep · Movement" needs 92), the intention title 101 ("Project intention" needs 105), each button 90 with
+     "Record sound" needing 90 of text alone. */
+  .intent-card{padding:10px 9px}
+  .intent-card .ic-head{gap:4px}
+  .intent-card .ic-mark{width:16px; height:16px}
+  .intent-card #intentEdit{width:24px; height:24px; min-height:24px}
 }
 .dash-rail{gap:8px; padding:0}
 .dash-rail>.dr-block{padding:7px 10px; border:1px solid var(--ns-border,#2e2440); border-radius:var(--ns-radius,10px); background:rgba(0,0,0,.14)}
@@ -3377,6 +3415,10 @@ body.shell .dr-ask .askbtn, body.shell.dockopen .dr-ask .askbtn{position:static;
 .dash-rail .dr-guide{margin:0 0 6px}   /* rc.16 (Philip): Aura's guidance reads to its last word (it stopped at two lines, "Your voic…") */
 .dash-rail .dr-guide-acts{display:grid; grid-template-columns:1fr 1fr; gap:6px}
 .dash-rail .dr-guide-acts button{min-height:32px; padding:0 8px}
+/* rc.18: a column is never narrower than its longest label, so "One-step undo" (116 px) stays one line where half the
+   panel is 104 (1024) or 114 (1280); the other column gives the 2 to 12 px. */
+.dash-rail .dr-guide-acts{grid-template-columns:minmax(max-content,1fr) minmax(max-content,1fr)}
+.dash-rail .dr-guide-acts button{white-space:nowrap}
 /* rc.16 (Philip, 2026-11-06): Song tools breathe: each track as wide as its label (auto tracks still share the spare
    width), 8 px between them; Transitions touched its edges in thirds */
 .dash-rail .dr-tools{display:grid; grid-template-columns:repeat(3,auto); column-gap:8px; row-gap:6px; align-items:center}
@@ -3538,6 +3580,9 @@ body.shell:not(.guided) #studioArr .sa-lane-hd{position:sticky; left:9px; z-inde
 @media (min-width:1400px){ body.shell:not(.guided) #saShape{display:none} }
 body.shell:not(.guided) .sa-bar{position:sticky; left:0}
 .sa-title{margin:0 auto 0 0; font:600 15px/1.2 var(--font-ui); color:var(--silver)}
+/* rc.18: where the bar cannot hold everything on one row its last buttons take a second row, right-aligned; right-aligned
+   on one row, the overflow went off the left edge and cut the "A" of "Arrangement" (768). */
+body.shell:not(.guided) #saBar{flex-wrap:wrap; row-gap:6px}
 .sa-zoombox{display:inline-flex; align-items:center; gap:6px}
 .sa-zoombox input[type=range]{width:96px}
 .sa-zbtn{width:28px; height:28px; min-height:28px; padding:0; font-size:16px; line-height:1}
@@ -3573,6 +3618,16 @@ body.shell:not(.guided) #studioArr .sa-energy{margin-top:1px; margin-bottom:1px}
 .sa-lane{grid-template-columns:var(--sa-gutter) minmax(0,1fr)}
 /* The Voice group's fold, and Double and Harmony set in under Lead while it is open. */
 .sa-lane-hd .vfold{width:16px; height:22px; min-height:22px; margin-left:-4px; padding:0; border:0; background:transparent; color:var(--silver-muted); font-size:11px; flex:none}
+/* rc.18: the fold and expand arrows are drawn chevrons, 7 px, the size of the other chevrons in the app. The ▾ ▸ ◂ glyphs at
+   11 px drew a 4 px triangle that read as a speck. The glyph stays in the button for anything that reads its text. */
+.sa-lane-hd .vfold, .strip .grp-x{display:inline-flex; align-items:center; justify-content:center; color:var(--silver-300)}
+.sa-lane-hd .vfold::before, .strip .grp-x::before{content:''; width:6px; height:6px; box-sizing:border-box;
+  border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor}
+.sa-lane-hd .vfold[aria-expanded="true"]::before{transform:translateY(-2px) rotate(45deg)}
+.sa-lane-hd .vfold[aria-expanded="false"]::before, .strip .grp-x[aria-expanded="false"]::before{transform:translateX(-1px) rotate(-45deg)}
+.strip .grp-x[aria-expanded="true"]::before{transform:translateX(1px) rotate(135deg)}
+.strip .grp-x{width:16px; height:16px; padding:0}   /* the strip's head stays 16 px tall, as it was with the typed arrow */
+.sa-lane-hd .vfold:hover, .strip .grp-x:hover{color:var(--silver)}
 .sa-lane[data-lane="double"] .sa-lane-hd, .sa-lane[data-lane="harmony"] .sa-lane-hd{padding-left:22px}
 /* Compact heads, so the name keeps its room beside the fold, icon, lock, M, S and arm (Lead carries all of them). */
 #studioArr .sa-lane-hd{gap:4px; padding:0 6px}
@@ -3626,6 +3681,22 @@ body.shell:not(.guided) #studioArr .sa-energy{margin-top:1px; margin-bottom:1px}
 /* The dock's row: the editor tabs, and Mix check and Sources at its right end. */
 body.shell:not(.guided) #studioETabs{align-items:flex-end}
 #studioETabs .studio-etablist{display:flex; gap:2px; min-width:0}
+/* rc.18: each tab name stays on one line; where the row cannot hold them all (768 to 1023) it scrolls sideways, and the edge
+   it goes on past fades (more-l / more-r are kept by app.js). At 768 the names wrapped into "Beat / grid". */
+#studioETabs .etab{white-space:nowrap}
+/* rc.18: the mixer's channels, where they need more room than the panel (768, 820, the phone), fade at the edge they go on
+   past, as the tab row does, instead of cutting the loudness box through its words */
+#strips.more-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
+#strips.more-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent)}
+#strips.more-l.more-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
+@media (max-width:1023px){
+  body.shell:not(.guided):not(.phonedash) #studioETabs .studio-etablist{overflow-x:auto; scrollbar-width:none}
+  body.shell:not(.guided):not(.phonedash) #studioETabs .studio-etablist::-webkit-scrollbar{display:none}
+  body.shell:not(.guided):not(.phonedash) #studioETabs .etab{flex:none}
+  #studioETabs .studio-etablist.more-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
+  #studioETabs .studio-etablist.more-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent)}
+  #studioETabs .studio-etablist.more-l.more-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
+}
 #studioETabs .studio-etools{display:flex; align-items:center; gap:8px; margin-left:auto; padding:0 0 5px 12px; flex:none}
 .etool{display:inline-flex; align-items:center; gap:7px; min-height:30px; padding:4px 12px; border-radius:8px; white-space:nowrap;
   border:1px solid var(--ns-border, rgba(201,192,209,.18)); background:transparent; color:var(--silver,#E9E5EE); font:500 12.5px/1 var(--font-ui)}
@@ -3757,6 +3828,10 @@ body.beginner #exportX, body.beginner #export, body.beginner #drApply, body.begi
   body.shell.phonedash[data-ptab="mix"] #studioETabs{flex-wrap:wrap; overflow:visible; padding:4px 6px 0}
   body.shell.phonedash #studioETabs .studio-etablist{flex:1 1 100%; overflow-x:auto; scrollbar-width:none}
   body.shell.phonedash #studioETabs .etab{white-space:nowrap; flex:none}
+  /* rc.18: the edge the row goes on past fades over 28 px (more-l / more-r are kept by app.js as it scrolls) */
+  body.shell.phonedash #studioETabs .studio-etablist.more-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
+  body.shell.phonedash #studioETabs .studio-etablist.more-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent)}
+  body.shell.phonedash #studioETabs .studio-etablist.more-l.more-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
   body.shell.phonedash #studioETabs .studio-etools{margin-left:0; padding:6px 0; flex:1 1 100%; justify-content:flex-end}
 }
 @media (max-width:480px){
@@ -3929,6 +4004,14 @@ body.shell:not(.guided) #browser>.rbody{padding-bottom:24px}
 .feat-card .feat-text{flex:1 1 0}
 .feat-card .aud{flex:none}
 .feat-card .feat-wave{flex:0 0 calc(100% - 54px)}
+/* rc.18: in the narrower Sounds column of 1400 to 1499 (above), ▶ moves down beside the waveform it plays, so the words
+   have the card's width: "Deep · Movement" needs 92 px and had 83 at 1440, 76 at 1400, and less again when the Mac shows
+   a scroll bar. Here because the flex rules just above win. */
+@media (min-width:1400px) and (max-width:1499px){
+  .feat-card .feat-apply{flex:1 1 100%}
+  .feat-card .feat-wave{order:1; flex:1 1 0; width:auto; min-width:0}
+  .feat-card .aud{order:2}
+}
 .bpaths{display:flex; flex-direction:column}
 .bpath{display:flex; flex-direction:column; gap:2px}
 .vtile{display:flex; align-items:center}
