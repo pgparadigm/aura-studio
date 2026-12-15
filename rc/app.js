@@ -736,8 +736,9 @@
     const w0=win?win.from:0, wEnd=win?Math.min(win.to,dur):dur;
     // rc.12: a stem render asks for one stereo pair per channel that this render builds (buildBusses' own rule),
     // plus the reverb and delay returns, plus one last pair for the mix bus itself. An export asks for none.
-    const stemPlan=(opts&&opts.stems&&!win)?(()=>{ const ids=GROUPS.filter(G=>!G.lazy||voxHas(G.id)).map(G=>G.id).concat(['reverb','delay']);
-      return {ids, channels:2*(ids.length+1)}; })():null;
+    // rc.18: `stems:{only:[…]}` renders just those pairs and no mix pair (Save everything renders a few stems a pass).
+    const stemPlan=(opts&&opts.stems&&!win)?(()=>{ const all=stemIdsAll(), only=opts.stems.only, ids=only?all.filter(id=>only.includes(id)):all;
+      return {ids, mix:!only, channels:2*(ids.length+(only?0:1))}; })():null;
     const off=new OfflineAudioContext(stemPlan?stemPlan.channels:2, win?Math.ceil((wEnd-w0)*sr):Math.ceil(dur*sr), sr);
     const {master,bus}=buildBusses(off,+masterEl.value/100);
     // Check my mix listens through this very render: `tap` adds dead-end analyser taps and reads them. An
@@ -750,6 +751,10 @@
     // mix bus (high-pass, glue, air, limiter) is not in them; the limiter is taken off this render's output.
     let stemGains=null;
     if(stemPlan){ stemGains=[]; bus.limiter.disconnect(); off.destination.channelInterpretation='discrete';
+      // rc.18 (2026-12-14): a song kept as the track plays through its own chain wired straight to the output, outside the
+      // mix bus. Here the output is a bank of separate channels, so it landed in the first pair: since rc.15 stem-kick
+      // carried the whole beat (n7StemsLeaveKeptSong). The stems are the mix bus's parts; the kept song is its own file.
+      if(bus.sampleAs) bus.sampleAs.pan.disconnect();
       const merger=off.createChannelMerger(stemPlan.channels);
       const pair=(src,i,level)=>{ const g=off.createGain(); g.channelCount=2; g.channelCountMode='explicit'; g.channelInterpretation='speakers';
         g.gain.value=level?+masterEl.value/100:1; if(level) stemGains.push(g); src.connect(g);
@@ -760,7 +765,7 @@
         const n=bus.grp[id], out=n.an||n.pan;
         if(id==='sample'||VOX.some(v=>v.id===id)) return pair(out,i,true);
         const p=off.createBiquadFilter(); p.type='peaking'; p.frequency.value=3000; p.gain.value=-2.5; p.Q.value=1.2; out.connect(p); pair(p,i,true); });
-      pair(master, stemPlan.ids.length, false);    // `master` is the mix bus; its own gain IS the master level
+      if(stemPlan.mix) pair(master, stemPlan.ids.length, false);    // `master` is the mix bus; its own gain IS the master level
       merger.connect(off.destination); }
     bus.chords.gain.value=+chordVolEl.value/100; bus.bass.gain.value=+bassVolEl.value/100;
     // Kept performance moves are part of the song, so they belong in the file. Both kinds are applied
@@ -822,6 +827,11 @@
     // project renders exactly as the single take did (same nodes, same order).
     for(const v of VOX){ if(!voxHas(v.id)) continue;
       const vg=off.createGain(); vg.gain.value=+vocalVolEl.value/100; vg.connect(vocalChain(off,bus.voxIn[v.id]));
+      // rc.18 (2026-12-14): the chain rings on for about 0.1 s after the take ends, and WebKit cut that ring in about one
+      // render in six (Chromium never), with the take scheduled identically in cut and whole renders. A silent source
+      // feeding the chain for the whole render ends it, so the cause is taken to be WebKit switching the chain off once the
+      // take's source finished (inferred from the fix, not read in WebKit's code). Adding zero changes no sample.
+      { const keep=off.createConstantSource(); keep.offset.value=0; keep.connect(vg); keep.start(0); }
       // vocal reverb comes from each track's own channel strip send, so muting the channel kills it too
       // The SAME scheduler live playback uses. An unedited take resolves to one clip spanning the
       // whole buffer, which produces exactly the start(0, head) this line used to make by hand.
@@ -1040,6 +1050,24 @@
   // rc.12: stems, one stereo buffer per channel that is not silent, named for the file each becomes. The imported
   // reference is left out unless asked for, as in the rest of the complete export.
   const STEM_NAME={kick:'kick',snare:'snare',hats:'hats',bass:'bass',chords:'chords',melody:'melody',vocals:'lead-vocal',sample:'imported',double:'double-vocal',harmony:'harmony-vocal',reverb:'reverb-return',delay:'delay-return'};
+  // A stem render asks for one stereo pair per channel this render builds (buildBusses' own rule), then the reverb and
+  // delay returns.
+  function stemIdsAll(){ return GROUPS.filter(G=>!G.lazy||voxHas(G.id)).map(G=>G.id).concat(['reverb','delay']); }
+  // rc.18 (2026-12-14, the real iPhone): Save everything closed the page on an iPhone; Safari reloaded it, so nothing was
+  // written and nothing was said. Every stem came from one render holding two channels per stem and two for the mix (22
+  // channels, 756 MB for a song of three and a half minutes), and each stem was copied out again before its file was
+  // made; iOS ends a page at about 1.6 GB (measured on an iPhone 14 Pro with incompressible data). The render is
+  // deterministic (seeded noise and impulse), so the stems are rendered a few at a time, no pass larger than
+  // STEM_PASS_BYTES, and each file is written straight from the render's own channels. A finished file is a Blob, and a
+  // Blob is kept outside the page (6 GB of them held on the same phone, the page untouched), so only the pass counts.
+  const STEM_PASS_BYTES=128*1048576;
+  async function forEachStem(opts, fn){
+    const o=opts||{}, len=Math.ceil((await renderExportBuffer(null,{plan:true})).dur*44100);   // the stem render's own rate
+    const ids=stemIdsAll().filter(id=>id!=='sample'||o.includeImported), per=Math.max(1,Math.floor(STEM_PASS_BYTES/(2*4*len)));
+    for(let k=0;k<ids.length;k+=per){ const r=await renderExportBuffer(null,null,{stems:{only:ids.slice(k,k+per)}});
+      for(let i=0;i<r.stemIds.length;i++){ const chs=[r.getChannelData(2*i), r.getChannelData(2*i+1)]; let peak=0;
+        for(const d of chs) for(let j=0;j<d.length;j++){ const a=Math.abs(d[j]); if(a>peak) peak=a; }
+        if(peak===0) continue; await fn(STEM_NAME[r.stemIds[i]]||r.stemIds[i], chs, r.sampleRate); } } }
   async function renderStems(opts){
     const o=opts||{}, r=await renderExportBuffer(null,null,{stems:true}), len=r.length, sr=r.sampleRate, stems={}, names=[];
     const pairOf=i=>{ const b=new AudioBuffer({length:len, numberOfChannels:2, sampleRate:sr}); for(let c=0;c<2;c++) b.copyToChannel(r.getChannelData(2*i+c),c); return b; };
@@ -1049,12 +1077,12 @@
     const out={names, stems}; if(o.check) out.check=pairOf(r.stemIds.length); return out; }
   // 32-bit float WAV: a stem is taken before the limiter, so it may run past full scale; float keeps it, unclipped,
   // and keeps the stems adding up to the mix.
-  function encodeWavFloat(buffer){
-    const nCh=buffer.numberOfChannels, sr=buffer.sampleRate, n=buffer.length, v=new DataView(new ArrayBuffer(44+n*nCh*4));
+  function encodeWavFloat(buffer){ const ch=[]; for(let c=0;c<buffer.numberOfChannels;c++) ch.push(buffer.getChannelData(c)); return encodeWavFloatCh(ch, buffer.sampleRate); }
+  function encodeWavFloatCh(ch, sr){
+    const nCh=ch.length, n=ch[0].length, v=new DataView(new ArrayBuffer(44+n*nCh*4));
     const w=(o,s)=>{ for(let i=0;i<s.length;i++) v.setUint8(o+i,s.charCodeAt(i)); };
     w(0,'RIFF'); v.setUint32(4,36+n*nCh*4,true); w(8,'WAVE'); w(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,3,true); v.setUint16(22,nCh,true);
     v.setUint32(24,sr,true); v.setUint32(28,sr*nCh*4,true); v.setUint16(32,nCh*4,true); v.setUint16(34,32,true); w(36,'data'); v.setUint32(40,n*nCh*4,true);
-    const ch=[]; for(let c=0;c<nCh;c++) ch.push(buffer.getChannelData(c));
     let o=44; for(let i=0;i<n;i++) for(let c=0;c<nCh;c++){ v.setFloat32(o,ch[c][i],true); o+=4; }
     return v.buffer; }
   function encodeWav(buffer){
@@ -1083,6 +1111,9 @@
     if(html) recStatus.innerHTML=text; else recStatus.textContent=text;
     const why=vocalBuffer?'':'Record a take first';
     [playTakeBtn,clearTakeBtn].forEach(b=>{ if(b){ if(why) b.title=why; else b.removeAttribute('title'); } }); }
+  // rc.18 (2026-12-14, the real iPhone): the status line is hidden in the studio and on the phone, so a Record press that
+  // fails says why in a toast as well, or it says it to no one.
+  function recFail(text){ recSay('blocked',text); toast(text); }
   async function micPrecheck(force){
     if(!recStatus || (micPrechecked && !force)) return;
     if(recording || vocalBuffer) return;                   // a real take's status outranks this
@@ -1106,9 +1137,16 @@
   // arrive unevenly (a 10 ms gap after the first 10 ms, in the harness). A take started then began with a hole, and a punch-in's
   // part started on it. Record starts once a sample has arrived and 100 ms more have passed (a silent input still records:
   // at most 500 ms of waiting).
-  async function micWarm(){ if(!micAnalyser) return; const b=new Float32Array(micAnalyser.fftSize), t0=performance.now(); let heard=false;
-    while(!heard && performance.now()-t0<500){ micAnalyser.getFloatTimeDomainData(b); for(let i=0;i<b.length;i++) if(b[i]!==0){ heard=true; break; } if(!heard) await new Promise(r=>setTimeout(r,10)); }
-    if(heard) await new Promise(r=>setTimeout(r,100)); }
+  // rc.18 (2026-12-14, the real iPhone): says whether any sound arrived. Over iPhone Mirroring iOS gives the page a live,
+  // unmuted microphone that sends nothing but exact zeros (a probe on the phone: 0 non-zero samples in 4 s), so the track's
+  // own state cannot tell. A working microphone can start silent: Chromium's synthetic one is exact zeros for its first
+  // ~512 ms (measured), and a Bluetooth headset can take a second or two to bring its microphone up, so the wait is 3 s.
+  // It ends at the first sample that is not zero, so a working microphone waits no longer than it did.
+  const MIC_WARM_MS=3000;
+  async function micWarm(){ if(!micAnalyser) return true; const b=new Float32Array(micAnalyser.fftSize), t0=performance.now(); let heard=false;
+    while(!heard && performance.now()-t0<MIC_WARM_MS){ micAnalyser.getFloatTimeDomainData(b); for(let i=0;i<b.length;i++) if(b[i]!==0){ heard=true; break; } if(!heard) await new Promise(r=>setTimeout(r,10)); }
+    if(heard) await new Promise(r=>setTimeout(r,100));
+    return heard; }
   // rc.18 CHECK MY TIMING. Aura plays 8 clicks (3 kHz, 4 ms, 250 ms apart) straight to the output, the microphone hears them
   // through the lossless capture, and each is found by a matched filter. The round trip is the median of (heard - played);
   // the microphone's side is that minus the output latency read now, kept for this microphone and used for every take it
@@ -1150,7 +1188,7 @@
   async function ensureMic(){
     if(micStream&&micTrackDead(micStream)) releaseMic();   // a kept stream the system has since taken back is asked for again
     if(micStream) return true;
-    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ recSay('blocked','Recording is not supported in this browser'); return false; }
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ recFail('Recording is not supported in this browser'); return false; }
     try{ micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}}); }
     catch(e){
       const n=e&&e.name;
@@ -1276,12 +1314,14 @@
     // only at Stop ("That take could not be read"; 2026-12-07, the clock 0 at Record and 0 at Stop). Say it now instead.
     if(ac.state!=='running'){ try{ await Promise.race([ac.resume(), new Promise(r=>setTimeout(r,1500))]); }catch(e){}
       if(ac.state!=='running'){ releaseMic(); const m='Aura’s sound did not start, so nothing would be recorded. Press Record again.'; recSay('blocked',m); toast(m); return; } }
-    await micWarm();          // rc.18: the microphone's sound is arriving, steadily, before the take starts
+    // rc.18: the microphone's sound is arriving, steadily, before the take starts; one that sends only exact zeros is
+    // refused here, in words the singer sees (a toast: the record status line is hidden in the studio and on the phone)
+    if(!(await micWarm())){ releaseMic(); recSay('blocked',MIC_DEAD_MSG); toast(MIC_DEAD_MSG); return; }
     recMicDelay=micDelay();   // rc.18: the microphone that sings this take
-    if(!window.MediaRecorder){ recSay('blocked','Recording is not supported in this browser'); return; }
+    if(!window.MediaRecorder){ releaseMic(); recFail('Recording is not supported in this browser'); return; }
     recChunks=[]; const mime=pickMime();
     try{ mediaRecorder=new MediaRecorder(micStream, mime?{mimeType:mime}:undefined); }
-    catch(e){ recSay('blocked','The recorder failed to start. Press Record to try again.'); return; }
+    catch(e){ releaseMic(); recFail('The recorder failed to start. Press Record to try again.'); return; }
     mediaRecorder.ondataavailable=e=>{ if(e.data&&e.data.size) recChunks.push(e.data); };
     mediaRecorder.onstop=onRecStop;
     recording=true; recTarget=voxActive; recBtn.classList.add('on'); recBtn.textContent='■ Stop'; syncRecUI(true);
@@ -1307,10 +1347,10 @@
     const cap=capStopP?await capStopP:null; capStopP=null;   // rc.17: the lossless capture first, while the mic is still attached
     releaseMic();   // free the device + clear the browser recording indicator; re-acquired on next take
     const head=musicZeroTime-recStartTime, target=recTarget;   // where musical-0 sits inside the recorder's take; the armed track
-    if(!recChunks.length && !cap){ recSay('blocked','Nothing was captured. Check your input level, then press Record again.'); return; }
+    if(!recChunks.length && !cap){ recFail('Nothing was captured. Check your input level, then press Record again.'); return; }
     if(!cap){ lastAlign={src:'rec', why:'no lossless capture', cap:Object.assign({},capDiag)}; let lossy=null;
       if(recChunks.length){ try{ lossy=voxMono(await ac.decodeAudioData(await new Blob(recChunks,{type:recChunks[0].type||'audio/webm'}).arrayBuffer())); }catch(e){ console.warn('Aura: the recorder take could not be read', e); } }
-      if(!lossy){ recSay('blocked','That take could not be read. Press Record to try again.'); return; }
+      if(!lossy){ recFail('That take could not be read. Press Record to try again.'); return; }
       return acceptTakeBuffer(lossy, head, target, 'compressed: the uncompressed recording did not arrive', 'rec'); }
     // rc.18: the capture's own clock places the take: its sample 0 sounded at context time cap.t0, so musical zero is
     // musicZeroTime - t0 into it. (rc.17 matched it to the recorder's take, whose start is not tied to the audio clock: on
@@ -1349,7 +1389,7 @@
     // picked the next track while this decodes (Lead, then straight to Double): the take goes where it was sung.
     const id=target||voxActive; let buf;
     try{ const arr=await blob.arrayBuffer(); buf=voxMono(await ac.decodeAudioData(arr.slice(0))); }   // rc.14: a new take is mono
-    catch(e){ recSay('blocked','That take could not be read. Press Record to try again.'); console.error(e); return false; }
+    catch(e){ recFail('That take could not be read. Press Record to try again.'); console.error(e); return false; }
     return acceptTakeBuffer(buf, headSec, id, null, 'file', lat); }
   // rc.17: a take as audio, from the lossless capture, the recorder or a file. `note` says on the take line when it is compressed.
   async function acceptTakeBuffer(buf, headSec, target, note, src, lat){
@@ -3351,6 +3391,7 @@
 
   // The whole bundle. Sequential rather than parallel: each render is an OfflineAudioContext and
   // firing them together stalls the audio thread.
+  async function masterWavBlob(){ return new Blob([encodeWav(await renderExportBuffer())], { type: 'audio/wav' }); }
   async function exportCompleteProject(opts){
     const o = opts || {};
     const stamp = (projName || 'aura-project').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'aura-project';
@@ -3369,11 +3410,9 @@
     emit('project.aura', await buildProjectBlob(projName || 'Untitled', false, 1), 'application/json');
     voxMarkFiled(id => (voxEditGen[id] || 0) === (gen[id] || 0));   // rc.12: that file carries these takes as they are now
     // 2. the master
-    const master = await renderExportBuffer();
-    emit('master.wav', new Blob([encodeWav(master)], { type: 'audio/wav' }), 'audio/wav');
+    emit('master.wav', await masterWavBlob(), 'audio/wav');   // rc.18: its render is let go once the file is made
     // 2b. rc.12: stems — each channel's part of the mix, every vocal track its own file (32-bit float, before the master processing)
-    const st = await renderStems({ includeImported: !!o.includeImported });
-    st.names.forEach(n => emit('stem-' + n + '.wav', new Blob([encodeWavFloat(st.stems[n])], { type: 'audio/wav' }), 'audio/wav'));
+    await forEachStem({ includeImported: !!o.includeImported }, (n, chs, sr) => emit('stem-' + n + '.wav', new Blob([encodeWavFloatCh(chs, sr)], { type: 'audio/wav' }), 'audio/wav'));   // rc.18: a few a pass
     // 2c. rc.17: the hand-off, one dry file per vocal track (renderDryTrack), 24-bit at the take's own rate, from bar 1,
     // the song's length. take-*.wav (each track's whole recording, every pass end to end, rc.12 to rc.16) is no longer
     // written: it lined up nowhere. The recording itself, every pass, is inside project.aura.
@@ -5253,6 +5292,10 @@
     if (ex) ex.addEventListener('click', function () {
       ex.disabled = true;
       var was = ex.textContent; ex.textContent = 'Writing the files…';
+      // rc.18 (2026-12-14): this button is hidden in every layout, so its label said nothing to anyone. Writing takes a
+      // while (17.7 s for a 200 s take in WebKit on a Mac, longer on a phone): the toast says so, and stays until the
+      // message that it is done or did not finish takes its place.
+      toast('Writing the files… This can take a minute. Aura says when they are ready.', 3600000);
       exportCompleteProject({ bundle: perFilePrompts(navigator.userAgent, navigator.platform, navigator.maxTouchPoints) }).then(function (res) {
         // rc.18: a phone is handed one .zip; it says so, and where the folder comes from.
         if (res.bundle) { toast('One .zip, ' + res.bundle.name + ', holds all ' + res.files.length + ' files' + (madeBeatHere() ? ', your beat among them' : '') + '. Tap Download, then open it in Files: it becomes a folder.', 7000); return; }
@@ -10973,7 +11016,9 @@
   // ■ is pressable while something plays or the position is past the start (it stops and goes back to the start).
   function paintStopX(){ const x=document.getElementById('stopX'); if(x) x.disabled=!playing&&!recording&&step===0&&slotIndex===0; }
   document.getElementById('modeSeg').addEventListener('click',e=>{ const b=e.target.closest('button[data-mode]'); if(!b) return; mode=b.dataset.mode; paintModeControls(); if(playing){ step=0; slotIndex=0; } });
-  playBtn.addEventListener('click',()=> playing?stop():start(false));
+  // rc.18 (2026-12-14, the real iPhone): during a take this button reads Stop and, on the phone, it is the only stop in the
+  // dock; it ends the take (which stops the music too), as the separate stop button does, not the music alone.
+  playBtn.addEventListener('click',()=> recording?stopRecording():playing?stop():start(false));
   recBtn.addEventListener('click',()=> recording?stopRecording():startRecording());
   playTakeBtn.addEventListener('click',()=> playing?stop():playTake());
   clearTakeBtn.addEventListener('click',clearTake);
@@ -15142,7 +15187,12 @@
     // what the speakers get: the master after its limiter, the singer's own beat (its as-is path bypasses the master),
     // and Check my timing's clicks
     loopbackStream(d){ ensureCtx(); const dl=ac.createDelay(1); dl.delayTime.value=Math.max(0,+d||0); const m=ac.createMediaStreamDestination();
-      [liveBus&&liveBus.limiter, liveBus&&liveBus.sampleAsAn, clickBus()].forEach(n=>{ if(n) n.connect(dl); }); dl.connect(m); return m.stream; },
+      [liveBus&&liveBus.limiter, liveBus&&liveBus.sampleAsAn, clickBus()].forEach(n=>{ if(n) n.connect(dl); }); dl.connect(m);
+      // rc.18 (2026-12-14): a microphone in a room is never digital silence, and Record now refuses one that is (the
+      // iPhone's over iPhone Mirroring). This stands for speakers heard by a microphone, so it carries a floor: a constant
+      // 6e-5, about -84 dBFS, two steps of 16-bit, straight into the stream (no hop, so no change to any timing).
+      { const fl=ac.createConstantSource(); fl.offset.value=6e-5; fl.connect(m); fl.start(); }
+      return m.stream; },
     async renderDry(id){ const plan=await renderExportBuffer(null,{plan:true}); return renderDryTrack(id, plan.dur); },
     // rc.15: what is sounding now on the live graph, in dBFS: 'beat' (a song kept as it is), 'master', or a channel id
     liveDb(id){ const b=liveBus; if(!b) return null; const an=id==='master'?b.masterAn:id==='beat'?b.sampleAsAn:(b.grp&&b.grp[id]&&b.grp[id].an); if(!an) return null;

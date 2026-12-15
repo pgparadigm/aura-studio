@@ -492,8 +492,19 @@ async function exportGraph(render = () => S().renderExport()) {
     .forEach(([C, ks]) => ks.forEach(k => setter(C.prototype, k, offNode)));
   let rendered = null;
   try { rendered = await render(); } finally { restore.reverse().forEach(f => f()); }
-  return { lines: log.length, key: await sha16(asIsSetAside(log).join('\n')), sampleRate: rendered.sampleRate, length: rendered.length };
+  return { lines: log.length, key: await sha16(asIsSetAside(silentFeedSetAside(log)).join('\n')), sampleRate: rendered.sampleRate, length: rendered.length };
 }
+// rc.18 (2026-12-14): a silent source feeds each vocal track's chain for the whole render, because WebKit cut the chain's
+// ring in about one render in six once the take's source had finished (n7VocalTailKept). It adds zero to every sample.
+// A ConstantSourceNode is set aside only when every line that names it is exactly: made, offset 0, connected to one
+// gain, started at 0. Any other offset, connection, automation or stop leaves it in the key, as does any other node.
+function silentFeedSetAside(log) {
+  const ids = [...new Set(log.flatMap(l => l.match(/\bConstantSourceNode#\d+\b/g) || []))], drop = new Set();
+  for (const id of ids) { const own = log.map((l, i) => [l, i]).filter(([l]) => new RegExp('\\b' + id + '\\b').test(l));
+    const ok = own.length === 4 && own.some(([l]) => l === 'createConstantSource ' + id + ' ()') && own.some(([l]) => l === id + '.offset=0')
+      && own.some(([l]) => new RegExp('^connect ' + id + ' GainNode#\\d+$').test(l)) && own.some(([l]) => l === id + '.start(0)');
+    if (ok) own.forEach(([, i]) => drop.add(i)); }
+  return log.filter((l, i) => !drop.has(i)); }
 // The kept song's own route (Philip, 2026-11-03: "Allow only that route"). A song kept as the track goes straight to the
 // output through its own chain: a level, a low shelf, a mid peak, a high shelf and a panner, the only panner wired to
 // the output itself. That chain and its one connection are set aside, the song's source is read as connected to its

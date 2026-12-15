@@ -220,7 +220,95 @@ a sweep and read on screenshots.
 - **Gate** on a snapshot of this tree, 2026-12-14 10:20 to 12:12: Chromium 724/724, WebKit 722/724 (e12RealRecord and
   cl13MicRawApplied NOT RUN: WebKit has no synthetic microphone). n7DownloadsKept gained the save's message after the
   snapshot; alone, 1/1 in each engine.
-- **Not established:** any of this on the iPhone (iPhone Mirroring is not working; Philip, 2026-12-13: skip it); a
+- **Found on the iPhone, fixed** (2026-12-14, an iPhone 14 Pro on iOS 18.7, driven over iPhone Mirroring, build 1ae579c):
+  - **A microphone that sends only silence is refused at Record.** Over iPhone Mirroring iOS gives the page a microphone
+    that is live, not muted and enabled, and sends nothing but exact zeros (a probe on the phone: 0 non-zero samples in
+    4 s, no mute or end event), so n7DeadMicRefused never fired: Aura counted in, recorded three minutes and kept a
+    silent take, and said nothing. Record now waits up to 3 s for a sample that is not zero (a working microphone can
+    start silent: Chromium's synthetic one is zeros for its first 512 ms, measured; a Bluetooth headset can take a second or two), and without one it says the
+    microphone is sending no sound and lets it go (n7SilentMicRefused).
+  - **Stop ends a take.** During a take the Play button reads Stop, and on the phone it is the only stop in the dock;
+    it stopped the music and left the take recording with the microphone held (n7PlayStopEndsTake).
+  - **A Record press that fails says why where it can be seen.** The record status line is hidden in the studio and on
+    the phone, so "Nothing was captured", "That take could not be read", "Recording is not supported" and "The
+    recorder failed to start" were said to no one; they are toasts as well now, and a recorder that will not start
+    lets the microphone go (n7RecordFailSaid).
+  - **Save everything works on an iPhone.** iOS closed the page each time and Safari reloaded it, so nothing was written
+    and nothing was said (the link's log: a full reload seconds after each press, twice). The phone ends a page at
+    about 1.6 GB (a probe holding random data was closed at 1,550 MB) but held 6 GB of Blobs with the page untouched,
+    so what counts is the work in hand: every stem came from one render of two channels per stem plus the mix, 756 MB
+    for a song of three and a half minutes, and each stem was copied out again. The stems are now rendered a few at a
+    time, no pass over 128 MB, each file written straight from the render: the largest render for that song is 68.7 MB,
+    and in Chromium the stems still add up to the mix within 2.2e-7 (n7SaveEverythingBounded).
+  - **Save everything says it is working.** It takes a while (for a 200 s take in WebKit on the Mac, 11.8 s before the
+    bounded passes and 17.7 s after; longer on a phone), and the only thing that said so was the label of a button that
+    is hidden in every layout: every sample taken while it worked found nothing on screen. A toast now says "Writing the
+    files… This can take a minute. Aura says when they are ready." from the tap until the message that it is done or
+    did not finish takes its place (n7SaveEverythingSaysWorking at 1440, 1280 and 390).
+  - **Found on the way, in WebKit:** a vocal track's chain rings on for about 0.1 s after its take ends, and WebKit cut
+    that ring in about one render in six (3 of 20 on a 200 s take; 12 of 24 on a 60 s one; in 1ae579c as well;
+    Chromium never). The take was scheduled identically in cut and whole renders; a silent source feeding each vocal
+    chain for the whole render (it adds zero to every sample) ends the cut, so the cause is taken to be WebKit switching
+    the chain off once the take's source finished. That is inferred from what fixed it, not read in WebKit's code
+    (n7VocalTailKept: red 3 and 9 of 12 renders cut; then 36 of 36 with the ring). Changed on purpose: e2ExportGraph,
+    which holds the export's graph to f304607's, failed on it (the project with a take), so its instrument sets aside a
+    ConstantSourceNode only when every line naming it is exactly made, offset 0, one connection to a gain, started at 0
+    (`silentFeedSetAside`), renumbering the rest as before. Three deliberate breaks, an offset of 1e-6, a second
+    connection and a stop, each still fail it.
+- **Found by the gate on these fixes, fixed** (2026-12-14/15, WebKit, each pinned by running the check on the build
+  before and after each change):
+  - **A song kept as the track leaked into a stem.** It plays through its own chain wired straight to the output,
+    outside the mix bus; in a stem render the output is a bank of separate channels, so it landed in the first pair.
+    Since rc.15 stem-kick carried the whole beat; rendered a few stems a pass, the first stem of every pass did (with a
+    made beat and no take: kick, bass and a lead-vocal stem with no vocal, 170 MB of .zip where 55.8 MB is right). A
+    stem render now takes that chain off the output (n7StemsLeaveKeptSong: red, the stems off the mix by 0.89 in the
+    joint render and 2.66 in Save everything, both engines; green, 0). mt18ZipOutlivesThePrompt failed on it. Not
+    covered: a kept song together with Aura's own channels playing (a made beat silences them); and a stem of the kept
+    song itself, which Save everything never asks for (it writes the beat as its own file).
+  - **Changed on purpose: the test loopback carries a noise floor.** rmic-r1Consistent, rmic-r4Check and
+    mt-mt7RecordOver press Record with nothing playing, and the loopback (Aura's own output, standing for speakers heard
+    by a microphone) was then exact zeros (0 non-zero samples in 1.5 s, both engines), so the silent-microphone refusal
+    refused it. A microphone in a room is never digital silence (taken as given: no test opens a real one), so the
+    hook adds a constant 6e-5, about -84 dBFS, two steps of 16-bit, straight into its stream with no extra hop. All
+    three pass in both engines, as do the other loopback checks (r12ClickOwnWindow, h2cAlignRule) and r4Refused.
+  - **Found: the WebKit the checks run in cannot read a Blob over about 100 MB** (100 MB reads, 104 MB fails with "The
+    I/O read operation failed", a plain Blob or a .zip alike; Chromium reads 400 MB). mt18 passes at 55.8 MB. A real
+    song's .zip is several hundred MB; whether Safari on an iPhone can read and download one is not established (no
+    documented limit was found; WebKit's known failures are at 4 GB).
+- **Gate on the final tree** (`results/2026-12-15-rc18-gate-final`, a frozen snapshot, every check in both engines,
+  00:27 to 02:19): WebKit 731 of 733 (e12RealRecord and cl13MicRawApplied not run: no synthetic microphone in WebKit),
+  Chromium 729 of 733. The Mac's sound output changed during the run, from its speakers at 44.1 kHz to Bluetooth
+  headphones at 48 kHz with 0.17 s of output delay (the gate's own results show WebKit's mt7 at 44.1 kHz and
+  Chromium's at 48 kHz). All four Chromium failures came after that, and each was run again at both rates (the test
+  browser's audio forced to 44.1 or 48 kHz):
+  - **n6ImportAsItIs and cp11LoudBeatNoClip fail at 48 kHz in both engines, and on 1ae579c alike** (see below).
+    Forced to 44.1 kHz both pass in both engines (n6's null -93.4 dB in Chromium, -90.3 in WebKit).
+  - **n7VocalTailKept, changed on purpose.** It installs its tone through a test hook, which places a take as one
+    from before rc.18 is placed: earlier by the output's delay. The headphones' 0.17 s is longer than the ring the
+    check measures, so the ending fell at 59.895 s on that alone. The check now pins the delay to 0, as the other
+    timing checks do. It passes in both engines with the headphones' delay live, and on this tree with the
+    keep-alive taken out it still fails in WebKit, 2 runs of 2 (endings 59.98 and 60.08). An imported vocal file
+    is not placed this way: its pass's timing is 0.
+  - **mt7RecordOver, measured, not changed.** It records through the loopback in real time. At 48 kHz with the
+    headphones: Chromium 7 of 7 alone on this tree, and once on 1ae579c (the gate's failure was one render quantum,
+    2.7 ms, against a limit of 1 ms);
+    WebKit 12 of 14, both failures the first run after launch: once Check my timing refused ("the clicks disagree
+    by 3.4 ms", which is it working), once the take was shorter than 3.62 s (worked out from the pass rule; its length
+    was not reported then). It reports the take's length now. In the gates run on the Mac's speakers it passed.
+- **Found at 48 kHz, not fixed (Philip's call):** a song is read at the rate the device plays at. An iPhone, AirPods
+  and most audio interfaces play at 48 kHz, and the export is 44.1 kHz unless 48 is asked for. So there a 44.1 kHz
+  song kept as it is is resampled twice and is no longer the file sample for sample: against the file, correlation
+  0.9985 and a null of -25 dB, where the Mac's speakers give -93 dB. Whether anyone can hear it is not established.
+  The same file also reads at a different tempo per device (a 100 BPM test song: 101.8 at 44.1 kHz, 100.8 at 48).
+  The read predates rc.18 (1ae579c fails the same). The suite never saw it: it runs at whatever rate the Mac's
+  output runs at, which has always been its speakers' 44.1 kHz.
+- **On the iPhone** (2026-12-14, over iPhone Mirroring, an iPhone 14 Pro on iOS 18.7): the dock's Export wrote
+  aura-studio-song-with-vocals.wav (38 MB, in Safari's Downloads); the Export panel lays out whole; on the build with
+  the bounded stems, Save everything ran past two minutes with the page alive, where 1ae579c was closed within seconds,
+  twice. Then mirroring froze, and the page loaded again at 22:46:55, 15 minutes after the tap; why is not known.
+- **Not established:** on the iPhone, that Save everything's .zip downloads and opens in Files as a folder; Save the
+  beat; the Record refusal and the "Writing the files…" message on the phone itself (both proven only in the test
+  browsers); a sung take; what the 22:46:55 reload was. Also: a
   muted track (WebKit's test build cannot mute one; only an ended one is tested); Ctrl+S labels on a non-Mac browser;
   the items read on screenshots; at 1400 px with a 16 px scroll bar the intention card's title still wraps.
 

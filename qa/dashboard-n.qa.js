@@ -1128,6 +1128,130 @@ export async function n7DeadMicRefused() { await settle(300); const md = navigat
   const st = document.querySelector('[data-state]#recStatus') || document.getElementById('recStatus'), msg = st ? st.textContent.trim() : '';
   const said = /microphone/i.test(msg) && /no sound|not sending|stopped|another app/i.test(msg);
   return { pass: !sawOn && S().voxBuffer(id) === before && said, showedRecording: sawOn, keptSomething: S().voxBuffer(id) !== before, message: msg.slice(0, 200) }; }
+// rc.18 (2026-12-14, the real iPhone): over iPhone Mirroring iOS gives the page a microphone track that is live, not
+// muted and enabled, and sends nothing but exact zeros (a probe on the phone: 0 non-zero samples in 4 s, no mute or end
+// event). Aura counted in, recorded for three minutes and kept a silent take, and said nothing. A microphone whose sound
+// is all exact zeros is refused at Record, in words the singer can see (the toast: the record status line is hidden in
+// the studio and on the phone), and let go.
+export async function n7SilentMicRefused() { await settle(300); const md = navigator.mediaDevices, orig = md.getUserMedia; let given = null;
+  md.getUserMedia = async () => { const ac = window.__auraVocal.audioContext(), d = ac.createMediaStreamDestination(); given = d.stream; return d.stream; };
+  const id = 'vocals', before = S().voxBuffer(id), c = $('countin'); if (c && c.checked) c.click();
+  let sawOn = false, toasted = ''; const r = $('recX'), t = $('toast'), mo = new MutationObserver(() => { if (r.classList.contains('on') || document.body.classList.contains('recording-now')) sawOn = true;
+    if (t && t.classList.contains('show') && /microphone/i.test(t.textContent)) toasted = t.textContent.trim(); });
+  mo.observe(r, { attributes: true }); mo.observe(document.body, { attributes: true }); if (t) mo.observe(t, { attributes: true, childList: true, characterData: true, subtree: true });
+  try { S().voxSelect(id); r.click(); await settle(4000); if (r.classList.contains('on')) { r.click(); await settle(1500); } }
+  finally { md.getUserMedia = orig; mo.disconnect(); }
+  const tr = given && given.getAudioTracks()[0], released = !!tr && tr.readyState === 'ended';
+  const said = /microphone/i.test(toasted) && /no sound|not sending|another app/i.test(toasted);
+  return { pass: !!given && !sawOn && S().voxBuffer(id) === before && said && released, asked: !!given, showedRecording: sawOn, keptSomething: S().voxBuffer(id) !== before, released, seen: toasted.slice(0, 200) }; }
+// rc.18 (2026-12-14, the real iPhone): during a take the transport's Play button reads Stop, and on the phone it is the
+// only stop in the dock (the separate stop button is not there). Pressing it stopped the music and left the take
+// recording, the microphone held, until record was pressed again. Stop during a take ends the take, keeps it, and lets the
+// microphone go, as the separate stop button does.
+export async function n7PlayStopEndsTake() { await settle(300); const put = cpFakeMic(600), md = navigator.mediaDevices, inner = md.getUserMedia; let given = null;
+  md.getUserMedia = async c => { const s = await inner(c); given = s; return s; };
+  const id = 'vocals', before = S().voxBuffer(id), r = $('recX'); let started = false, ended = false;
+  try { S().voxSelect(id); await cpRec(2); started = r.classList.contains('on'); $('play').click(); ended = await cpWait(() => !r.classList.contains('on') && S().voxBuffer(id) !== before, 12000); await settle(500); }
+  finally { md.getUserMedia = inner; put(); if (r.classList.contains('on')) { r.click(); await settle(1500); } }
+  const tr = given && given.getAudioTracks()[0], released = !!tr && tr.readyState === 'ended';
+  return { pass: started && ended && released, started, ended, kept: S().voxBuffer(id) !== before, released }; }
+// rc.18 (2026-12-14, the real iPhone): the record status line is hidden in the studio and on the phone, so a Record press
+// that failed and said why only there said it to no one. It says why where the singer can see it, and a microphone it
+// opened for the take is let go. Two failures, each forced: no microphone API at all, and a recorder that will not start.
+export async function n7RecordFailSaid() { await settle(300); const md = navigator.mediaDevices, gum = md.getUserMedia, MR = window.MediaRecorder, c = $('countin'), t = $('toast'), r = $('recX'); if (c && c.checked) c.click();
+  const press = async arrange => { const said = []; let stream = null; const mo = new MutationObserver(() => { if (t.classList.contains('show')) said.push(t.textContent.trim()); });
+    mo.observe(t, { attributes: true, childList: true, characterData: true, subtree: true });
+    try { arrange(s => { stream = s; }); r.click(); await settle(3500); if (r.classList.contains('on')) { r.click(); await settle(1500); } }
+    finally { mo.disconnect(); md.getUserMedia = gum; window.MediaRecorder = MR; }
+    return { said: [...new Set(said)].map(x => x.slice(0, 120)), released: stream ? stream.getAudioTracks()[0].readyState === 'ended' : null }; };
+  const tone = keep => { md.getUserMedia = async () => { const ac = window.__auraVocal.audioContext(), o = ac.createOscillator(), d = ac.createMediaStreamDestination(); o.connect(d); o.start(); keep(d.stream); return d.stream; }; };
+  const noMic = await press(() => { md.getUserMedia = undefined; });
+  const noRecorder = await press(keep => { tone(keep); window.MediaRecorder = function () { throw new Error('refused'); }; });
+  const ok1 = noMic.said.some(x => /not supported/i.test(x)), ok2 = noRecorder.said.some(x => /recorder failed to start/i.test(x)) && noRecorder.released === true;
+  return { pass: ok1 && ok2, noMic, noRecorder }; }
+// rc.18 (2026-12-14, the real iPhone): Save everything closed the page on an iPhone (iOS ends a page at about 1.6 GB,
+// measured there; Safari reloaded it, so nothing was written and nothing was said). Every stem came from one render
+// holding two channels per stem and two for the mix, 22 channels for the whole song, and each stem was copied out again
+// before its file was made. For a song of three and a half minutes, Save everything asks for no render larger than
+// 160 MB, and the stems it writes still add up to the mix sample for sample (checked against the one-pass render).
+// That sum is checked in Chromium, where renders of one project are bit-stable. In WebKit they are not: the synth parts
+// differ by up to 4e-5 run to run (and a vocal's ring could be cut, which n7VocalTailKept holds), so there the check is
+// the size and the set of stems.
+export async function n7SaveEverythingBounded() { await settle(300);
+  const b = await import('./dashboard-b.qa.js'); await b.loadDemoArrangement(); await settle(300);
+  const sr = window.__auraVocal.audioContext().sampleRate, secs = 200, tk = new AudioBuffer({ length: sr * secs, numberOfChannels: 1, sampleRate: sr }), d = tk.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = 0.2 * Math.sin(2 * Math.PI * 220 * i / sr) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 0.5 * i / sr));
+  S().voxSelect('vocals'); S().takeInstall(tk, 0); await settle(400);
+  const OAC = window.OfflineAudioContext; let most = 0, renders = 0, cap = null, err = null;
+  window.OfflineAudioContext = class extends OAC { constructor(a, n, r) { super(a, n, r); const ch = typeof a === 'object' ? a.numberOfChannels : a, len = typeof a === 'object' ? a.length : n; renders++; most = Math.max(most, ch * len * 4); } };
+  try { cap = await S().completeExportCapture(); } catch (e) { err = String(e).slice(0, 200); } finally { window.OfflineAudioContext = OAC; }
+  if (!cap) return { pass: false, err };
+  const f32 = async blob => { const ab = await blob.arrayBuffer(), v = new DataView(ab); let o = 12;
+    while (o + 8 <= ab.byteLength) { const id = String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3)), sz = v.getUint32(o + 4, true);
+      if (id === 'data') return new Float32Array(ab, o + 8, sz / 4); o += 8 + sz + (sz & 1); } return null; };
+  const names = Object.keys(cap.files).filter(n => /^stem-.+\.wav$/.test(n)).sort(), stems = [];
+  for (const n of names) stems.push(await f32(cap.files[n]));
+  const chk = (await S().renderStems({ check: true })).check, L = chk.getChannelData(0), R = chk.getChannelData(1); let maxDiff = 0, frames = 0;
+  if (stems.every(x => x && x.length === 2 * L.length)) { frames = L.length;
+    for (let i = 0; i < L.length; i++) for (let c = 0; c < 2; c++) { let sum = 0; for (const x of stems) sum += x[2 * i + c]; const e = Math.abs(sum - (c ? R : L)[i]); if (e > maxDiff) maxDiff = e; } }
+  else maxDiff = Infinity;
+  const mostMB = +(most / 1048576).toFixed(1), exact = /Chrome\//.test(navigator.userAgent);
+  return { pass: mostMB <= 160 && frames > sr * secs * 0.9 && names.length >= 3 && (!exact || maxDiff < 1e-5), exactChecked: exact, largestRenderMB: mostMB, renders, stems: names.length, songSec: +(frames / (chk.sampleRate || 1)).toFixed(1), sumVsMixMaxDiff: maxDiff === Infinity ? 'lengths differ' : +maxDiff.toExponential(2) }; }
+// rc.18 (2026-12-14): a vocal track's own chain rings on for about 0.1 s after its take ends. In WebKit that ring was cut
+// in about one render in six (3 of 20 measured, a 200 s take, before this change and in 1ae579c alike): once the take's
+// source had finished, WebKit could switch the chain off before the ring was out. Chromium never did. One project
+// renders one ending: twelve renders of the same take, every one with the ring. The device's delay is pinned to 0: a take
+// installed here is placed as a take from before rc.18 is, earlier by the output's delay, and a Bluetooth output's
+// (0.17 s, measured 2026-12-15) is longer than the ring, so the ending fell short of the take's end on that alone.
+export async function n7VocalTailKept() { await settle(300);
+  const b = await import('./dashboard-b.qa.js'); await b.loadDemoArrangement(); await settle(300); S().micDelaySet(0); S().latOverride(0);
+  const sr = window.__auraVocal.audioContext().sampleRate, secs = 60, tk = new AudioBuffer({ length: sr * secs, numberOfChannels: 1, sampleRate: sr }), d = tk.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = 0.2 * Math.sin(2 * Math.PI * 220 * i / sr);
+  S().voxSelect('vocals'); S().takeInstall(tk, 0); await settle(400);
+  const lastNz = x => { for (let i = x.length - 1; i >= 0; i--) if (x[i] !== 0) return i; return -1; }, ends = [];
+  for (let k = 0; k < 12; k++) { const r = await S().renderStems({ check: true }), lv = r.stems['lead-vocal']; ends.push(lv ? +(lastNz(lv.getChannelData(0)) / lv.sampleRate).toFixed(4) : null); }
+  const kinds = [...new Set(ends)]; S().micDelaySet(null); S().latOverride(null);
+  return { pass: kinds.length === 1 && kinds[0] > secs, endings: kinds, cut: ends.filter(e => e !== Math.max(...ends)).length }; }
+// rc.18 (2026-12-14, found by the gate): a song kept as the track (a beat Aura made, or an imported song kept whole) plays
+// through its own chain wired straight to the output, outside the mix bus. In a stem render the output is a bank of
+// separate channels, so that chain landed in the first pair: since rc.15 stem-kick carried the whole beat, and with the
+// stems rendered a few a pass, the first stem of every pass did (kick, bass and a lead-vocal stem with no vocal). The
+// stems are each channel's part of the mix bus, so they add up to it, in the joint render and in Save everything.
+export async function n7StemsLeaveKeptSong() { await settle(300);
+  if (!await mtMake({ feel: 'dreamy', bpm: 130, key: 5 })) return { pass: false, why: 'the beat was not made' };
+  const f32 = async blob => { const ab = await blob.arrayBuffer(), v = new DataView(ab); let o = 12;
+    while (o + 8 <= ab.byteLength) { const id = String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3)), sz = v.getUint32(o + 4, true);
+      if (id === 'data') return new Float32Array(ab, o + 8, sz / 4); o += 8 + sz + (sz & 1); } return null; };
+  const worst = (L, R, parts) => { let m = 0; for (let i = 0; i < L.length; i++) for (let c = 0; c < 2; c++) { let s = 0; for (const x of parts) s += x(i, c); const e = Math.abs(s - (c ? R : L)[i]); if (e > m) m = e; } return m; };
+  const joint = await S().renderStems({ check: true }), L = joint.check.getChannelData(0), R = joint.check.getChannelData(1);
+  const jointDiff = worst(L, R, joint.names.map(n => { const b = joint.stems[n]; return (i, c) => b.getChannelData(c)[i]; }));
+  const cap = await S().completeExportCapture(), names = Object.keys(cap.files).filter(n => /^stem-.+\.wav$/.test(n)).sort(), saved = [];
+  for (const n of names) { const x = await f32(cap.files[n]); if (!x || x.length !== 2 * L.length) return { pass: false, why: n + ' is not the song\'s length', names }; saved.push((i, c) => x[2 * i + c]); }
+  const saveDiff = worst(L, R, saved), beat = Object.keys(cap.files).some(n => /^Aura beat .*\.wav$/.test(n)), r6 = x => +x.toExponential(2);
+  return { pass: jointDiff < 1e-4 && saveDiff < 1e-3 && beat, jointStems: joint.names, savedStems: names, jointSumVsMix: r6(jointDiff), savedSumVsMix: r6(saveDiff), beatFileWritten: beat }; }
+// rc.18 (2026-12-14): Save everything takes a while (17.7 s for a 200 s take in WebKit on the Mac; longer on a phone), and
+// the only thing that said so was the label of a button that is hidden in every layout, so the screen said nothing
+// until the end. Tapped from Export as…, it says it is writing at once and keeps saying so until it says it is done.
+export async function n7SaveEverythingSaysWorking() { await settle(300);
+  const b = await import('./dashboard-b.qa.js'); await b.loadDemoArrangement(); await settle(300);
+  const sr = window.__auraVocal.audioContext().sampleRate, secs = 60, tk = new AudioBuffer({ length: sr * secs, numberOfChannels: 1, sampleRate: sr }), d = tk.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = 0.2 * Math.sin(2 * Math.PI * 220 * i / sr);
+  S().voxSelect('vocals'); S().takeInstall(tk, 0); await settle(400);
+  const phone = innerWidth < 481; if (phone) { $('mMore').click(); await settle(400); } else { ($('projMenuBtn') || $('projX')).click(); await settle(300); }
+  const xp = [...document.querySelectorAll(phone ? '.msrow' : '#projmenu .projmi')].find(e => /export as/i.test(e.textContent));
+  if (!xp) return { pass: false, why: 'no Export as… in the menu' }; xp.click(); await settle(400);
+  if (!$('xpPanel') || $('xpPanel').hidden || !shown($('xpAll'))) return { pass: false, why: 'Export as… showed no Save everything' };
+  const orig = HTMLAnchorElement.prototype.click, files = [];
+  HTMLAnchorElement.prototype.click = function () { if (this.download) { files.push(this.download); return; } return orig.apply(this, arguments); };
+  const ex = $('exportAll'), t = $('toast'), said = () => (t && t.classList.contains('show') && shown(t)) ? t.textContent.trim() : '';
+  const samples = []; let doneMs = null;
+  try { const t0 = performance.now(); $('xpAll').click(); await settle(200);
+    while (performance.now() - t0 < 120000) { const busy = !!(ex && ex.disabled); samples.push({ ms: Math.round(performance.now() - t0), busy, said: said().slice(0, 90) });
+      if (!busy) { doneMs = Math.round(performance.now() - t0); break; } await settle(700); }
+  } finally { HTMLAnchorElement.prototype.click = orig; }
+  const working = samples.filter(x => x.busy), end = samples[samples.length - 1] || {};
+  const pass = working.length >= 3 && working.every(x => /writing/i.test(x.said)) && !end.busy && /^Wrote \d+ files/.test(end.said) && files.length > 5;
+  return { pass, W: innerWidth, doneMs, files: files.length, first: working[0] || null, silent: working.filter(x => !/writing/i.test(x.said)).length, of: working.length, end: end.said }; }
 // rc.18: the complete export lists each file it wrote once. Asked to include the controller mappings, it listed
 // controller-mappings.json twice (in the README and in what it reports), because the file was counted when written and
 // again just after.
@@ -3412,7 +3536,7 @@ export async function mt7RecordOver() {
   S().latOverride(null);
   // the clip begins at its transport's start (Aura's lead-in before the start point) and holds bar 41 onward
   const clipOk = clip.at <= bar41 && clip.at > bar41 - 0.5 && clip.at + (clip.to - clip.from) >= bar41 + 3.5;
-  return { pass: !!check && check.ok === true && clipOk && Math.abs(takeLag) <= sr * 0.001 && masterLag === 0, check, clipAt: +clip.at.toFixed(5), bar41: +bar41.toFixed(5),
+  return { pass: !!check && check.ok === true && clipOk && Math.abs(takeLag) <= sr * 0.001 && masterLag === 0, check, clipOk, clipAt: +clip.at.toFixed(5), clipSec: +(clip.to - clip.from).toFixed(5), bar41: +bar41.toFixed(5),
     takeLagSamples: takeLag, takeLagMs: +(takeLag / sr * 1000).toFixed(3), masterLagSamples: masterLag, rates: { dry: sr, master: msr } }; }
 // mt8. Save the beat, from the project menu (the More sheet on a phone): absent until the song's beat is one Aura made;
 // then it writes the exact bytes Aura plays, under the beat's name, as a 48 kHz, stereo, 24-bit PCM WAV; and bar 1 is

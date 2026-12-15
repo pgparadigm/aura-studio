@@ -101,6 +101,13 @@ module.exports = (job, V) => {
   n('n7PhoneTabsFade@390', { vp: [390, 844], steps: [{ fn: 'n7PhoneTabsFade' }] });
   n('n7DownloadsKept');
   n('n7DeadMicRefused');
+  n('n7SilentMicRefused');
+  n('n7PlayStopEndsTake');
+  n('n7RecordFailSaid');
+  n('n7SaveEverythingBounded');
+  n('n7VocalTailKept');
+  each('n7SaveEverythingSaysWorking');
+  n('n7StemsLeaveKeptSong');
   n('n7ExportListsOnce');
   [['768', [768, 1024]], ['900', [900, 800]], ['1024', V.w1024], ['1100', [1100, 800]], ['1120', [1120, 800]], ['1180', [1180, 800]], ['1280', V.w1280], ['1440', V.w1440]].forEach(([w, vp]) => n('n7NameShown@' + w, { vp, steps: [{ fn: 'n7NameShown' }] }));
   [['768', [768, 1024]], ['820', [820, 1180]], ['1024', V.w1024], ['1440', V.w1440]].forEach(([w, vp]) => n('n7StripsFade@' + w, { vp, steps: [{ fn: 'n7StripsFade' }] }));
