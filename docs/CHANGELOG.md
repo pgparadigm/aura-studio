@@ -383,6 +383,14 @@ a sweep and read on screenshots.
 - **e13StopNoFreeze watches a full second** from Stop. WebKit's test build draws about 30 frames a second, and at 48 kHz
   Stop saved in about 300 ms, so the 300 ms it watched after saw 19 to 21 frames and failed its 20-frame floor 4 runs in
   6, the slowest frame 49 to 82 ms against the 200 ms limit. The limit is unchanged (6 of 6 after, 32 frames).
+- **Check my timing takes clicks that disagree by one audio block** (Philip, 2026-12-15: "whatever you think, do it").
+  It refused when its eight clicks disagreed by over 2 ms, and sound moves in blocks of 128 samples (2.9 ms at 44.1 kHz,
+  2.7 at 48), so one click heard a block late was refused as if unheard, with "Turn your speakers up": WebKit, about 1
+  run in 7 of the loopback check ("the clicks disagree by 2.9 ms"; "3.4 ms" at 48 kHz). The limit is 2 ms and one
+  block now; the round trip is still the median, which one late click does not move. r13OneBlock, red first in both
+  engines (one block late refused at both rates), feeds the verdict eight readings: a block late is taken at both rates,
+  while past the limit, a click taken for its neighbour (250 ms) and five clicks heard are still refused. r12 in WebKit,
+  10 runs after: 10 of 10, one of them a block late (2.902 ms), which failed before. The spec says so (step 3).
 - **On the iPhone** (2026-12-14, over iPhone Mirroring, an iPhone 14 Pro on iOS 18.7): the dock's Export wrote
   aura-studio-song-with-vocals.wav (38 MB, in Safari's Downloads); the Export panel lays out whole; on the build with
   the bounded stems, Save everything ran past two minutes with the page alive, where 1ae579c was closed within seconds,

@@ -40,9 +40,13 @@ trap waits for its own spec after this.
    takes the round trip as the median of (heard - scheduled). The microphone delay is that minus the output latency
    read at the time. It is kept on this device per microphone (`aura-mic-delay`, keyed by the input's device id) and
    used for every take from that microphone. It is refused, with the reason said on the line, when fewer than 6 clicks
-   are heard, when they disagree by more than 2 ms, or when the delay is outside 0 to 300 ms ("Turn your speakers up, or
-   hold your headphones to the microphone, then try again."). Until a microphone has been checked, Aura uses 37.5 ms,
-   measured here (Chrome, MacBook Pro built-in microphone, 2026-11-07).
+   are heard, when they disagree by more than 2 ms and one audio block (128 samples: 2.9 ms at 44.1 kHz, 2.7 at 48), or
+   when the delay is outside 0 to 300 ms ("Turn your speakers up, or hold your headphones to the microphone, then try
+   again."). Until a microphone has been checked, Aura uses 37.5 ms, measured here (Chrome, MacBook Pro built-in
+   microphone, 2026-11-07).
+   *Changed 2026-12-15, Philip: "whatever you think, do it".* It was 2 ms alone. Sound moves in 128-sample blocks, and in
+   WebKit one click heard a block late (2.9 ms) was refused as if unheard, about 1 run in 7 of the loopback check. The
+   round trip is the median, which one late click does not move (r13).
 4. **No hole at the start of a take.** After the microphone opens, Record waits until the microphone's audio is
    reaching Aura (a non-zero sample on the input analyser; at most 500 ms) before the transport and the capture start.
    As a second line, exact zeros at the very start of a capture (under 200 ms) are dropped and `t0` moves by the same

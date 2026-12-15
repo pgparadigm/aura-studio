@@ -3632,6 +3632,22 @@ export async function r12ClickOwnWindow() {
   // 15 ms: a stream's own blocks move the reading, in 2.9 ms steps in WebKit and by up to 10 ms in Chromium (2026-12-11:
   // 33.2 against 43.2 ms once in 15 runs; at 5 ms the check failed 1 run in 10 on this build and on ffc5e35 alike).
   return { pass: !!plain && plain.ok === true && !!ramped && ramped.ok === true && Math.abs(ramped.rt - plain.rt) <= 0.015, plain, ramped }; }
+// r13. Check my timing takes clicks that disagree by one audio block. A browser moves sound in blocks of 128 samples (2.9
+// ms at 44.1 kHz, 2.7 at 48), so one click heard a block later than the rest is how the audio moves, not a click heard
+// wrong; the 2 ms rule refused it and told the singer to turn the speakers up (WebKit, 2 runs in about 14 on 2026-12-15:
+// "the clicks disagree by 2.9 ms"; "3.4 ms" at 48 kHz). Philip, 2026-12-15: "whatever you think, do it". The verdict is
+// fed eight readings (the round trip 60 ms, the output 10 ms) at both rates: one click a block late is taken and keeps
+// the middle reading; past 2 ms and a block, a click taken for its neighbour (250 ms out), and five clicks still refused.
+export async function r13OneBlock() {
+  await settle(200); if (!S().timingVerdict) return { pass: false, why: 'no timingVerdict hook' };
+  const rows = [44100, 48000].map(sr => { const blk = 128 / sr, base = Array(8).fill(0.06), late = (d, n = 1) => base.map((v, i) => i < n ? v + d : v);
+    const v = { oneBlock: S().timingVerdict(late(blk), 0.01, sr), oneBlockTwo: S().timingVerdict(late(blk, 2), 0.01, sr),
+      past: S().timingVerdict(late(0.002 + blk + 0.0002), 0.01, sr), neighbour: S().timingVerdict(late(0.25), 0.01, sr),
+      five: S().timingVerdict(base.slice(0, 5), 0.01, sr) };
+    const ok = v.oneBlock.ok === true && Math.abs(v.oneBlock.rt - 0.06) < 1e-9 && Math.abs(v.oneBlock.md - 0.05) < 1e-9 && v.oneBlockTwo.ok === true
+      && v.past.ok === false && /disagree/.test(v.past.why) && v.neighbour.ok === false && v.five.ok === false && /heard 5 of 8/.test(v.five.why);
+    return { sr, ok, said: Object.fromEntries(Object.entries(v).map(([k, r]) => [k, r.ok ? 'ok' : r.why])) }; });
+  return { pass: rows.every(r => r.ok), rows }; }
 // ---------------------------------------------------------------------------------------------------------------------
 // rc.18 — Make a beat: Aura's own melodic trap (docs/superpowers/specs/2026-11-08-melodic-trap-design.md). Ids start mt-.
 const G = () => window.AuraBeatGen;

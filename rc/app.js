@@ -1150,7 +1150,7 @@
   // rc.18 CHECK MY TIMING. Aura plays 8 clicks (3 kHz, 4 ms, 250 ms apart) straight to the output, the microphone hears them
   // through the lossless capture, and each is found by a matched filter. The round trip is the median of (heard - played);
   // the microphone's side is that minus the output latency read now, kept for this microphone and used for every take it
-  // sings. Refused, with what to do, when under 6 clicks are heard, they disagree by over 2 ms, or the delay is not 0-300 ms.
+  // sings. Refused, with what to do, when under 6 clicks are heard, they disagree by over 2 ms and one audio block, or the delay is not 0-300 ms.
   async function timingCheck(){
     const say=t=>{ const el=document.getElementById('timingSay'); if(el) el.textContent=t; };
     if(recording) return {ok:false, why:'recording'};
@@ -1175,12 +1175,19 @@
     for(const t of ts){ const a=Math.max(0,Math.round((t-cap.t0)*sr)), b=Math.min(x.length-L, a+Math.round(CLICK_WIN*sr)); let best=-1, bi=-1, sum=0, n=0;
       for(let i=a;i<b;i++){ let v=0; for(let j=0;j<L;j++) v+=x[i+j]*tpl[j]; v=Math.abs(v); sum+=v; n++; if(v>best){ best=v; bi=i; } }
       if(n && bi>=0 && best>8*(sum/n)) rts.push(cap.t0+bi/sr-t); }
-    if(rts.length<6) return fail('heard '+rts.length+' of '+N);
+    const v=timingVerdict(rts, outNow, sr, N); if(!v.ok) return fail(v.why);
+    micDelayKeep(v.md, dev); say('Timing set: takes from this microphone are placed '+Math.round(v.rt*1000)+' ms earlier, to match what you heard.');
+    return {ok:true, rt:+v.rt.toFixed(5), micDelay:+v.md.toFixed(5), heard:rts.length, spreadMs:+(v.spread*1000).toFixed(3), dev}; }
+  // The check's verdict on what it heard, by the rule alone (rts: each click's round trip, s; outNow: the output latency read
+  // now, s; sr: the context's rate), so it can be proved without a microphone (r13).
+  function timingVerdict(rts, outNow, sr, N=8){
+    if(rts.length<6) return {ok:false, why:'heard '+rts.length+' of '+N};
     const srt=rts.slice().sort((p,q)=>p-q), rt=srt[srt.length>>1], spread=srt[srt.length-1]-srt[0], md=rt-outNow;
-    if(spread>0.002) return fail('the clicks disagree by '+(spread*1000).toFixed(1)+' ms');
-    if(!(md>=0&&md<=0.3)) return fail('a delay of '+(md*1000).toFixed(1)+' ms is out of range');
-    micDelayKeep(md, dev); say('Timing set: takes from this microphone are placed '+Math.round(rt*1000)+' ms earlier, to match what you heard.');
-    return {ok:true, rt:+rt.toFixed(5), micDelay:+md.toFixed(5), heard:rts.length, spreadMs:+(spread*1000).toFixed(3), dev}; }
+    // rc.18 (Philip, 2026-12-15: "whatever you think, do it"): 2 ms and one audio block. Sound moves in blocks of 128
+    // samples (2.9 ms at 44.1 kHz), so a click heard one block late is the audio's step, not a click heard wrong (r13).
+    if(spread>0.002+128/sr) return {ok:false, why:'the clicks disagree by '+(spread*1000).toFixed(1)+' ms', rt, md, spread};
+    if(!(md>=0&&md<=0.3)) return {ok:false, why:'a delay of '+(md*1000).toFixed(1)+' ms is out of range', rt, md, spread};
+    return {ok:true, rt, md, spread}; }
   // rc.18: a microphone track that can send no sound: ended, or muted by the system (iOS mutes it while another app, a
   // call or iPhone Mirroring holds the microphone). Aura showed recording on one and kept a silent take (2026-12-09).
   const MIC_DEAD_MSG='The microphone is sending no sound. Another app may be using it (on an iPhone, a call or iPhone Mirroring can hold it). Close that, then press Record again.';
@@ -10688,7 +10695,7 @@
     if(st.en && st.en.w && Object.keys(st.en.w).length) return 5;
     return (hasLow||hasVar||hasPerf||hasGroove||hasLyrics||hasIntent||hasEnergy) ? 3 : 2;
   }
-  const APP_VERSION='13.9.0-rc.17';       // semantic app version — the build that wrote the file
+  const APP_VERSION='13.9.0-rc.18';       // semantic app version — the build that wrote the file
   const INTERNAL_STATE_VERSION=13;  // compact-state migration counter (autosave / share links)
   function newProjectId(){ try{ if(crypto&&crypto.randomUUID) return crypto.randomUUID(); }catch(e){} return makeProjectId(); }
   // The `encoding` block documents the compact nested representations that stay positional
@@ -15246,6 +15253,7 @@
     micDelay(){ return micDelay(); },
     latOverride(s){ latTest=(s==null?null:+s); return outLat(); },
     timingCheck(){ return timingCheck(); },
+    timingVerdict(rts, outNow, sr){ return timingVerdict(rts.slice(), +outNow, +sr); },   // r13
     // what the speakers get: the master after its limiter, the singer's own beat (its as-is path bypasses the master),
     // and Check my timing's clicks
     loopbackStream(d){ ensureCtx(); const dl=ac.createDelay(1); dl.delayTime.value=Math.max(0,+d||0); const m=ac.createMediaStreamDestination();

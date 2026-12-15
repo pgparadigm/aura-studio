@@ -257,6 +257,7 @@ module.exports = (job, V) => {
   n('rmic-r10CaptureLate', { steps: [{ fn: 'r10CaptureLate' }] });
   n('rmic-r11SoundStarts', { steps: [{ fn: 'r11SoundStarts' }] });
   n('rmic-r12ClickOwnWindow', { firstRun: true, steps: [{ fn: 'r12ClickOwnWindow' }] });
+  n('rmic-r13OneBlock', { steps: [{ fn: 'r13OneBlock' }] });
   n('rmic-r4Check', { firstRun: true, steps: [{ fn: 'r4Check' }] });
   n('rmic-r4Refused', { firstRun: true, steps: [{ fn: 'r4Refused' }] });
   // rc.18 — Make a beat, Aura's own melodic trap (ids start mt-)
