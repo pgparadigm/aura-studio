@@ -295,13 +295,39 @@ a sweep and read on screenshots.
     WebKit 12 of 14, both failures the first run after launch: once Check my timing refused ("the clicks disagree
     by 3.4 ms", which is it working), once the take was shorter than 3.62 s (worked out from the pass rule; its length
     was not reported then). It reports the take's length now. In the gates run on the Mac's speakers it passed.
-- **Found at 48 kHz, not fixed (Philip's call):** a song is read at the rate the device plays at. An iPhone, AirPods
+- **Found at 48 kHz, then fixed on Philip's word (2026-12-15):** a song was read at the rate the device plays at. An iPhone, AirPods
   and most audio interfaces play at 48 kHz, and the export is 44.1 kHz unless 48 is asked for. So there a 44.1 kHz
   song kept as it is is resampled twice and is no longer the file sample for sample: against the file, correlation
   0.9985 and a null of -25 dB, where the Mac's speakers give -93 dB. Whether anyone can hear it is not established.
   The same file also reads at a different tempo per device (a 100 BPM test song: 101.8 at 44.1 kHz, 100.8 at 48).
   The read predates rc.18 (1ae579c fails the same). The suite never saw it: it runs at whatever rate the Mac's
   output runs at, which has always been its speakers' 44.1 kHz.
+  **The fix:** an imported song is decoded at its own rate, read from its header (WAV and RF64, AIFF, FLAC, MP3, M4A,
+  MP4 and MOV, Ogg, WebM), on an OfflineAudioContext at that rate; playing it resamples live, as any buffer is. Only
+  44.1 and 48 kHz are taken, the two rates Aura exports at: a file at any other rate is resampled on the way out
+  whichever way it is read, and a lower reading can be an HE-AAC file's core rate, which read as the rate would cut its
+  top octave. A header Aura cannot read keeps the old path. MP3 is read only from three frames in a row, each where the
+  one before says it ends: the first reading took the commonest header in the first 64 KB and read random bytes as
+  44.1 or 48 kHz 28 times in 200 (0 now). The song's card says 44.1 kHz, where it said 44. An imported **vocal** file
+  is still read at the device's rate: read at its own, a punch-in recorded at 48 kHz would be resampled to 44.1 to join
+  it, so that one is Philip's call. Now n6ImportAsItIs and cp11LoudBeatNoClip pass at 48 kHz in both engines (null
+  -93.4 dB in Chromium, -90.3 in WebKit, as at 44.1), and the test song reads 101.8 BPM at both rates.
+  Checks, each red first in both engines, each at 44.1 and 48 kHz: n6OwnRateMp3, n6OwnRateMp3Tagged (a 120 KB tag of
+  headers for the other rate: with the tag skip taken out it fails), n6OwnRateFlac (a FLAC built in the check),
+  n6OwnRateM4a (Aura's own AAC, which is 44.1 kHz, so it runs only on a 48 kHz page: with the MP4 reading taken out it
+  fails in both engines), n6RateReader (17 headers built in the check, three of them noise: with the Ogg reading taken
+  out its two Ogg rows fail).
+  The runner takes `--sr <rate>`, which pins every page's AudioContext to that rate (OfflineAudioContext is left alone),
+  and the gate is run at 44.1 and at 48 kHz.
+- **On the iPhone, 2026-12-15** (919f513 over iPhone Mirroring, the same iPhone 14 Pro): Record refused with the
+  microphone held by Mirroring, and said why; Save the beat wrote the made beat (48 kHz, 24-bit) and said to put it at
+  bar 1; Export wrote the song; **Save everything finished**: one .zip, 142 MB, in Files' Downloads, read on the Mac
+  from iCloud Drive: 11 files, every CRC good, the beat, the dry vocal (48 kHz, 24-bit) and the master each as written.
+  The .zip of the night before (825 MB, written before 919f513) holds nine stems with one SHA-256 between them: each is
+  the whole beat, the stem leak fixed in 919f513. Today's holds none, which is right for that project (Aura's parts
+  out, a silent take: every channel is silence, and the beat is its own file). Found there: its README still explained
+  stem-*.wav. **Fixed:** the README explains stems and dry vocals only when the folder holds them
+  (n7ReadmeOnlyWhatIsThere: red in both engines, the demo with no take and a made beat both said both; green).
 - **On the iPhone** (2026-12-14, over iPhone Mirroring, an iPhone 14 Pro on iOS 18.7): the dock's Export wrote
   aura-studio-song-with-vocals.wav (38 MB, in Safari's Downloads); the Export panel lays out whole; on the build with
   the bounded stems, Save everything ran past two minutes with the page alive, where 1ae579c was closed within seconds,

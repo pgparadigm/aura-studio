@@ -6,7 +6,7 @@
 // job names. The checks themselves run inside the page, against the shipped /rc/ build.
 //
 //   node qa/run.cjs [--engines chromium,webkit] [--jobs a,b,c,d,e,gate] [--only <job id substring>]
-//                   [--base <url>] [--out <file.json>]
+//                   [--base <url>] [--out <file.json>] [--sr 44100|48000]
 //
 // --base defaults to a static server this script starts on 127.0.0.1 over the repository root, so
 // /rc/ and /qa/ are served side by side. Pass the live site's root to check the published build.
@@ -42,6 +42,11 @@ if (argv.includes('--snapshot')) {
 const BASE_ROOT = arg('base-root', '');
 // --rc-root serves /rc/ for the jobs from another directory (a mutated copy, for mutation testing).
 const RC_ROOT = arg('rc-root', '');
+// --sr pins the rate every page's AudioContext runs at (rc.18, 2026-12-15). Without it a page runs at whatever the Mac's
+// output device runs at: one gate changed rate halfway through when the output moved to 48 kHz headphones, and a check
+// written at the speakers' 44.1 kHz never met the 48 kHz every iPhone runs at. OfflineAudioContext is left alone.
+const SR = +arg('sr', 0) || 0;
+if (SR) console.log('every page\'s AudioContext runs at ' + SR + ' Hz');
 
 const V = { phone: [375, 812], w1024: [1024, 768], w1280: [1280, 800], w1440: [1440, 900] };
 // One job = one fresh context. `steps` run in order; `{reload:true}` reloads the page keeping storage.
@@ -167,6 +172,8 @@ async function runJob(browser, base, j) {
   if (!j.firstRun) await ctx.addInitScript(() => { try {
     if (localStorage.getItem('aura-seen') === null) localStorage.setItem('aura-seen', '1');
     if (localStorage.getItem('aura-mode') === null) localStorage.setItem('aura-mode', 'studio'); } catch (e) {} });
+  if (SR) await ctx.addInitScript(sr => { for (const k of ['AudioContext', 'webkitAudioContext']) { const O = window[k]; if (!O) continue;
+    window[k] = class extends O { constructor(o) { super(Object.assign({}, o || {}, { sampleRate: sr })); } }; } }, SR);
   const page = await ctx.newPage();
   const errors = [], external = [];
   page.on('pageerror', e => errors.push(String(e).slice(0, 300)));
@@ -303,6 +310,6 @@ async function runJob(browser, base, j) {
     error: v.results.filter(r => r.status === 'ERROR').length, notRun: v.results.filter(r => r.status === 'NOT RUN').length,
     external: v.results.reduce((n, r) => n + r.external.length, 0), total: v.results.length }]));
   console.log('\nSUMMARY ' + JSON.stringify(summary));
-  if (OUT) fs.writeFileSync(OUT, JSON.stringify({ base, when: new Date().toISOString(), summary, all }, null, 1));
+  if (OUT) fs.writeFileSync(OUT, JSON.stringify({ base, when: new Date().toISOString(), sampleRate: SR || 'the output device\'s', summary, all }, null, 1));
   process.exit(Object.values(summary).every(s => s.pass === s.total) ? 0 : 1);
 })();

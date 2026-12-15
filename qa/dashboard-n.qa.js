@@ -880,6 +880,86 @@ export async function n6ImportAsItIs() { await settle(900); const { file, L, R }
   // and the song's card says what happens: it keeps its own speed in your track too (it said it followed the tempo)
   const hint = (([...document.querySelectorAll('#refCard .refhint')].find(x => /speed/i.test(x.textContent)) || {}).textContent || '').trim(), hintTrue = /in your track too/i.test(hint) && !/Inside your track it follows your project tempo/i.test(hint);
   return { pass: !!detected && bpm1 === want && good(l) && good(r) && hintTrue, cardSays: hint, detected, tempoWanted: want, tempoBefore: bpm0, tempoAfterInclude: bpm1, lagSamples: lag, left: l, right: r }; }
+// rc.18 (2026-12-15): an imported song is read at its own rate, never the device's. An iPhone and AirPods run at 48 kHz,
+// a Mac's speakers at 44.1 kHz, and a song read at the device's rate is resampled twice before it is exported. The file
+// is made at whichever of the two rates the page is NOT running at, so the check means the same on every device.
+const otherRate = () => (window.__auraRebuild.audioContext().sampleRate === 44100 ? 48000 : 44100);
+const kHzOf = sr => (sr % 1000 ? (sr / 1000).toFixed(1) : String(sr / 1000)) + ' kHz';
+async function importOwnRate(file, sr) { const P = window.__auraMediaProbe; P.reset(); await P.load(file); const got = P.read();
+  const meta = (($('refMeta') || {}).textContent || '').trim(), device = window.__auraRebuild.audioContext().sampleRate;
+  return { pass: got.decoded && got.rate === sr && meta.includes(kHzOf(sr)), deviceRate: device, fileRate: sr, bufferRate: got.rate, cardSays: meta, reason: got.reason }; }
+function mp3Of(L, R, sr) { const enc = new lamejs.Mp3Encoder(2, sr, 192), out = [], B = 1152;
+  const toI = a => Int16Array.from(a, x => Math.max(-32768, Math.min(32767, Math.round(x * 32767)))), l = toI(L), r = toI(R);
+  for (let i = 0; i < l.length; i += B) { const o = enc.encodeBuffer(l.subarray(i, i + B), r.subarray(i, i + B)); if (o.length) out.push(new Uint8Array(o)); }
+  const f = enc.flush(); if (f.length) out.push(new Uint8Array(f)); return new Blob(out, { type: 'audio/mpeg' }); }
+export async function n6OwnRateMp3() { await settle(900); if (typeof lamejs === 'undefined') return { pass: false, why: 'no lamejs on the page' };
+  const sr = otherRate(), { L, R } = masteredStereo(6);
+  return importOwnRate(new File([mp3Of(L, R, sr)], 'qa-own-rate.mp3', { type: 'audio/mpeg' }), sr); }
+// Most MP3s open with an ID3 tag, often holding cover art hundreds of KB long. The tag here is 120 KB of what look like
+// frame headers for the OTHER rate, so a reader that does not step over the tag reads the wrong rate.
+export async function n6OwnRateMp3Tagged() { await settle(900); if (typeof lamejs === 'undefined') return { pass: false, why: 'no lamejs on the page' };
+  const sr = otherRate(), wrong = sr === 44100 ? 0x94 : 0x90, { L, R } = masteredStereo(6), size = 120000, tag = new Uint8Array(10 + size);
+  tag.set([0x49, 0x44, 0x33, 3, 0, 0, (size >> 21) & 127, (size >> 14) & 127, (size >> 7) & 127, size & 127]);
+  for (let i = 10; i + 4 <= tag.length; i += 4) tag.set([0xFF, 0xFB, wrong, 0x00], i);
+  return importOwnRate(new File([tag, mp3Of(L, R, sr)], 'qa-own-rate-tagged.mp3', { type: 'audio/mpeg' }), sr); }
+// FLAC, built here: STREAMINFO, then frames of uncompressed (VERBATIM) 16-bit stereo, each with its CRC-8 and CRC-16.
+function flacOf(L, R, sr) { const n = L.length, B = 4096, out = [], toI = x => Math.max(-32768, Math.min(32767, Math.round(x * 32767)));
+  const crc8 = a => { let c = 0; for (const b of a) { c ^= b; for (let k = 0; k < 8; k++) c = c & 0x80 ? ((c << 1) ^ 0x07) & 255 : (c << 1) & 255; } return c; };
+  const crc16 = a => { let c = 0; for (const b of a) { c ^= b << 8; for (let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x8005) & 0xFFFF : (c << 1) & 0xFFFF; } return c; };
+  const si = new Uint8Array(4 + 34); si.set([0x80, 0, 0, 34]); const d = new DataView(si.buffer, 4);
+  d.setUint16(0, B); d.setUint16(2, B); d.setUint8(10, (sr >> 12) & 255); d.setUint8(11, (sr >> 4) & 255);
+  d.setUint8(12, ((sr & 15) << 4) | (1 << 1) | 0); d.setUint8(13, (15 << 4) | Math.floor(n / 2 ** 32)); d.setUint32(14, n >>> 0);
+  out.push(new Uint8Array([0x66, 0x4C, 0x61, 0x43]), si);
+  for (let f = 0, at = 0; at < n; f++, at += B) { const m = Math.min(B, n - at);
+    const h = [0xFF, 0xF8, (7 << 4) | (sr === 48000 ? 10 : 9), (1 << 4) | (4 << 1), f, (m - 1) >> 8, (m - 1) & 255]; h.push(crc8(h));
+    const fr = new Uint8Array(h.length + 2 * (1 + 2 * m) + 2); fr.set(h); let o = h.length; const v = new DataView(fr.buffer);
+    for (const ch of [L, R]) { fr[o++] = 0x02; for (let i = 0; i < m; i++) { v.setInt16(o, toI(ch[at + i])); o += 2; } }
+    v.setUint16(o, crc16(fr.subarray(0, o))); out.push(fr); }
+  return new Blob(out, { type: 'audio/flac' }); }
+export async function n6OwnRateFlac() { await settle(900);
+  const sr = otherRate(), { L, R } = masteredStereo(6);
+  return importOwnRate(new File([flacOf(L, R, sr)], 'qa-own-rate.flac', { type: 'audio/flac' }), sr); }
+// The header reading alone, on bytes built here, for what a test browser cannot decode or Aura cannot write: a reading must
+// be the rate the decoder will produce, and a file that is not a song (noise) must give none. A wrong reading costs a resample.
+const u8 = (...a) => Uint8Array.from(a.flat()), asc = s => [...s].map(c => c.charCodeAt(0));
+const be32 = x => [(x >>> 24) & 255, (x >>> 16) & 255, (x >>> 8) & 255, x & 255], le32 = x => be32(x).reverse(), le16 = x => [x & 255, (x >> 8) & 255];
+const box = (t, ...p) => { const body = p.flat(); return [...be32(8 + body.length), ...asc(t), ...body]; };
+const cat = (...parts) => { const n = parts.reduce((s, p) => s + p.length, 0), o = new Uint8Array(n); let k = 0; for (const p of parts) { o.set(p, k); k += p.length; } return o.buffer; };
+const noiseOf = (seed, n = 65536) => { let s = seed; const u = new Uint8Array(n); for (let i = 0; i < n; i++) { s = (s * 16807) % 2147483647; u[i] = s & 255; } return u; };
+const ext80 = sr => { const e = Math.floor(Math.log2(sr)); return [...be32(16383 + e).slice(2), ...be32(Math.floor(sr * 2 ** (31 - e))), 0, 0, 0, 0]; };
+const wavHead = (sr, id = 'RIFF', pre = []) => u8(asc(id), le32(0xFFFFFFFF), asc('WAVE'), pre, asc('fmt '), le32(16), le16(1), le16(2), le32(sr), le32(sr * 4), le16(4), le16(16), asc('data'), le32(0));
+const aiff = (sr, kind) => u8(asc('FORM'), be32(4 + 26), asc(kind), asc('COMM'), be32(18), [0, 2], be32(1000), [0, 16], ext80(sr));
+const trak = (handler, ts, v1) => box('trak', box('mdia', box('hdlr', [0, 0, 0, 0], [0, 0, 0, 0], asc(handler), new Array(12).fill(0), [0]),
+  v1 ? box('mdhd', [1, 0, 0, 0], new Array(16).fill(0), be32(ts), new Array(8).fill(0), [0, 0, 0, 0]) : box('mdhd', [0, 0, 0, 0], new Array(8).fill(0), be32(ts), be32(0), [0, 0, 0, 0])));
+const oggPage = packet => u8(asc('OggS'), [0, 2], new Array(8).fill(0), be32(1), be32(0), be32(0), [1, packet.length], [...packet]);   // flat() leaves a Uint8Array whole
+const mp3Frames = (b2, k = 3) => { const len = Math.floor(144 * 128000 / (b2 === 0x90 ? 44100 : 48000)), o = new Uint8Array(len * k); for (let i = 0; i < k; i++) o.set([0xFF, 0xFB, b2, 0x00], i * len); return o; };
+export async function n6RateReader() { await settle(300); const P = window.__auraMediaProbe;
+  const T = {
+    'noise (seed 11)': [noiseOf(11).buffer, 0], 'noise (seed 15)': [noiseOf(15).buffer, 0], 'noise (seed 28)': [noiseOf(28).buffer, 0],
+    'WAV 48k': [wavHead(48000).buffer, 48000], 'RF64 WAV 44.1k': [wavHead(44100, 'RF64', [...asc('ds64'), ...le32(28), ...new Array(28).fill(0)]).buffer, 44100],
+    'AIFF 48k': [aiff(48000, 'AIFF').buffer, 48000], 'AIFC 44.1k': [aiff(44100, 'AIFC').buffer, 44100],
+    'FLAC 48k behind an ID3 tag': [cat(u8(asc('ID3'), [3, 0, 0], [0, 0, 0, 20], new Array(20).fill(0)), u8(asc('fLaC'), [0x80, 0, 0, 34], [16, 0, 16, 0], new Array(6).fill(0), [0x0B, 0xB8, 0x02, 0xF0], new Array(20).fill(0))), 48000],
+    'M4A 44.1k (moov first)': [cat(u8(box('ftyp', asc('M4A '), be32(0))), u8(box('moov', trak('soun', 44100))), u8(box('mdat', new Array(64).fill(0)))), 44100],
+    'MP4 48k (moov last, mdhd v1)': [cat(u8(box('ftyp', asc('isom'), be32(0))), u8(box('mdat', [...noiseOf(3, 4096)])), u8(box('moov', trak('soun', 48000, true)))), 48000],
+    'MOV: video track first, sound 48k': [cat(u8(box('ftyp', asc('qt  '), be32(0))), u8(box('moov', trak('vide', 600), trak('soun', 48000)))), 48000],
+    'M4A HE-AAC, core 22.05k': [cat(u8(box('ftyp', asc('M4A '), be32(0))), u8(box('moov', trak('soun', 22050)))), 0],
+    'Ogg Vorbis 44.1k': [oggPage(u8([1], asc('vorbis'), be32(0), [2], le32(44100), new Array(15).fill(0))).buffer, 44100],
+    'Ogg Opus (always 48k)': [oggPage(u8(asc('OpusHead'), [1, 2], le16(312), le32(44100), [0, 0, 0])).buffer, 48000],
+    'WebM Opus (always 48k)': [u8([0x1A, 0x45, 0xDF, 0xA3], [...noiseOf(5, 300)].map(x => x & 0x7F), [0x86, 0x86], asc('A_OPUS')).buffer, 48000],
+    'MP3 44.1k, three frames after silence': [cat(new Uint8Array(1000), mp3Frames(0x90)), 44100],
+    'ADTS AAC (not an MP3)': [cat(...Array.from({ length: 4 }, () => u8([0xFF, 0xF1, 0x50, 0x80, 0x40, 0x1F, 0xFC], new Array(505).fill(0)))), 0],
+  };
+  const rows = {}; for (const [k, [ab, want]] of Object.entries(T)) { const got = P.rateOf(ab); rows[k] = { want, got, ok: got === want }; }
+  return { pass: Object.values(rows).every(r => r.ok), wrong: Object.fromEntries(Object.entries(rows).filter(([, r]) => !r.ok)), rows: Object.keys(rows).length }; }
+// M4A (AAC in MP4, as Voice Memos and most stores give it): the one Aura writes itself, which is always 44.1 kHz. So it can
+// only show the difference on a page running at another rate: on a 44.1 kHz page it is NOT RUN, and the gate runs it at 48 kHz.
+export async function n6OwnRateM4a() { await settle(300);
+  if (window.__auraRebuild.audioContext().sampleRate === 44100) return { pass: false, notRun: true, why: 'the page runs at 44.1 kHz, the rate of the AAC Aura writes (the gate runs this at 48 kHz)' };
+  const b = await import('./dashboard-b.qa.js'); await b.loadDemoArrangement(); await settle(500);
+  if (!(await clPanel())) return { pass: false, why: 'no format panel' };
+  const radio = document.querySelector('#xpPanel input[name="xpFmt"][value="aac"]'); if (!radio || radio.disabled) return { pass: false, why: 'AAC is not offered' };
+  await clChoose('aac'); const got = await clCatch(() => $('xpGo').click(), 60000); if (!got) return { pass: false, why: 'no .m4a written' };
+  return importOwnRate(new File([got.bytes], 'qa-own-rate.m4a', { type: 'audio/mp4' }), 44100); }
 // The song room's Remix plan keeps the song's bass unless the singer ticks the cut (it was ticked by default, so
 // "Apply selected moves" cut everything under 140 Hz). Applying the plan as it opens leaves the song's high-pass alone.
 export async function n6RemixKeepsBass() { await settle(900);
@@ -1229,6 +1309,17 @@ export async function n7StemsLeaveKeptSong() { await settle(300);
   for (const n of names) { const x = await f32(cap.files[n]); if (!x || x.length !== 2 * L.length) return { pass: false, why: n + ' is not the song\'s length', names }; saved.push((i, c) => x[2 * i + c]); }
   const saveDiff = worst(L, R, saved), beat = Object.keys(cap.files).some(n => /^Aura beat .*\.wav$/.test(n)), r6 = x => +x.toExponential(2);
   return { pass: jointDiff < 1e-4 && saveDiff < 1e-3 && beat, jointStems: joint.names, savedStems: names, jointSumVsMix: r6(jointDiff), savedSumVsMix: r6(saveDiff), beatFileWritten: beat }; }
+// rc.18 (2026-12-15, the iPhone's own .zip): a made beat with Aura's parts out writes no stem (every channel is silent, and
+// the beat is its own file), yet the README still explained stem-*.wav. It explains a kind of file only when the folder
+// holds one: with the demo (stems, no take) STEMS is there and DRY VOCALS is not; with a made beat and no take, neither.
+export async function n7ReadmeOnlyWhatIsThere() { await settle(300);
+  const look = async () => { const cap = await S().completeExportCapture(), names = Object.keys(cap.files), readme = cap.files['README.txt'] ? await cap.files['README.txt'].text() : '';
+    return { stems: names.filter(n => /^stem-/.test(n)).length, dry: names.filter(n => /^dry-/.test(n)).length, saysStems: /stem-\*\.wav/.test(readme), saysDry: /dry-\*\.wav/.test(readme) }; };
+  const b = await import('./dashboard-b.qa.js'); await b.loadDemoArrangement(); await settle(400);
+  const demo = await look();
+  if (!await mtMake({ feel: 'dreamy', bpm: 130, key: 5 })) return { pass: false, why: 'the beat was not made', demo };
+  const made = await look();
+  return { pass: demo.stems > 0 && demo.saysStems && !demo.dry && !demo.saysDry && !made.stems && !made.saysStems && !made.dry && !made.saysDry, demo, made }; }
 // rc.18 (2026-12-14): Save everything takes a while (17.7 s for a 200 s take in WebKit on the Mac; longer on a phone), and
 // the only thing that said so was the label of a button that is hidden in every layout, so the screen said nothing
 // until the end. Tapped from Export as…, it says it is writing at once and keeps saying so until it says it is done.

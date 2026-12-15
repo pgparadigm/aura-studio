@@ -3345,7 +3345,10 @@
     return lines.join('\n');
   }
 
+  // rc.18 (2026-12-15): it explains a kind of file only when the folder holds one (a made beat with Aura's parts out
+  // writes no stem; a project with no take writes no dry vocal).
   function exportReadme(list){
+    const has=re=>list.some(f=>re.test(f)), stems=has(/^stem-/), dry=has(/^dry-/);
     return [
       'AURA STUDIO · COMPLETE PROJECT EXPORT',
       '',
@@ -3368,19 +3371,19 @@
       '  It is not legal advice, it is not proof of ownership, and it does not',
       '  clear anything for release. Nothing in this folder was sent anywhere.',
       '',
-      'STEMS',
+      ...(stems ? ['STEMS',
       '  stem-*.wav: each channel\u2019s part of the mix, and the reverb and delay returns, at',
       '  the master level and BEFORE the master processing (high-pass, glue, air, limiter).',
       '  32-bit float, so nothing is clipped. Together they add up to the mix bus (to within rounding).',
-      '',
-      'DRY VOCALS (the hand-off)',
+      ''] : []),
+      ...(dry ? ['DRY VOCALS (the hand-off)',
       '  dry-*.wav: each vocal track exactly as you edited it (the takes you chose, clip gain,',
       '  fades, crossfades) and nothing else: no channel level, EQ, sends, reverb, delay or',
       '  master. 24-bit, at the rate it was recorded at, from bar 1 and as long as the master.',
       '  Drop it at bar 1 in FL Studio or Pro Tools and it lines up. A part pushed past full',
       '  scale by its own clip gain is clipped at 24-bit. Every pass you recorded is in the .aura.',
-      '  They sit where you sang: the stems sit 6 ms later, the look-ahead of Aura\u2019s vocal compressor.',
-      '',
+      stems ? '  They sit where you sang: the stems sit 6 ms later, the look-ahead of Aura\u2019s vocal compressor.' : '  They sit where you sang.',
+      ''] : []),
       'REOPENING',
       '  The .aura file opens in Aura Studio, with your vocal takes inside it.',
       '  Imported audio is never stored in it, so an imported file will not come',
@@ -11584,6 +11587,59 @@
     return loadSampleFile(new File([blob],name,{type:blob.type}));
   }
 
+  // rc.18 (2026-12-15): an imported song is decoded at its OWN rate. decodeAudioData resamples to the rate of the context
+  // it is called on, and the live context runs at the output device's rate (48 kHz on every iPhone and on AirPods, 44.1 kHz
+  // on a Mac's speakers). So a 44.1 kHz song kept "as it is" went to 48 kHz on the way in and back to 44.1 kHz on the way
+  // out, and the export was no longer the file (null -25 dB, measured at 48 kHz). Decoded on an OfflineAudioContext at the
+  // rate its header states, it stays the file; playing it resamples live, as any buffer is. A header Aura cannot read keeps
+  // the old path. Only 44.1 and 48 kHz are taken, the two rates Aura exports at: a file at any other rate is resampled on
+  // the way out whichever way it is read, and a lower reading can be an AAC file's core rate (HE-AAC plays at twice it),
+  // which read as the rate would cut off its top octave. Any reading taken is the rate the decoder itself produces.
+  function fileRateOf(arr){
+    const v=new DataView(arr), n=v.byteLength, ok=r=>(r===44100||r===48000)?r:0;
+    const s=(o,k)=>{ let t=''; for(let i=0;i<k&&o+i<n;i++) t+=String.fromCharCode(v.getUint8(o+i)); return t; };
+    try{
+      const id=s(0,4);
+      if((id==='RIFF'||id==='RF64'||id==='BW64')&&s(8,4)==='WAVE'){   // WAV: the fmt chunk's rate
+        for(let p=12;p+16<=n;){ const c=s(p,4), z=v.getUint32(p+4,true); if(c==='fmt ') return ok(v.getUint32(p+12,true)); p+=8+z+(z&1); }
+        return 0; }
+      if(id==='FORM'&&(s(8,4)==='AIFF'||s(8,4)==='AIFC')){             // AIFF: COMM's 80-bit float rate (big-endian chunks)
+        for(let p=12;p+26<=n;){ const c=s(p,4), z=v.getUint32(p+4); if(c==='COMM'){ const ex=v.getUint16(p+16)&0x7FFF;
+            return ok(Math.round((v.getUint32(p+18)*2**32+v.getUint32(p+22))*2**(ex-16383-63))); } p+=8+z+(z&1); }
+        return 0; }
+      if(['ftyp','moov','mdat','wide','free','skip'].includes(s(4,4))){  // MP4, M4A, MOV: the sound track's mdhd timescale
+        const walk=(a,b)=>{ for(let p=a;p+8<=b;){ let z=v.getUint32(p), h=8; const t=s(p+4,4);
+            if(z===1){ z=v.getUint32(p+8)*2**32+v.getUint32(p+12); h=16; } else if(z===0) z=b-p; if(z<h||p+z>b) return 0;
+            if(t==='moov'||t==='trak'){ const r=walk(p+h,p+z); if(r) return r; }
+            else if(t==='mdia'){ let snd=false, ts=0; for(let q=p+h;q+8<=p+z;){ const zz=v.getUint32(q), tt=s(q+4,4); if(zz<8) break;
+                if(tt==='hdlr'&&s(q+16,4)==='soun') snd=true; if(tt==='mdhd') ts=v.getUint8(q+8)===1?v.getUint32(q+28):v.getUint32(q+20); q+=zz; }
+              if(snd) return ts||0; }
+            p+=z; } return 0; };
+        return ok(walk(0,n)); }
+      if(id==='OggS'&&n>27){ const p=27+v.getUint8(26);                 // Ogg: Opus always plays at 48 kHz; Vorbis states its rate
+        if(s(p,8)==='OpusHead') return 48000; if(v.getUint8(p)===1&&s(p+1,6)==='vorbis') return ok(v.getUint32(p+12,true)); return 0; }
+      if(v.getUint32(0)===0x1A45DFA3) return s(0,Math.min(n,65536)).includes('A_OPUS')?48000:0;   // WebM: Opus, 48 kHz
+      let p0=0; if(s(0,3)==='ID3'&&n>=10){ p0=10+((v.getUint8(6)&127)<<21|(v.getUint8(7)&127)<<14|(v.getUint8(8)&127)<<7|(v.getUint8(9)&127)); if(v.getUint8(5)&16) p0+=10; }
+      if(s(p0,4)==='fLaC'&&p0+21<=n)                                  // FLAC: STREAMINFO's 20-bit rate (a tag may come first)
+        return ok((v.getUint8(p0+18)<<12)|(v.getUint8(p0+19)<<4)|(v.getUint8(p0+20)>>4));
+      // MP3 (MPEG-1, the only MPEG audio at 44.1 or 48 kHz): past an ID3 tag, the first header followed by two more, each where
+      // the one before says its frame ends. A chance 0xFFF in other data almost never chains: noise read as an MP3 was 1 in 7.
+      const BR=[null,[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320],[0,32,48,56,64,80,96,112,128,160,192,224,256,320,384],[0,32,64,96,128,160,192,224,256,288,320,352,384,416,448]];
+      const hdr=i=>{ if(i+4>n||v.getUint8(i)!==0xFF) return null; const b=v.getUint8(i+1), c=v.getUint8(i+2); if((b&0xF8)!==0xF8) return null;
+        const layer=(b>>1)&3, bi=c>>4, si=(c>>2)&3; if(!layer||!bi||bi===15||si===3) return null;
+        const sr=[44100,48000,32000][si], br=BR[layer][bi]*1000, pad=(c>>1)&1; return {sr, layer, len:layer===3?(Math.floor(12*br/sr)+pad)*4:Math.floor(144*br/sr)+pad}; };
+      for(let i=p0, e=Math.min(n-4,p0+65536); i<e; i++){ const a=hdr(i); if(!a) continue;
+        const b=hdr(i+a.len); if(!b||b.sr!==a.sr||b.layer!==a.layer) continue;
+        const c=hdr(i+a.len+b.len); if(c&&c.sr===a.sr&&c.layer===a.layer) return ok(a.sr); }
+    }catch(e){}
+    return 0; }
+  async function decodeOwnRate(arr){
+    const sr=fileRateOf(arr), OAC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+    if(sr&&OAC&&sr!==ac.sampleRate){
+      try{ const b=await new OAC(1,1,sr).decodeAudioData(arr.slice(0)); if(b&&b.sampleRate===sr) return b; }
+      catch(e){ console.warn('Aura: the song could not be read at its own rate, so it is read at the device\'s', e); } }
+    return ac.decodeAudioData(arr.slice(0)); }
+
   async function loadSampleFile(file){
     if(!file) return;
     // Any previous reference is torn down first: leave the comparison, stop the un-warped audition,
@@ -11616,7 +11672,7 @@
       ensureCtx();
       const arr=await file.arrayBuffer();
       if(jobLost(job)) return;                          // cancelled before the decode began
-      const buf=await ac.decodeAudioData(arr.slice(0));
+      const buf=await decodeOwnRate(arr);                 // rc.18: at the file's own rate, so "as it is" stays the file
       // Cancelled DURING the decode. The buffer is simply dropped: nothing has been written to the
       // project yet, so there is nothing to undo and nothing to restore.
       if(jobLost(job)) return;
@@ -11884,7 +11940,7 @@
     if(meta) meta.textContent=[
       fmtTime(smp.buf.duration), smp.fmt,
       smp.chans===1?'mono':(smp.chans===2?'stereo':smp.chans+' channels'),
-      Math.round(smp.sr/1000)+' kHz',
+      (smp.sr%1000?(smp.sr/1000).toFixed(1):smp.sr/1000)+' kHz',   // rc.18: 44.1 kHz, which it rounded to 44
       smp.bytes?((smp.bytes/1048576).toFixed(1)+' MB'):''
     ].filter(Boolean).join(' · ');
     refPaintTransport();
@@ -14945,6 +15001,7 @@
     reset(){ smp.lastFailure=null; smp.buf=null; smp.name=null;
              const el=document.getElementById('smpStatus'); if(el) el.textContent=''; },
     load(file){ return loadSampleFile(file); },
+    rateOf(arr){ return fileRateOf(arr); },   // rc.18: the header reading alone, for files a test browser cannot decode
     read(){ return {
       decoded: !!smp.buf,
       duration: smp.buf?smp.buf.duration:null,

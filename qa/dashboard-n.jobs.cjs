@@ -87,6 +87,12 @@ module.exports = (job, V) => {
   n('n6DeskCorePath', { audio: true });
   // Your song, as it is (Philip, 2026-11-03).
   n('n6ImportAsItIs', { audio: true });
+  // rc.18 (2026-12-15): an imported song is read at its own rate, never the device's.
+  n('n6OwnRateMp3');
+  n('n6OwnRateMp3Tagged');
+  n('n6OwnRateFlac');
+  n('n6OwnRateM4a');
+  n('n6RateReader');
   n('n6RemixKeepsBass');
   // S7 (13.9.0-rc.5): the top bar, where it is one row (1120 px and wider).
   const BAR = [W1920, ['1512', [1512, 982]], W3[0], W3[1]];
@@ -108,6 +114,7 @@ module.exports = (job, V) => {
   n('n7VocalTailKept');
   each('n7SaveEverythingSaysWorking');
   n('n7StemsLeaveKeptSong');
+  n('n7ReadmeOnlyWhatIsThere');
   n('n7ExportListsOnce');
   [['768', [768, 1024]], ['900', [900, 800]], ['1024', V.w1024], ['1100', [1100, 800]], ['1120', [1120, 800]], ['1180', [1180, 800]], ['1280', V.w1280], ['1440', V.w1440]].forEach(([w, vp]) => n('n7NameShown@' + w, { vp, steps: [{ fn: 'n7NameShown' }] }));
   [['768', [768, 1024]], ['820', [820, 1180]], ['1024', V.w1024], ['1440', V.w1440]].forEach(([w, vp]) => n('n7StripsFade@' + w, { vp, steps: [{ fn: 'n7StripsFade' }] }));

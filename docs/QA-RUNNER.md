@@ -19,6 +19,7 @@ Useful flags:
 | `--snapshot` | serve a frozen copy of `rc/` and `qa/` taken at start, so a long run tests one build while you edit |
 | `--base-root <dir>` | an older build (a directory holding its `rc/`) for the `base: true` comparisons, also served at `/rc-base/` |
 | `--rc-root <dir>` | serve `/rc/` from `<dir>/rc`: pass the directory that HOLDS `rc/`, as with `--base-root` (a mutated copy, for mutation testing; passing `…/rc` itself 404s the app and every check "fails" on a dead page) |
+| `--sr <rate>` | pin every page's AudioContext to `<rate>` (44100 or 48000); without it a page runs at the Mac's output device's rate, which changes when the output does (2026-12-15: speakers 44.1 kHz, AirPods 48 kHz). Run the gate at both. In zsh pass each flag as its own word: `X="--rc-root dir"; node qa/run.cjs $X` sends ONE argument, the runner never sees the flag, and the tree is tested instead of the copy |
 | `--base <url>` | run against a published site instead of the local server (for example the live root) |
 | `--out <file>` | write every result, with its evidence, as JSON |
 
