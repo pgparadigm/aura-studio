@@ -1474,6 +1474,32 @@ export async function n8Search() { await settle(1200);
   const ok = off0 && pulse.join() === 'deep-pulse' && on1 && bell.join() === 'soft-bells' && none.length === 0 && /zzz/.test(say) && on2
     && t0 > 0 && tPulse >= 1 && tPulse < t0 && after.search === '' && after.pressed === 0 && after.shown === 'warm-keys,deep-pulse,air-texture' && after.off;
   return { pass: ok, disabledAtLoad: off0, pulse, bell, none, saysNone: say, vibeTiles: [t0, tPulse], enabledWhileFiltered: [on1, on2], afterClear: after }; }
+// rc.18 (2026-12-15, seen on the iPhone): the Sounds rail's footer ("Local project · saved on this device") is sticky at the
+// rail's bottom, but on a phone every panel has 8 px of bottom padding, and a sticky footer stops at the padding, so the
+// list scrolled on through an 8 px strip below it: on the iPhone the Project intention title showed there, cut in half.
+// The footer sits on the rail's edge, and no text of the list is drawn below it, at any scroll.
+export async function n8SoundsFootFlush() { await settle(600);
+  const vis = e => !!e && e.getClientRects().length > 0;
+  if (innerWidth < 768) { const tab = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Sounds' && vis(b) && b.getBoundingClientRect().top > innerHeight * 0.6);
+    if (!tab) return { pass: false, why: 'no Sounds tab at the bottom' }; tab.click(); await settle(600); }
+  const br = $('browser'), f = $('sndFoot'); if (!vis(br) || !vis(f)) return { pass: false, why: 'the Sounds rail or its footer is not shown' };
+  const edge = () => Math.round(br.getBoundingClientRect().bottom - parseFloat(getComputedStyle(br).borderBottomWidth)), steps = [];
+  for (const st of [0, 160, 420, 900]) { br.scrollTop = st; await settle(120);
+    const fb = f.getBoundingClientRect().bottom, e = edge();
+    const below = [...br.querySelectorAll('*')].filter(x => !f.contains(x) && x.children.length === 0 && x.textContent.trim() && vis(x))
+      .filter(x => { const q = x.getBoundingClientRect(); return Math.min(q.bottom, e) - Math.max(q.top, fb) > 0.5; }).map(x => x.textContent.trim().slice(0, 30));   // drawn in the strip between the footer and the edge
+    steps.push({ scrollTop: br.scrollTop, gap: Math.round(e - fb), textBelowFoot: below }); }
+  br.scrollTop = 0;
+  return { pass: steps.every(s => Math.abs(s.gap) <= 1 && !s.textBelowFoot.length), vp: innerWidth + 'x' + innerHeight, steps }; }
+// rc.18 (2026-12-15): no two elements share an id. Since S8 (2026-11-03) the Sounds rail's intention card and the Play
+// view's intention section were both intentCard / intentTitle, so the Play section's aria-labelledby named the rail's
+// title and Finish's route to Direction scrolled to the rail card, not the section in the view it had just opened.
+export async function n8IdsUnique() { await settle(600);
+  const b = await import('./dashboard-b.qa.js'); await b.loadDemoArrangement(); await settle(400);
+  const seen = {}; for (const e of document.querySelectorAll('[id]')) seen[e.id] = (seen[e.id] || 0) + 1;
+  const dup = Object.entries(seen).filter(([, n]) => n > 1).map(([id, n]) => id + ' x' + n);
+  const lab = [...document.querySelectorAll('[aria-labelledby]')].flatMap(e => e.getAttribute('aria-labelledby').split(/\s+/).filter(id => !document.getElementById(id)).map(id => (e.id || e.tagName) + ' -> ' + id));
+  return { pass: !dup.length && !lab.length, ids: Object.keys(seen).length, duplicated: dup, labelledByNothing: lab }; }
 // The Project intention card shows the intention and what Aura keeps (from Preserve: the voice always, the melody while
 // its lock is on); the pencil edits it, Enter keeps it in the project, Undo takes it back.
 export async function n8Intention() { await settle(1000);

@@ -328,6 +328,17 @@ a sweep and read on screenshots.
   out, a silent take: every channel is silence, and the beat is its own file). Found there: its README still explained
   stem-*.wav. **Fixed:** the README explains stems and dry vocals only when the folder holds them
   (n7ReadmeOnlyWhatIsThere: red in both engines, the demo with no take and a made beat both said both; green).
+  **Also found there, fixed:** on a phone the Sounds rail's footer ("Local project · saved on this device") is sticky,
+  and every phone panel has 8 px of bottom padding, where a sticky footer stops; the list scrolled on through that strip
+  and the Project intention title showed in it cut in half. The rail now ends at its foot on a phone
+  (n8SoundsFootFlush at 390x844, 393x660 and 1440x900: red at both phone sizes in both engines, gap 8 px with list text
+  in it; green, gap 0, at every scroll). Desktop had no gap.
+- **Found reading the markup, fixed (since S8, 2026-11-03, live in rc.17):** two elements were `intentCard` and two
+  `intentTitle`, the Sounds rail's intention card and the Play view's intention section, so that section's
+  aria-labelledby named the rail's title and Finish's route to Direction scrolled to the rail. The section is
+  `intentSection` now. n8IdsUnique (no id twice, every aria-labelledby names an element): red with exactly those two of
+  669 ids in both engines; green. Not walked: Finish never suggests Direction (it is complete or optional), so no path
+  reaches that route today.
 - **On the iPhone** (2026-12-14, over iPhone Mirroring, an iPhone 14 Pro on iOS 18.7): the dock's Export wrote
   aura-studio-song-with-vocals.wav (38 MB, in Safari's Downloads); the Export panel lays out whole; on the build with
   the bounded stems, Save everything ran past two minutes with the page alive, where 1ae579c was closed within seconds,

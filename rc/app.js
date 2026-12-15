@@ -3548,7 +3548,7 @@
   // markup; scrollTo() refuses a hidden one and names the missing prerequisite rather than
   // scrolling to nothing, so a recommendation cannot send anyone somewhere that is not there.
   const FINISH_GO = {
-    direction: () => { goTo('play')(); scrollTo('intentCard')(); },
+    direction: () => { goTo('play')(); scrollTo('intentSection')(); },   // rc.18: the section in Play (intentCard is the Sounds rail's)
     structure: () => { goTo('play')(); },
     beat:      () => { goTo('rack')(); },
     lowend:    () => { goTo('rack')(); scrollTo('grooveCard')(); },

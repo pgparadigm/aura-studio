@@ -1468,6 +1468,9 @@
       transition:transform var(--t-panel);box-shadow:0 -18px 48px rgba(0,0,0,.6);
       padding-bottom:var(--space-2)}
     body.shell .region.open,body.shell .inspect.open{transform:translateY(0)}
+    /* rc.18 (2026-12-15, the iPhone): the Sounds rail's foot is sticky, and a sticky foot stops at the padding, so the
+       8 px below it let the list show through in a cut strip. The rail ends at its foot. */
+    body.shell:not(.guided) #browser{padding-bottom:0}
     body.guided .browser,body.guided .inspect{top:auto;left:0;right:0;width:auto;
       transform:translateY(calc(100% + 64px + env(safe-area-inset-bottom,0px)))}
     body.guided .browser.open,body.guided .inspect.open{transform:translateY(0)}

@@ -128,6 +128,8 @@ module.exports = (job, V) => {
   [W1920, ['1512', [1512, 982]], W3[0]].forEach(([w, vp]) => n('n8Chips@' + w, { vp, steps: [{ fn: 'n8Chips' }] }));
   n('n8Search');
   n('n8Intention');
+  n('n8IdsUnique');
+  for (const [w, h] of [[390, 844], [393, 660], [1440, 900]]) n('n8SoundsFootFlush@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8SoundsFootFlush' }] });
   for (const w of [1280, 1200, 1399]) n('n8IconRail@' + w, { vp: [w, 800], steps: [{ fn: 'n8IconRail' }] });
   n('n8CollapseSet+reload+n8CollapseKept', { steps: [{ fn: 'n8CollapseSet', setup: true }, { reload: true }, { fn: 'n8CollapseKept' }] });
   [W1920, W3[0]].forEach(([w, vp]) => n('n8Foot@' + w, { vp, steps: [{ fn: 'n8Foot' }] }));
