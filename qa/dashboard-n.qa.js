@@ -1604,6 +1604,24 @@ export async function n8SettingsAligned() { await settle(700);
     firsts.push(a.left); ends.push(gr.right - z.right); out.push(cs.map(c => c.id).join('+') + ' starts ' + Math.round(a.left) + ' ends ' + Math.round(gr.right - z.right) + ' from the edge'); }
   const spread = firsts.length ? Math.max(...firsts) - Math.min(...firsts) : Infinity;
   return { pass: rows.length >= 6 && out.length >= 6 && spread <= 1 && ends.every(e => Math.abs(e) <= 1), W: innerWidth, startSpread: +spread.toFixed(1), rows: out }; }
+// rc.18 (Philip, Dec 15, a photo of his iPhone: "Dont forget to fix this CTA"): the phone top bar's last item sits at the
+// bar's right end, as far in from it as the emblem is from the left; on a phone held upright that item is ⋯; its dots are
+// centred in the button, and the button is a 44 px target. ⋯ stood 60.6 px in against the emblem's 13 at 393 px (the bar
+// kept the desk's empty third column and centred its middle one), its dots were a 14 px text glyph whose line sat 6 px
+// above the button's middle, and on a landscape phone (Play · Record · ⋯ · the Key/Meter/Pos line) the group ended 110 px
+// in and ⋯ was 40 px tall, under the landscape rule's own 44. Measured: the mark (the button's first element, else its
+// text's line) against the button's box, and the bar's last item against the bar's border box.
+export async function n8MoreAtEnd() { await settle(500);
+  const m = $('mMore'), x = document.querySelector('.xport'), em = document.querySelector('.xport .emblem'), mid = $('xmid');
+  if (!m || !x || !em || !mid || !shown(m)) return { pass: false, why: 'no ⋯ / top bar / emblem on screen', W: innerWidth };
+  const b = m.getBoundingClientRect(), xr = x.getBoundingClientRect(), er = em.getBoundingClientRect();
+  const items = [...mid.children].filter(c => { const r = c.getBoundingClientRect(); return r.width > 0 && r.height > 0; }), last = items.reduce((a, c) => c.getBoundingClientRect().right > a.getBoundingClientRect().right ? c : a, items[0]);
+  let k = m.firstElementChild ? m.firstElementChild.getBoundingClientRect() : null;
+  if (!k) { const rg = document.createRange(); rg.selectNodeContents(m); k = rg.getBoundingClientRect(); }
+  const left = er.left - xr.left, right = xr.right - last.getBoundingClientRect().right, dx = (k.left + k.right) / 2 - (b.left + b.right) / 2, dy = (k.top + k.bottom) / 2 - (b.top + b.bottom) / 2;
+  const r1 = v => +v.toFixed(1), upright = innerWidth < 768;
+  return { pass: Math.abs(left - right) <= 1 && (!upright || last === m) && Math.abs(dx) <= 0.5 && Math.abs(dy) <= 0.5 && k.width >= 16 && b.width >= 44 && b.height >= 44,
+    W: innerWidth, emblemIn: r1(left), lastIn: r1(right), last: last.id || last.className, markOff: [r1(dx), r1(dy)], markW: r1(k.width), button: [r1(b.width), r1(b.height)] }; }
 // The Project intention card shows the intention and what Aura keeps (from Preserve: the voice always, the melody while
 // its lock is on); the pencil edits it, Enter keeps it in the project, Undo takes it back.
 export async function n8Intention() { await settle(1000);
@@ -3328,7 +3346,9 @@ export async function h9ResetAfterPunch() {
   await settle(300); const go = await cpSingOver(cpFile(cpBeat(40, [30, 32]), 'h9-beat.wav')); if (!go.ok) return { pass: false, ...go };
   await cpSetTempo(140); S().voxSelect('vocals');
   await S().recordFromBlob(new Blob([cpWav(20, t => (t < 3 || t > 17) ? 0 : 0.3 * Math.sin(2 * Math.PI * 1234 * t))], { type: 'audio/wav' }), 0); await settle(300);
-  await hPunch(5, 600); await hPunch(5, 880);
+  // the second punch runs half a second longer, so it covers the first every run (two 3 s punches ended within ~10 ms of
+  // each other by the clock, and when the second ended sooner the first's tail was a fourth part: 1 run in 7, 2026-12-15)
+  await hPunch(5, 600); await hPunch(5, 880, 3.5);
   const ps = S().takePasses(), a = ps[2].at, len = ps[2].to - ps[2].from;
   S().takeSplit(a + len / 2); await settle(150); const L = S().takeClips().find(c => Math.abs(c.at - a) < 0.02); S().takeUsePass(L.id, 2); await settle(200);
   const edited = S().takeIsShaped(), rb = document.getElementById('tkReset'), resetOnBefore = rb ? !rb.disabled : null;
@@ -3345,7 +3365,26 @@ export async function h9ResetAfterPunch() {
   const pass = edited && reset.clips === 3 && Math.abs(reset.end - 20) < 0.01 && !reset.edited && reset.early === '1234' && reset.punch === '880' && reset.late === '1234' && reset.past === null
     && !!reset.summary && !/^The whole take/.test(reset.summary) && reset.resetOnBefore === true && reset.resetOffAfter === true
     && trim.firstAt > 2.9 && trim.firstAt < 3.0 && trim.lastEnd > 17.0 && trim.lastEnd < 17.1 && trim.punch === '880' && at0 > 6 && Math.abs(at1 - at0) < 1e-6;
-  return { pass, editedBefore: edited, reset, trim, startPoint: { at0: +at0.toFixed(3), afterReset: +at1.toFixed(3) } }; }
+  return { pass, editedBefore: edited, reset, trim, startPoint: { at0: +at0.toFixed(3), afterReset: +at1.toFixed(3) },
+    passes: ps.map(p => [+p.at.toFixed(4), +(p.to - p.from).toFixed(4)]) }; }
+// h9b. A punch-in sung again from the same start that stops sooner than the first: recording leaves the first punch's
+// tail after it and nothing of the first before it (r7), and Reset (the take as recorded) gives that same layout, with no
+// part under TAKE_MIN (20 ms, a click). Until 2026-12-15 Reset rebuilt the layout without the re-punch's start rule, so it
+// put back a ~10 ms piece of the first punch under the new start, and a take nobody had touched read as shaped. Seen as
+// h9 failing 1 run in 7 at 44.1 kHz (5 parts after Reset), when its second 3 s punch ended over 10 ms before the first.
+export async function h9bShortRepunch() {
+  await settle(300); const go = await cpSingOver(cpFile(cpBeat(40, [30, 32]), 'h9b-beat.wav')); if (!go.ok) return { pass: false, ...go };
+  await cpSetTempo(140); S().voxSelect('vocals');
+  await S().recordFromBlob(new Blob([cpWav(20, t => (t < 3 || t > 17) ? 0 : 0.3 * Math.sin(2 * Math.PI * 1234 * t))], { type: 'audio/wav' }), 0); await settle(300);
+  await hPunch(5, 600, 3); await hPunch(5, 880, 2);
+  const lay = () => S().takeClips().slice().sort((x, y) => x.at - y.at).map(c => ({ at: c.at, len: c.to - c.from }));
+  const r4 = l => l.map(c => [+c.at.toFixed(4), +c.len.toFixed(4)]);
+  const live = lay(), shapedLive = S().takeIsShaped(), passes = S().takePasses().map(p => [+p.at.toFixed(4), +(p.to - p.from).toFixed(4)]);
+  S().takeReset(); await settle(250);
+  const reset = lay(), shortest = Math.min(...reset.map(c => c.len));
+  const same = reset.length === live.length && reset.every((c, i) => Math.abs(c.at - live[i].at) < 1e-6 && Math.abs(c.len - live[i].len) < 1e-6);
+  const pass = live.length === 4 && shapedLive === false && same && shortest >= 0.02;
+  return { pass, shapedLive, live: r4(live), reset: r4(reset), shortestMs: +(shortest * 1000).toFixed(1), passes }; }
 // h2c. The match's refusal rule, decided by the rule alone (no microphone, no clocks, so every run is the same run): one
 // sung swell, whose own match stays within 0.05 of its best for well over 20 ms, is accepted to the sample; a train of
 // identical bursts, which matches one period off as well as on, is refused. h2's bursts left the best match's own slope at

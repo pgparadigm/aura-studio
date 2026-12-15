@@ -1513,6 +1513,19 @@
     .iconbtn,#play{min-width:44px;min-height:44px}   /* touch targets, same as portrait */
     body.shell .work{clip-path:none}                 /* same: do not clip the fixed bottom nav */
   }
+  /* rc.18 (Philip, Dec 15, a photo of his iPhone: "Dont forget to fix this CTA"): the top bar's ⋯ at its right end, in
+     as far as the emblem is from the left, its dots centred. Both phone layouts kept the desk's third column (empty: the
+     desk cluster is hidden) and .mid's auto margins centred ⋯ in the middle one: 61 px in against the emblem's 13 at
+     393 px, 326 px on a landscape phone (n8MoreAtEnd). */
+  @media (max-width:767px), (max-height:430px) and (orientation:landscape) and (max-width:960px){
+    body.shell .xport{grid-template-columns:auto minmax(0,1fr)}
+    #xmid{margin:0 0 0 auto}
+    #mMore{align-items:center;justify-content:center;padding:0}
+    #mMore .mmdots{display:block;fill:currentColor;flex:0 0 auto}
+    /* the landscape block's 44 px targets lost to body.shell .iconbtn's 40 (a heavier selector): Record and ⋯ stood 40
+       px beside a 44 px Play */
+    body.shell .xport .iconbtn{min-height:44px}
+  }
 
   /* ---- the three named import paths ---------------------------------------------------------
      Analyze only / Rebuild with Aura / Adjust the original are three different things, and the

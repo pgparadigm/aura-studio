@@ -1823,7 +1823,10 @@ export async function e13StopNoFreeze() {
   const blob = e13Wav(240, 48000); S().voxSelect('double'); await settle(300);
   const gaps = []; let on = true, last = 0;
   const loop = t => { if (!on) return; if (last) gaps.push(t - last); last = t; requestAnimationFrame(loop); }; requestAnimationFrame(loop); await settle(100);
-  const t0 = performance.now(); await S().recordFromBlob(blob, 0.2); await S().voxSaved(); const took = performance.now() - t0; await settle(300); on = false;
+  // the frames are watched for at least 1 s from Stop (2026-12-15: WebKit's test build draws ~30 frames a second, and at
+  // 48 kHz Stop saved in ~300 ms, so the old fixed 300 ms after it saw 19-21 frames and failed the 20-frame floor 4 runs
+  // in 6 with its slowest frame 49-82 ms)
+  const t0 = performance.now(); await S().recordFromBlob(blob, 0.2); await S().voxSaved(); const took = performance.now() - t0; await settle(Math.max(300, 1000 - took)); on = false;
   const buf = S().voxBuffer('double'), a = await e12DbGet('current|double|audio'), want = buf ? 44 + buf.length * buf.numberOfChannels * 3 : -1;   // stored at the decoded rate, 24-bit (rc.17)
   const worst = gaps.length ? Math.max(...gaps) : 0; S().voxSelect('vocals');
   return { pass: gaps.length > 20 && worst < 200 && !!a && a.byteLength === want && !!buf, worstFrameMs: Math.round(worst), frames: gaps.length,

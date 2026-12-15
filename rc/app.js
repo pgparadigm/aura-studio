@@ -1763,8 +1763,11 @@
     const ps = (take.passes || []).slice().sort((a, b) => a.id - b.id);
     if(!vocalBuffer || !ps.length) return null;
     const keep = take.clips, seq = take.seq; take.clips = [];
+    // rc.18 (2026-12-15): with the punch's own start (a0), as recording calls it, so a re-punch from the same start that
+    // stops sooner leaves nothing of the first under its start here either (it left a 10 ms piece, and a take nobody had
+    // touched read as shaped: h9b).
     try{ ps.forEach((p, i) => { const len = p.to - p.from;
-        if(i){ const X = Math.min(PUNCH_XF, len / 4); takePunchOut(p.at + X, p.at + len - X); }
+        if(i){ const X = Math.min(PUNCH_XF, len / 4); takePunchOut(p.at + X, p.at + len - X, p.at); }
         take.clips.push({ id: ++take.seq, from: p.from, to: p.to, at: p.at, gain: 1, fadeIn: 0, fadeOut: 0 }); });
       return take.clips.slice().sort((a, b) => a.at - b.at); }
     finally{ take.clips = keep; take.seq = seq; } }
@@ -14676,7 +14679,9 @@
     // ================= MOBILE STRUCTURE (<768px) =================
     // Top bar keeps only emblem · name · Play · Record · More. The bottom nav carries the
     // five destinations. Everything else is one tap away inside the More sheet.
-    const mMore=mk('mMore','⋯','More actions');
+    // rc.18 (Philip, Dec 15, his iPhone): three drawn dots, centred by the button's own box. The ⋯ glyph's line sat 6 px
+    // above the button's middle and 4 px left of it, and its dots were 14 px across in a 44 px button (n8MoreAtEnd).
+    const mMore=mk('mMore','<svg class="mmdots" width="18" height="4" viewBox="0 0 18 4" aria-hidden="true" focusable="false"><circle cx="2" cy="2" r="2"/><circle cx="9" cy="2" r="2"/><circle cx="16" cy="2" r="2"/></svg>','More actions');
     mMore.setAttribute('aria-haspopup','dialog'); mMore.setAttribute('aria-expanded','false');
     mid.appendChild(mMore);
 

@@ -362,11 +362,27 @@ a sweep and read on screenshots.
   - **Settings' "Sing in" rows line up.** On the desk Key, Mode, Sound and Sub stopped at 150 px beside a chord menu the
     column wide; on a phone each control sat where it fell, starts 150 to 160 px apart. One grid now: on a phone a label
     column and every control to one right edge; in the narrow desk column the label above (n8SettingsAligned, seven sizes).
+  - **The phone's "…" sits at the end of the top bar** (Philip, a photo of his iPhone: "Dont forget to fix this CTA").
+    The bar kept the desk's empty third column and centred its middle one, so "…" stood 61 px in from the right against
+    the emblem's 13 at 393 px, and its dots were a 14 px text glyph 6 px above the button's middle. The bar's last item
+    is now as far in as the emblem (13 px; 9 at 320), the dots are drawn, 18 px across and centred to the pixel, and on
+    a landscape phone, where Play, Record and "…" sit before the Key, Meter and Pos line, that line ends at the edge
+    instead of 110 px in, and Record and "…" are 44 px like Play instead of 40 (n8MoreAtEnd, five sizes).
   - **Two measuring errors, corrected** (each shown to still catch a planted fault): a 1 px screen-reader label counted
     as cut text, and a clip's name in a one-bar clip measured against the clip's padding instead of its own name box.
   Not changed: with the editor open at 1440 x 700 the arrangement shows two lanes and scrolls; on the desk a message can
   lie over the mixer's M and S until it fades; Safari on the Mac draws its dropdowns at its
   own 22 px whatever height is asked for.
+- **Reset after a punch-in sung twice** (found by the gate on 5bcb40c, 2026-12-15). Recording a second punch-in from the
+  same start leaves nothing of the first under its start (r7); Reset ("the take as recorded") rebuilt the layout without
+  that rule, so when the second punch stopped sooner than the first it put back a 10 ms piece of the first under the new
+  start, under the 20 ms the take room calls a click, and a take nobody had touched read as shaped. It builds the layout
+  as recording does now (h9b, red first in both engines: 5 parts with a 10 ms one after Reset against recording's 4).
+  h9 itself failed 1 run in 7 this way, its two 3 s punches ending within a few ms of each other by the clock; its second
+  punch now runs half a second longer, so it covers the first every run.
+- **e13StopNoFreeze watches a full second** from Stop. WebKit's test build draws about 30 frames a second, and at 48 kHz
+  Stop saved in about 300 ms, so the 300 ms it watched after saw 19 to 21 frames and failed its 20-frame floor 4 runs in
+  6, the slowest frame 49 to 82 ms against the 200 ms limit. The limit is unchanged (6 of 6 after, 32 frames).
 - **On the iPhone** (2026-12-14, over iPhone Mirroring, an iPhone 14 Pro on iOS 18.7): the dock's Export wrote
   aura-studio-song-with-vocals.wav (38 MB, in Safari's Downloads); the Export panel lays out whole; on the build with
   the bounded stems, Save everything ran past two minutes with the page alive, where 1ae579c was closed within seconds,

@@ -130,6 +130,7 @@ module.exports = (job, V) => {
   n('n8Intention');
   n('n8IdsUnique');
   for (const [w, h] of [[1440, 700], [1440, 900], [1280, 800], [1024, 768], [1920, 1080], [393, 660], [375, 812]]) n('n8SettingsAligned@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8SettingsAligned' }] });
+  for (const [w, h] of [[393, 660], [375, 812], [390, 844], [320, 568], [844, 390]]) n('n8MoreAtEnd@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8MoreAtEnd' }] });
   for (const [w, h] of [[1440, 700], [1280, 720], [1024, 640], [390, 844], [393, 660], [375, 667], [844, 390]]) n('n8DialogActsShown@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8DialogActsShown' }] });
   for (const [w, h] of [[1440, 700], [1024, 768], [390, 844]]) n('n8EditorInset@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8EditorInset' }] });
   for (const [w, h] of [[375, 812], [393, 660]]) n('n8PhoneNoKeys@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8PhoneNoKeys' }] });
@@ -242,6 +243,7 @@ module.exports = (job, V) => {
   [W1920, ['1440', V.w1440], ['390', [390, 844]], ['360', [360, 740]]].forEach(([w, vp]) => n('hoff-h6Picker@' + w, { vp, steps: [{ fn: 'h6Picker' }] }));
   [['1440', V.w1440], ['390', [390, 844]]].forEach(([w, vp]) => n('hoff-h8Walk@' + w, { vp, steps: [{ fn: 'h8Walk' }] }));
   n('hoff-h9ResetAfterPunch', { steps: [{ fn: 'h9ResetAfterPunch' }] });
+  n('hoff-h9bShortRepunch', { steps: [{ fn: 'h9bShortRepunch' }] });
   n('hoff-h2cAlignRule', { steps: [{ fn: 'h2cAlignRule' }] });
   // rc.18 — a real microphone's takes land where they were sung (ids start rmic-)
   n('rmic-r1Consistent', { steps: [{ fn: 'r1Consistent' }] });
