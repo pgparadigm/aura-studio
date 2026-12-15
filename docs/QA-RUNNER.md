@@ -97,6 +97,15 @@ fail, alone and inside the gate (`results/l-green-2026-12-11`, `results/2026-12-
 very buttons that spilled (both plain); without that skip it finds, at 1440 with a bar, 2 spills on the screen and 11
 through the list in WebKit, 0 and 5 in Chromium.
 
+**Added 2026-12-15, at the sizes Philip uses** (215 jobs in all). `1440x700` is Safari maximized on his MacBook (1440 x 900
+points, 778 under the menu bar and with the Dock, less the toolbar) and `393x660` is Safari on his iPhone 14 Pro. Every
+phone screen is also measured with each editor open on the Mix tab (`ptab:mix+etab:grid`, `piano`, `lyrics`, `coach`,
+`perform`, `mixcheck`, `sources`), and the Welcome at both sizes. Two corrections to `measure`, each shown on a planted
+fault to still catch the real one: a 1 px screen-reader label is skipped where text covered by its own box is checked, as
+it already was elsewhere (it flagged the Sounds search's label as cut); and a word placed in an absolutely positioned
+box between it and its control (a clip's name) is measured against that box, not the control's padding (it flagged
+"Verse" whole in a one-bar clip; a name box spilling past the clip and a name too long for its box both still fail).
+
 The runner refuses to start without `qa/dashboard-l.jobs.cjs`, so the gate cannot pass without measuring this.
 **It does not establish** taste (whether a screen looks right), states it does not open (a take recording, a long
 project name, a long lyric line, many lanes), fonts other than the engines' own, or Safari on a real phone. Nor where

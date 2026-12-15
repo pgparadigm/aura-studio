@@ -1500,6 +1500,110 @@ export async function n8IdsUnique() { await settle(600);
   const dup = Object.entries(seen).filter(([, n]) => n > 1).map(([id, n]) => id + ' x' + n);
   const lab = [...document.querySelectorAll('[aria-labelledby]')].flatMap(e => e.getAttribute('aria-labelledby').split(/\s+/).filter(id => !document.getElementById(id)).map(id => (e.id || e.tagName) + ' -> ' + id));
   return { pass: !dup.length && !lab.length, ids: Object.keys(seen).length, duplicated: dup, labelledByNothing: lab }; }
+// rc.18 (Dec 15): a long message uses the window's width, up to its cap. The toast sat at left 50%, so its width could
+// never pass half the window: on a phone a 197 px column four lines tall, which at 660 px reached the open sheet. Measured
+// with the suite's long message on the screen as loaded: as wide as min(528, window - 32) allows, within 2 px, and so at
+// most two lines at 390 px.
+export async function n8ToastWide() { await settle(800);
+  const msg = 'Groove built across every section. The kick is on the floor; one Undo puts it back.';
+  S().toast(msg); await settle(450);
+  const t = document.querySelector('#toast.show'); if (!t) return { pass: false, why: 'no toast showing' };
+  const r = t.getBoundingClientRect(), cap = Math.min(528, innerWidth - 32), lh = parseFloat(getComputedStyle(t).lineHeight) || 18,
+    pad = parseFloat(getComputedStyle(t).paddingTop) + parseFloat(getComputedStyle(t).paddingBottom) + 2, lines = Math.round((r.height - pad) / lh);
+  return { pass: r.width >= cap - 2 && r.left >= 0 && r.right <= innerWidth, W: innerWidth, width: Math.round(r.width), cap, lines, rect: [r.left, r.top, r.right, r.bottom].map(Math.round) }; }
+// rc.18 (Dec 15): on a phone the toast rides above the bottom bar (Play, Record, Export, Ask, the four tabs), the only copy
+// of the transport, as styles.css already asked of the desk's dock row; its lane was the desk's, 80 px up, and covered the
+// top of Play and Export. Short and long messages, 4 px clear of the bar at least.
+export async function n8ToastOverBar() { await settle(800);
+  const bar = $('phoneBar'); if (!bar || !bar.getClientRects().length) return { pass: false, why: 'no phone bar on screen' };
+  const out = [];
+  for (const msg of ['Saved.', 'Groove built across every section. The kick is on the floor; one Undo puts it back.']) {
+    S().toast(msg); await settle(450); const t = document.querySelector('#toast.show'); if (!t) return { pass: false, why: 'no toast showing' };
+    const r = t.getBoundingClientRect(), b = bar.getBoundingClientRect(); out.push({ msg: msg.slice(0, 12), toastBottom: Math.round(r.bottom), barTop: Math.round(b.top), clear: Math.round(b.top - r.bottom) }); }
+  return { pass: out.every(o => o.clear >= 4), out }; }
+// rc.18 (Dec 15): "Target 47 · Measured 47" keeps 6 px from the controls above and below it across the whole card, not only
+// where its words end. In the 1440 column it sat 2.5 px under the Preserve locks and passed the layout rule only because its
+// last word stopped 6 px short of Melody; with a Mac's scroll bars showing (the column 16 px narrower) it ran under Melody.
+// Measured in the column, the sheet and the phone's Aura tab, on the screen as loaded (the drawn part of a slider: 18 px).
+export async function n8MeterClear() { await settle(900);
+  if (innerWidth < 481) { const t = document.querySelector('#phoneTabs [data-p="aura"]'); if (t) { t.click(); await settle(450); } } else await openPanel();
+  const m = $('drMeter'), card = $('drSecCard'); if (!m || !card || !shown(m)) return { pass: false, why: 'no shape meter on screen' };
+  const rg = document.createRange(); rg.selectNodeContents(m); const t = rg.getBoundingClientRect(), c = card.getBoundingClientRect();
+  const drawn = e => { const r = e.getBoundingClientRect(); if (e.matches('input[type=range]')) { const y = (r.top + r.bottom) / 2; return { top: y - 9, bottom: y + 9 }; } return r; };
+  const ctrls = [...card.querySelectorAll('button, input, select, [role=note].lock, .lock')].filter(shown).map(e => ({ id: e.id || e.getAttribute('aria-label') || e.tagName, r: drawn(e) }));
+  const above = ctrls.filter(x => x.r.bottom <= t.top + 1).map(x => ({ id: x.id, gap: +(t.top - x.r.bottom).toFixed(1) })).sort((a, b) => a.gap - b.gap)[0];
+  const below = ctrls.filter(x => x.r.top >= t.bottom - 1).map(x => ({ id: x.id, gap: +(x.r.top - t.bottom).toFixed(1) })).sort((a, b) => a.gap - b.gap)[0];
+  const ok = g => !g || g.gap >= 6;
+  return { pass: ok(above) && ok(below) && t.width > 0, W: innerWidth, text: m.textContent.trim().slice(0, 40), above, below }; }
+// rc.18 (Dec 15): the phone has no keyboard, so its "…" sheet shows no keyboard hints (⌘S, ⇧⌘S, "?" beside Save, Save As,
+// Help); on the iPhone they sat on every row as if a key would do it. The desk keeps them (n7ShortcutHints). Opened by the
+// phone's own "…" button; fails when the sheet does not open or holds no rows (that proves nothing).
+export async function n8PhoneNoKeys() { await settle(600);
+  const more = [...document.querySelectorAll('button')].find(b => /more actions/i.test(b.getAttribute('aria-label') || '') && shown(b));
+  if (!more) return { pass: false, why: 'no "…" button on the phone' };
+  more.click(); await settle(500);
+  const rows = [...document.querySelectorAll('.msrow, #projmenu .projmi')].filter(shown);
+  const keys = rows.flatMap(r => [...r.querySelectorAll('kbd')].filter(shown).map(k => (r.getAttribute('aria-label') || r.textContent.trim().slice(0, 20)) + ' ' + k.textContent));
+  return { pass: rows.length > 5 && !keys.length, rows: rows.length, keys }; }
+// rc.18 (Dec 15): the editors that are cards (Lyrics, Vocal coach, Perform and the song tools under it) sit inside the
+// Studio's editor host, not on its edge. The band style gives a card no sides (the page it was built for had them), so in
+// the host "The words", "Vocal Coach" and "Perform" began on its left border, the lyric box ran border to border, and
+// Perform drew an empty 16 px strip (its own top line) under the host's. Every line of text and every control keeps 8 px
+// from the host's sides, and the first card draws no top line of its own. Opened by each editor's own tab.
+export async function n8EditorInset() { await settle(700);
+  if (innerWidth < 481) { const t = document.querySelector('#phoneTabs [data-p="mix"]'); if (t) { t.click(); await settle(400); } }
+  const host = $('studioEdHost'), out = {};
+  for (const ed of ['lyrics', 'coach', 'perform']) {
+    const tab = document.querySelector('#studioETabs [data-ed="' + ed + '"]'); if (!tab) return { pass: false, why: 'no ' + ed + ' tab' };
+    tab.click(); await settle(450); host.scrollTop = 0; await settle(100);
+    const h = host.getBoundingClientRect(), hc = getComputedStyle(host), inL = h.left + parseFloat(hc.borderLeftWidth), inR = h.right - parseFloat(hc.borderRightWidth);
+    let minL = Infinity, minR = Infinity, what = '';
+    const tw = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, { acceptNode: n => n.nodeValue.trim() ? 1 : 2 });
+    const rects = [];
+    for (let n; (n = tw.nextNode());) { const el = n.parentElement, eb = el.getBoundingClientRect(); if (!shown(el) || eb.width <= 1 || eb.height <= 1) continue; /* a 1 px label for screen readers is not seen */ const rg = document.createRange(); rg.selectNodeContents(n); for (const r of rg.getClientRects()) if (r.width > 1) rects.push([r, n.nodeValue.trim().slice(0, 20)]); }
+    for (const c of host.querySelectorAll('button, input, select, textarea')) if (shown(c)) rects.push([c.getBoundingClientRect(), c.id || c.tagName]);
+    for (const [r, nm] of rects) { if (r.left - inL < minL) { minL = r.left - inL; what = nm; } minR = Math.min(minR, inR - r.right); }
+    const first = host.firstElementChild, topLine = first ? parseFloat(getComputedStyle(first).borderTopWidth) : 0;
+    out[ed] = { left: +minL.toFixed(1), right: +minR.toFixed(1), nearestLeft: what, firstCardTopLine: topLine, items: rects.length }; }
+  return { pass: Object.values(out).every(o => o.items > 2 && o.left >= 8 && o.right >= 8 && o.firstCardTopLine === 0), W: innerWidth, out }; }
+// rc.18 (Dec 15): a dialog's own action is on screen when it opens. At 1440 x 700 (a MacBook's Safari) Create something
+// scrolled 736 px of questions in 538 and put "Create it" and "Not now" under its edge; Make a beat the same. The action row
+// stays at the card's foot as the questions scroll, and is wholly inside the card and the window. Opened from the project
+// menu (the phone's "…" sheet), as a person does (Create through the Welcome's "Answer four questions" door); fails if either does not open.
+export async function n8DialogActsShown() { await settle(700);
+  const phone = document.body.classList.contains('phonedash'), out = {};
+  const openFrom = async label => { const btn = phone ? [...document.querySelectorAll('button')].find(b => /more actions/i.test(b.getAttribute('aria-label') || '') && shown(b)) : $('projMenuBtn');
+    if (!btn) return false; btn.click(); await settle(400);
+    const it = [...document.querySelectorAll('.msrow, #projmenu .projmi, [role=menuitem]')].find(e => shown(e) && e.textContent.trim().startsWith(label));
+    if (!it) return false; it.click(); await settle(600); return true; };
+  for (const [label, sheet, go] of [['Start something new', 'createSheet', 'crGo'], ['Make a beat', 'beatSheet', 'bsGo']]) {
+    let opened = await openFrom(label);   // Start something new opens the Welcome; Create is its own button there
+    if (opened && sheet === 'createSheet') { const c = document.querySelector('#welcome .wchip[data-w="create"]'); if (c) { c.scrollIntoView({ block: 'nearest' }); await settle(250); } opened = !!c && shown(c); if (opened) { c.click(); await settle(600); } }
+    const s = $(sheet), b = $(go), card = s && s.querySelector('.wcard');
+    if (!opened || !s || !s.classList.contains('on') || !b || !card) { out[sheet] = { opened: false }; continue; }
+    const r = b.getBoundingClientRect(), c = card.getBoundingClientRect();
+    out[sheet] = { opened: true, button: [Math.round(r.top), Math.round(r.bottom)], card: [Math.round(c.top), Math.round(c.bottom)], H: innerHeight, scrolls: card.scrollHeight > card.clientHeight + 1,
+      inView: r.top >= c.top - 0.5 && r.bottom <= c.bottom + 0.5 && r.bottom <= innerHeight && r.top >= 0, onTop: (() => { const h = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return !!h && (h === b || b.contains(h)); })() };
+    const x = s.querySelector('.wclose'); if (x) x.click(); else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await settle(400); }
+  return { pass: Object.values(out).length === 2 && Object.values(out).every(o => o.opened && o.inView && o.onTop), W: innerWidth, out }; }
+// rc.18 (Dec 15): Settings' "Sing in" rows line up. Each row's controls start on one line and end on its right edge: on
+// the desk Key, Mode, Sound and Sub stopped at 150 px beside a chord menu the full column wide, and on a phone each control
+// sat where flex pushed it ("A" in mid-row, sliders 96 px at three different places). Opened by Settings in the Shape panel
+// (the phone's Aura tab), as a person does.
+export async function n8SettingsAligned() { await settle(700);
+  if (innerWidth < 481) { const t = document.querySelector('#phoneTabs [data-p="aura"]'); if (t) { t.click(); await settle(400); } }
+  else if (!shown($('drSettings')) && $('saShape') && shown($('saShape'))) { $('saShape').click(); await settle(500); }
+  const st = $('drSettings'); if (!st) return { pass: false, why: 'no Settings button' };
+  st.scrollIntoView({ block: 'nearest' }); await settle(150); if (!shown(st)) return { pass: false, why: 'Settings not on screen' };
+  st.click(); await settle(500);
+  const kb = $('keybar'); kb.scrollIntoView({ block: 'start' }); await settle(200);
+  const rows = [...kb.querySelectorAll(':scope > .g')].filter(g => g.getClientRects().length);
+  const firsts = [], ends = [], out = [];
+  for (const g of rows) { const cs = [...g.querySelectorAll(':scope > select, :scope > input[type=range]')].filter(c => c.getClientRects().length); if (!cs.length) continue;
+    const gr = g.getBoundingClientRect(), a = cs[0].getBoundingClientRect(), z = cs[cs.length - 1].getBoundingClientRect();
+    firsts.push(a.left); ends.push(gr.right - z.right); out.push(cs.map(c => c.id).join('+') + ' starts ' + Math.round(a.left) + ' ends ' + Math.round(gr.right - z.right) + ' from the edge'); }
+  const spread = firsts.length ? Math.max(...firsts) - Math.min(...firsts) : Infinity;
+  return { pass: rows.length >= 6 && out.length >= 6 && spread <= 1 && ends.every(e => Math.abs(e) <= 1), W: innerWidth, startSpread: +spread.toFixed(1), rows: out }; }
 // The Project intention card shows the intention and what Aura keeps (from Preserve: the voice always, the melody while
 // its lock is on); the pencil edits it, Enter keeps it in the project, Undo takes it back.
 export async function n8Intention() { await settle(1000);

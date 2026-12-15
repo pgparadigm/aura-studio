@@ -150,7 +150,7 @@ export function measure(opt = RULES) {
     const bad = L.hits.filter(q => !q.ok && q.h && (layer(q.h) === layer(L.el) || !layer(q.h)));
     if (bad.length) faults.push({ kind: 'text partly covered', a: name(L.el), text: L.txt, by: name(bad[0].h), box: R(L.v) });
   }
-  for (const el of new Set(top.map(L => L.el))) {
+  for (const el of new Set(top.map(L => L.el))) { if (srOnly(el)) continue;   // a 1 px label for screen readers is not seen text (rc.18, Dec 15: hit at 1440 x 700)
     const c = getComputedStyle(el);
     if (c.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1) faults.push({ kind: 'text ends in …', a: name(el), over: el.scrollWidth - el.clientWidth });
     else if (c.overflowX !== 'visible' && !/(auto|scroll)/.test(c.overflowX) && el.scrollWidth > el.clientWidth + 1) faults.push({ kind: 'text cut off', a: name(el), by: 'its own box', over: el.scrollWidth - el.clientWidth });
@@ -206,11 +206,18 @@ export function measure(opt = RULES) {
   // visit at 1440 drew "▶ Play" (38 px) in a 36 px button with 14 px sides (8 px of room): the ▶ outside the fill, only 1 px
   // past the edge, so nothing above saw it. Measured as the words' whole width, not where they sit: a timeline clip's name
   // may start in its padding by design and still have room to spare.
+  // rc.18 (Dec 15): words in a box positioned absolutely inside their control (a MIDI clip's name, 5 px from each edge) are
+  // given that box, not the control's padding: the room is the part of that box on the control, less the box's own padding.
+  // Before, a one-bar clip (44 px, 8 px padding) was said to give "Verse" 28 px; its name box gives it 34 and it sits whole.
+  const placed = (el, own) => { for (let e = el; e && e !== own; e = e.parentElement) if (/^(absolute|fixed)$/.test(getComputedStyle(e).position)) return e; return null; };
   const words = new Map();
   for (const L of top) { const own = L.el.closest(CTRL);
     if (!own || own.matches('input, select, textarea, [role=slider]') || plain(own) || getComputedStyle(own).overflowX !== 'visible') continue;
-    const w = words.get(own) || { left: Infinity, right: -Infinity, txt: [] }; w.left = Math.min(w.left, L.v.left); w.right = Math.max(w.right, L.v.right); w.txt.push(L.txt); words.set(own, w); }
-  for (const [own, w] of words) { const c = getComputedStyle(own), room = own.getBoundingClientRect().width - parseFloat(c.borderLeftWidth) - parseFloat(c.paddingLeft) - parseFloat(c.borderRightWidth) - parseFloat(c.paddingRight);
+    const w = words.get(own) || { left: Infinity, right: -Infinity, txt: [], box: placed(L.el, own) }; w.left = Math.min(w.left, L.v.left); w.right = Math.max(w.right, L.v.right); w.txt.push(L.txt); words.set(own, w); }
+  for (const [own, w] of words) { const c = getComputedStyle(own), box = w.box;
+    const room = box ? (() => { const q = box.getBoundingClientRect(), o = own.getBoundingClientRect(), bc = getComputedStyle(box);
+        return Math.min(q.right, o.right) - Math.max(q.left, o.left) - parseFloat(bc.paddingLeft) - parseFloat(bc.paddingRight); })()
+      : own.getBoundingClientRect().width - parseFloat(c.borderLeftWidth) - parseFloat(c.paddingLeft) - parseFloat(c.borderRightWidth) - parseFloat(c.paddingRight);
     const over = (w.right - w.left) - room;
     if (over > 1) faults.push({ kind: 'words wider than their control', a: name(own), text: w.txt.join(' ').slice(0, 40), over: +over.toFixed(1) }); }
   // A control is as tall as its words. Safari does not grow a button laid out as a grid or a flex box (a stretched item with a

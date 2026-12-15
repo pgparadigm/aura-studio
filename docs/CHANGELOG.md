@@ -339,6 +339,34 @@ a sweep and read on screenshots.
   `intentSection` now. n8IdsUnique (no id twice, every aria-labelledby names an element): red with exactly those two of
   669 ids in both engines; green. Not walked: Finish never suggests Direction (it is complete or optional), so no path
   reaches that route today.
+- **Design at the sizes Philip sees** (Philip, 2026-12-15: "make sure besides 100% functionality, design is 100% too").
+  Suite l now also measures Safari maximized on his MacBook (1440 x 700) and on his iPhone 14 Pro (393 x 660), and every
+  phone screen with each editor open on the Mix tab (215 jobs). Found and fixed, each check red first in both engines:
+  - **The phone's Mix tab editors scroll.** The editor host had a height and no overflow, so the beat grid, piano roll,
+    lyrics, coach and Perform ran on under the transport and the tabs (the Delay slider 9 px out of its panel, 1 px from
+    Play). It scrolls inside itself now, and the open editor's tab keeps 8 px above the editor.
+  - **A message is as wide as its words.** The toast was capped at half the window by its own centring, so on a phone a
+    short message wrapped to four lines in 188 to 197 px and sat on the "…" sheet's handle and on the dialogs. It is
+    as wide as it needs, up to 528 px (343 to 361 px, two lines, on a phone), and on a phone it keeps 8 px above the
+    bottom bar, where it lay 25 px over it (n8ToastWide, n8ToastOverBar).
+  - **The energy reading sits under the sliders it reads.** "Target 47 · Measured 47" sat 2 to 2.5 px above Preserve's
+    Voice and Melody at 1400 px and wider; it is under Space now, 6 to 7 px from both (n8MeterClear, five sizes).
+  - **No keyboard hints on a phone.** The "…" sheet showed Save with Command S and Save As with Shift Command S; a phone
+    has no keyboard to press them on (n8PhoneNoKeys; the desk keeps them, n7ShortcutHints).
+  - **The editors that are cards sit inside the editor host.** "The words", "Vocal Coach" and "Perform" began on the
+    host's left border and the lyric box ran border to border; Perform drew an empty 16 px strip above its title. Every
+    line and control keeps 16 px from the host's sides and the first card draws no line of its own (n8EditorInset).
+  - **Create something and Make a beat keep their action on screen.** Their questions scroll inside the card, and "Create
+    it" sat 133 px under the card's edge at 1440 x 700 and 246 to 430 px on a phone (Make a beat 15 px at 1024 x 640).
+    The action row is the card's footer now, as the Welcome's Skip bar is (n8DialogActsShown, seven sizes, a landscape phone among them).
+  - **Settings' "Sing in" rows line up.** On the desk Key, Mode, Sound and Sub stopped at 150 px beside a chord menu the
+    column wide; on a phone each control sat where it fell, starts 150 to 160 px apart. One grid now: on a phone a label
+    column and every control to one right edge; in the narrow desk column the label above (n8SettingsAligned, seven sizes).
+  - **Two measuring errors, corrected** (each shown to still catch a planted fault): a 1 px screen-reader label counted
+    as cut text, and a clip's name in a one-bar clip measured against the clip's padding instead of its own name box.
+  Not changed: with the editor open at 1440 x 700 the arrangement shows two lanes and scrolls; on the desk a message can
+  lie over the mixer's M and S until it fades; Safari on the Mac draws its dropdowns at its
+  own 22 px whatever height is asked for.
 - **On the iPhone** (2026-12-14, over iPhone Mirroring, an iPhone 14 Pro on iOS 18.7): the dock's Export wrote
   aura-studio-song-with-vocals.wav (38 MB, in Safari's Downloads); the Export panel lays out whole; on the build with
   the bounded stems, Save everything ran past two minutes with the page alive, where 1ae579c was closed within seconds,

@@ -129,6 +129,13 @@ module.exports = (job, V) => {
   n('n8Search');
   n('n8Intention');
   n('n8IdsUnique');
+  for (const [w, h] of [[1440, 700], [1440, 900], [1280, 800], [1024, 768], [1920, 1080], [393, 660], [375, 812]]) n('n8SettingsAligned@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8SettingsAligned' }] });
+  for (const [w, h] of [[1440, 700], [1280, 720], [1024, 640], [390, 844], [393, 660], [375, 667], [844, 390]]) n('n8DialogActsShown@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8DialogActsShown' }] });
+  for (const [w, h] of [[1440, 700], [1024, 768], [390, 844]]) n('n8EditorInset@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8EditorInset' }] });
+  for (const [w, h] of [[375, 812], [393, 660]]) n('n8PhoneNoKeys@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8PhoneNoKeys' }] });
+  for (const [w, h] of [[1440, 900], [1440, 700], [1280, 800], [1024, 768], [390, 844]]) n('n8MeterClear@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8MeterClear' }] });
+  for (const [w, h] of [[375, 812], [393, 660]]) n('n8ToastOverBar@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8ToastOverBar' }] });
+  for (const [w, h] of [[375, 812], [393, 660], [1440, 900]]) n('n8ToastWide@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8ToastWide' }] });
   for (const [w, h] of [[390, 844], [393, 660], [1440, 900]]) n('n8SoundsFootFlush@' + w + 'x' + h, { vp: [w, h], steps: [{ fn: 'n8SoundsFootFlush' }] });
   for (const w of [1280, 1200, 1399]) n('n8IconRail@' + w, { vp: [w, 800], steps: [{ fn: 'n8IconRail' }] });
   n('n8CollapseSet+reload+n8CollapseKept', { steps: [{ fn: 'n8CollapseSet', setup: true }, { reload: true }, { fn: 'n8CollapseKept' }] });

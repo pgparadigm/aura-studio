@@ -179,8 +179,9 @@
   .disabled{opacity:.4;pointer-events:none}
   .cue{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(8,10,20,.6);font-size:120px;font-weight:800;color:var(--silver-100);z-index:50;text-shadow:0 0 44px rgba(189,76,255,.65)}
   /* rc.18: z-index above every layer (the tour card 71, menus 83-84, dialogs 90, sheets 92), so the toast's own words are
-     never cut; app.js toastPlace() keeps it off whatever of those is open. Width capped to the window on a phone. */
-  .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);background:var(--panel2);border:1px solid var(--accent);color:var(--ink);padding:11px 18px;border-radius:12px;font-weight:600;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:100;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:min(528px,calc(100vw - 32px));box-sizing:border-box}
+     never cut; app.js toastPlace() keeps it off whatever of those is open. Width capped to the window on a phone.
+     Dec 15: width max-content, or left:50% caps it at half the window (a 197 px column four lines tall on a phone). */
+  .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);background:var(--panel2);border:1px solid var(--accent);color:var(--ink);padding:11px 18px;border-radius:12px;font-weight:600;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:100;box-shadow:0 8px 30px rgba(0,0,0,.5);width:max-content;max-width:min(528px,calc(100vw - 32px));box-sizing:border-box}
   .toast.lane{transform:translate(-50%,-12px)}
   .toast.show{opacity:1;transform:translate(-50%,0)}
   /* The toast's lane. Uncapped it grew to 50vw and landed on the Balance dock's channel
@@ -1951,6 +1952,12 @@ body.shell .groovecard,body.shell .craftcard{
   background:none;border:0;border-radius:0;border-top:var(--hair);
   padding:var(--space-4) 0 0;margin:0 0 var(--space-5);box-shadow:none}
 body.shell .wview.on>.craftcard:first-of-type{border-top:0;padding-top:0}
+/* rc.18 (Dec 15): the cards an editor brings into the Studio's editor host (Lyrics, Vocal coach, Perform and the song tools)
+   keep the band's look, a hairline between cards and no box, inside the host's border: 16 px in from its sides (they began
+   on its left edge), and the first without the line and margin the host's own top edge already draws (Perform drew an empty
+   16 px strip above its title). The host holds only the open editor, so its first child is the one on screen. */
+body.shell #studioEdHost>.craftcard, body.shell #studioEdHost>.perfcard{padding-left:var(--space-4); padding-right:var(--space-4)}
+body.shell #studioEdHost>.craftcard:first-child, body.shell #studioEdHost>.perfcard:first-child{border-top:0; margin-top:0; padding-top:var(--space-4)}
 
 /* ============ 5. MOTION LAW — nothing moves, light moves =================== */
 /* styles.css:72 `button:hover{transform:translateY(-1px)}` is a card hover-lift that
@@ -2289,6 +2296,14 @@ body.shell .dockbar .dockmini .dm span,.dockmini .dm span{font-size:12px;line-he
 /* rc.18: on a desk a dialog keeps 80px clear above and below, so a message (the toast) has somewhere to go that is not on
    the dialog. The card scrolls inside itself as before. */
 @media (min-width:768px){ .wcard, .createcard{max-height:min(760px,calc(100vh - 160px))} }
+/* rc.18 (Dec 15): Create something and Make a beat keep their action on screen. Their questions scroll inside the card,
+   and at 1440 x 700 (a MacBook's Safari) "Create it" sat 133 px under the card's edge, on a phone 246 to 430 px. The row is the
+   card's footer now, as the Welcome's Skip bar is: solid, full width, pinned to the foot while the questions scroll under
+   it, and the card's bottom padding moves into the bar so it sits flush with the card's edge. */
+.wcard.createcard{padding-bottom:0}   /* .wcard.: above the later .wcard padding rules (a short landscape phone) */
+.createcard>.refacts{position:sticky; bottom:0; z-index:2; flex:0 0 auto; align-self:stretch;
+  margin:var(--space-3) calc(-1 * var(--wpx)) 0; padding:12px var(--wpx) 16px;
+  background:var(--surface-1); border-top:1px solid var(--aura-border)}
 @media (max-width:600px){
   /* styles.css:408 already tried to shrink the emblem on small screens and has never once
      worked: .wlogo at styles.css:901 sets 72px and comes later, so it wins. Restated here,
@@ -3800,11 +3815,18 @@ body.beginner #exportX, body.beginner #export, body.beginner #drApply, body.begi
   body.shell.phonedash[data-ptab="arrange"] #studioArr{display:flex!important; flex-direction:column; flex:1 1 auto; min-height:0; margin:0}
   body.shell.phonedash:not([data-ptab="arrange"]) #studioArr{display:none!important}
   body.shell.phonedash[data-ptab="mix"] #studioETabs{display:flex!important; margin:0; overflow-x:auto; flex-wrap:nowrap}
-  body.shell.phonedash[data-ptab="mix"] #studioEdHost{display:block!important; flex:1 1 auto; min-height:0; max-height:none; margin:0}
+  /* rc.18 (Dec 15): and it scrolls, as the Sounds and Aura panels do. It had a height and no scroll, so every editor taller
+     than the room (the beat grid, Perform, Lyrics and the mixer at 660 px) ran on under the Play bar and the tabs, out of reach. */
+  body.shell.phonedash[data-ptab="mix"] #studioEdHost{display:block!important; flex:1 1 auto; min-height:0; max-height:none; margin:0; overflow:auto}
   body.shell.phonedash:not([data-ptab="mix"]) #studioETabs, body.shell.phonedash:not([data-ptab="mix"]) #studioEdHost{display:none!important}
   /* The bottom bar: the transport (Play, Record, Export), then the four tabs. Fixed, so it stays while a panel scrolls. */
   body.shell.phonedash #phoneBar{display:flex; flex-direction:column; position:fixed; left:0; right:0; bottom:0; z-index:40;
     background:rgba(16,8,23,.97); border-top:1px solid var(--aura-border, rgba(141,43,255,.25)); padding:0 0 env(safe-area-inset-bottom,0px)}
+  /* rc.18 (Dec 15): the toast rides 8 px above that bar (105 px: the transport 56, the tabs 48, the line 1), as it rides above
+     the desk's dock row; the desk's lane, 80 px up, put it over the top of Play and Export. */
+  body.shell.phonedash, body.shell.phonedash.dockopen, body.shell.phonedash.mixfull{--toast-bottom:calc(113px + env(safe-area-inset-bottom,0px))}
+  /* rc.18 (Dec 15): no keyboard on the phone, so no keyboard hints in its "…" sheet (Save ⌘S, Save As ⇧⌘S). */
+  body.shell.phonedash .msrow kbd, body.shell.phonedash #projmenu .projmi kbd{display:none}
   #phoneTransport{display:flex; align-items:center; justify-content:center; gap:10px; padding:6px 10px}
   #phoneTransport > button{min-height:44px}
   #phoneTransport #navExport{display:inline-flex!important; align-items:center; flex:none; flex-direction:row; gap:6px; padding:0 14px; border:1px solid rgba(185,140,255,.45); border-radius:10px; width:auto; min-width:0}
@@ -3835,7 +3857,7 @@ body.beginner #exportX, body.beginner #export, body.beginner #drApply, body.begi
   body.shell.phonedash #studioETabs .studio-etablist.more-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
   body.shell.phonedash #studioETabs .studio-etablist.more-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent)}
   body.shell.phonedash #studioETabs .studio-etablist.more-l.more-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
-  body.shell.phonedash #studioETabs .studio-etools{margin-left:0; padding:6px 0; flex:1 1 100%; justify-content:flex-end}
+  body.shell.phonedash #studioETabs .studio-etools{margin-left:0; padding:8px 0 6px; flex:1 1 100%; justify-content:flex-end}   /* rc.18: 8 px under the open tab's line, not 6 */
 }
 @media (max-width:480px){
   /* rc.16: Ask Aura is a button in the bottom bar's transport row (it floated above the bar and covered every panel's
@@ -3911,7 +3933,7 @@ body.shell #saBar .askbtn, body.shell.dockopen #saBar .askbtn{position:static; r
 .dash-rail .dr-tools{row-gap:8px}
 .dr-tools .wide{margin-bottom:8px}
 .dash-rail .dr-tools .wide{margin:0}
-.dash-rail .dr-preserve{margin-top:4px}
+.dash-rail .dr-preserve{margin-top:6px}   /* rc.18 (Dec 15): 6 px under the meter, which now sits above it */
 .dash-rail .dr-block label.dr-preset{margin-bottom:4px}
 .dash-rail #drTrackBlock>:nth-child(3){margin-top:6px}
 body.shell #inspect #drGuideBlock .presence{margin-top:6px}
@@ -3936,13 +3958,28 @@ body.shell:not(.guided) #studioArr .sa-ruler .sa-rbar{top:7px}
 /* The phone's transport row 8 px above the tabs. */
 @media (max-width:480px){ body.shell.phonedash #phoneTransport{padding-bottom:8px} }
 /* The piano roll's Sound label 8 px from its menu; the coach and sources cards' notes 8 px above their buttons; the shape
-   meter 6 px below Preserve; the tour's first line 6 px below its close button on a phone. */
+   meter 6 px below Preserve (superseded Dec 15: it sits under the sliders, 2 px down, 6 px above Preserve); the tour's first
+   line 6 px below its close button on a phone. */
 .prhead .g{display:flex; align-items:center; gap:8px}
 .craftcard .refhint + .perfbtn{margin-top:8px}
-.dash-rail .dr-meter{margin-top:6px}
+.dash-rail .dr-meter{margin-top:2px}
 @media (max-width:480px){ .tourcard h3{margin-bottom:8px} }
 /* The song settings' chord menu as wide as its column: its first line read "Choose a chord…" in 150 px. */
 body.shell .keybar .g > #prog{align-self:stretch; width:auto; max-width:none}
+/* rc.18 (Dec 15): Settings' "Sing in" rows line up. One grid for every row: on a phone the label is a column of its own
+   and the controls fill the rest to one right edge (Key is the root then the mode, Bass the level then its sound); in the
+   narrow desk column the label sits above and the controls are the column wide. It was flex with space-between under a
+   150 px cap, so the chord menu alone (the line above) ran full width and on a phone each control sat where it fell. */
+body.shell .rbody .keybar .g{display:grid; grid-template-columns:88px minmax(0,1fr); align-items:center; column-gap:var(--space-3); row-gap:6px}
+body.shell .rbody .keybar .g:has(> #keyRoot){grid-template-columns:88px 76px minmax(0,1fr)}
+body.shell .rbody .keybar .g:has(> #bassStyle){grid-template-columns:88px minmax(0,1fr) 84px}
+body.shell .rbody .keybar .g > select, body.shell .rbody .keybar .g > input[type=range]{width:100%; max-width:none; min-width:0; margin-left:0; margin-right:0}
+@container (max-width:300px){
+  body.shell .rbody .keybar .g{grid-template-columns:minmax(0,1fr)}
+  body.shell .rbody .keybar .g:has(> #keyRoot){grid-template-columns:76px minmax(0,1fr)}
+  body.shell .rbody .keybar .g:has(> #bassStyle){grid-template-columns:minmax(0,1fr) 84px}
+  body.shell .rbody .keybar .g > label{grid-column:1 / -1}
+}
 /* The loudness readouts: the restart button 6 px clear of the LUFS beside it in the narrower column a group leaves. */
 #mixer.compact .loud .lrow .u:has(+ .lreset){margin-right:2px}
 /* On a phone the strips always scrolled sideways; with Drums or the voices open each keeps its width (the rule above that
