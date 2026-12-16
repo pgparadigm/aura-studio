@@ -3468,25 +3468,37 @@ export async function r5FileExact() {
   const f0 = await first(); S().latOverride(0.12); const f1 = await first(); setSync(50); const f2 = await first(); setSync(0); S().latOverride(null);
   const want = Math.round(2 * 4 * 60 / bpm * sr);
   return { pass: [f0, f1, f2].every(f => f === want), want, at: [f0, f1, f2], bpm, sr, lat: (S().takePasses()[0] || {}).lat }; }
-// r3. No hole at a punch-in, and the punch-in's own sound starts at the punch point: a steady tone from a SECOND audio
-// context is the microphone (each Record opens it anew, as a device is opened); a take from bar 1, a punch-in at bar 2.
-// No run of exact zeros of 1 ms or more in the dry file between its first and last sound (rc.17: a new source node's
-// start-up zeros were the punch-in's first samples), and the punch-in's part starts within 1 ms of bar 2 (dropping the
-// zeros alone would start it ~50 ms late and lose a singer's attack).
+// r3. No hole at a punch-in, and the punch-in's own sound starts at the punch point: a steady tone is the microphone (each
+// Record opens it anew, as a device is opened); a take from bar 1, a punch-in at bar 2. No run of exact zeros of 1 ms or
+// more in the dry file between its first and last sound (rc.17: a new source node's start-up zeros were the punch-in's
+// first samples), and the punch-in's part starts within 1 ms of bar 2 (dropping the zeros alone would start it ~50 ms late
+// and lose a singer's attack).
+// The tone is made in Aura's own context (2026-12-15). It came from a second context, and in Chromium at 48 kHz (this Mac's
+// output runs at 44.1 kHz) the stream between two contexts dropped one 10 ms chunk inside the take in 6 runs of 10: the
+// browser's, not Aura's (a blank page with no Aura code dropped it in 5 rounds of 6; with the tone in the page's own
+// context, none in 8). A new stream still starts with its own gap there (10 ms, 31.6 ms after its first sound, at 44.1
+// kHz), which Aura's wait for the microphone must skip: with that wait removed, this check fails.
 export async function r3NoHole() {
   await settle(300); const hooks = !!S().latOverride; if (hooks) { S().latOverride(0); S().micDelaySet(0); }
-  // one second context, made now (WebKit leaves a context made later, away from the gesture, suspended); every Record gets a
-  // new stream from it, so Aura builds a new source node each time, as it does for a device
-  const md = navigator.mediaDevices, orig = md.getUserMedia, o2 = new AudioContext(), others = [o2]; await o2.resume();
-  const osc = o2.createOscillator(), og = o2.createGain(); osc.frequency.value = 330; og.gain.value = 0.3; osc.connect(og); osc.start();
-  md.getUserMedia = async () => { const d = o2.createMediaStreamDestination(); og.connect(d); return d.stream; };
+  // every Record gets a new stream from the tone, so Aura builds a new source node each time, as it does for a device
+  const ac = window.__auraVocal.audioContext(), md = navigator.mediaDevices, orig = md.getUserMedia;
+  const osc = ac.createOscillator(), og = ac.createGain(); osc.frequency.value = 330; og.gain.value = 0.3; osc.connect(og); osc.start();
+  md.getUserMedia = async () => { const d = ac.createMediaStreamDestination(); og.connect(d); return d.stream; };
   const bar2 = 4 * 60 / JSON.parse(S().snapshot()).bpm;
-  try { S().voxSelect('vocals'); cpRulerClick(1); await settle(250); await cpRec(3); await cpRecStop('vocals'); cpRulerClick(2); await settle(250); await cpRec(1.5); await cpRecStop('vocals'); }
+  // each step has 30 s (it takes under 4): one that never ends fails here, by name, with the clocks (2026-12-15: in WebKit this
+  // check twice gave no result in the runner's 300 s; its steps, timed one by one, never stalled in 84 runs)
+  const clocks = () => ({ aura: ac.state, auraClock: +ac.currentTime.toFixed(3), rec: ($('recX') || {}).className, said: (($('recStatus') || {}).textContent || '').slice(0, 80) });
+  const step = (name, f) => Promise.race([f().then(() => null), new Promise(r => setTimeout(() => r(name), 30000))]);
+  let stalled = null;
+  try { stalled = await step('the take from bar 1', async () => { S().voxSelect('vocals'); cpRulerClick(1); await settle(250); await cpRec(3); await cpRecStop('vocals'); })
+      || await step('the punch-in at bar 2', async () => { cpRulerClick(2); await settle(250); await cpRec(1.5); await cpRecStop('vocals'); }); }
   finally { md.getUserMedia = orig; }
-  const dry = await S().renderDry('vocals'), x = dry.getChannelData(0), sr = dry.sampleRate; let a = 0, b = x.length - 1; while (a < x.length && x[a] === 0) a++; while (b > 0 && x[b] === 0) b--;
+  let dry = null; if (!stalled) { const r = await Promise.race([S().renderDry('vocals'), new Promise(r => setTimeout(() => r('stalled'), 30000))]); if (r === 'stalled') stalled = 'the dry render'; else dry = r; }
+  if (stalled) { const st = clocks(); osc.stop(); og.disconnect(); if (hooks) { S().latOverride(null); S().micDelaySet(null); } return { pass: false, stalled, ...st }; }
+  const x = dry.getChannelData(0), sr = dry.sampleRate; let a = 0, b = x.length - 1; while (a < x.length && x[a] === 0) a++; while (b > 0 && x[b] === 0) b--;
   let run = 0, worst = 0, at = -1; for (let i = a; i <= b; i++) { if (x[i] === 0) { run++; if (run > worst) { worst = run; at = i - run + 1; } } else run = 0; }
   const ps = S().takePasses(), p1 = ps[1], part = p1 ? S().takeClips().find(c => Math.abs(c.from - p1.from) < 1e-6) : null;
-  others.forEach(o => o.close()); if (hooks) { S().latOverride(null); S().micDelaySet(null); }
+  osc.stop(); og.disconnect(); if (hooks) { S().latOverride(null); S().micDelaySet(null); }
   const lateMs = part ? +((part.at - bar2) * 1000).toFixed(2) : null;
   return { pass: ps.length === 2 && worst < sr / 1000 && lateMs !== null && lateMs <= 1, passes: ps.length, worstZeroRunMs: +(worst / sr * 1000).toFixed(2), zeroRunAt: +(at / sr).toFixed(4),
     punchPartLateMs: lateMs, trimmed: (S().lastAlign() || {}).trimmed, hooks }; }

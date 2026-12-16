@@ -391,6 +391,17 @@ a sweep and read on screenshots.
   engines (one block late refused at both rates), feeds the verdict eight readings: a block late is taken at both rates,
   while past the limit, a click taken for its neighbour (250 ms) and five clicks heard are still refused. r12 in WebKit,
   10 runs after: 10 of 10, one of them a block late (2.902 ms), which failed before. The spec says so (step 3).
+- **r3NoHole's microphone is made in Aura's own audio context** (the gate on 7f7067e, 2026-12-15: Chromium at 48 kHz
+  failed with 10 ms of exact zeros inside the punch-in; WebKit at 44.1 kHz gave no result in 300 s). The zeros were in
+  the raw recording, not the layout, and they were the browser's: a page with no Aura code, its tone made in a second
+  context and recorded in the first, lost one 10 ms chunk inside the take in 5 rounds of 6 at 48 kHz (this Mac's output
+  runs at 44.1 kHz, so each context is converted on its own and their clocks drift), and none in 8 with the tone in the
+  same context. r3 made its tone in a second context; now in Aura's, still a new stream and source node at every
+  Record. 32 of 32 after, both engines at both rates (Chromium at 48 kHz was 4 of 10). Put back rc.17's fault (no wait
+  for the microphone, its first zeros kept): fails at both rates in both engines, as the old r3 did. Removing only the
+  wait leaves the second defence, which drops a capture's first zeros, and neither r3 caught that alone. The 300 s
+  hang was not reproduced (0 in 84 runs of r3's steps, each timed); each step now has 30 s and a stall fails by name
+  with the audio clock's state.
 - **On the iPhone** (2026-12-14, over iPhone Mirroring, an iPhone 14 Pro on iOS 18.7): the dock's Export wrote
   aura-studio-song-with-vocals.wav (38 MB, in Safari's Downloads); the Export panel lays out whole; on the build with
   the bounded stems, Save everything ran past two minutes with the page alive, where 1ae579c was closed within seconds,
