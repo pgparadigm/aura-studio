@@ -839,18 +839,26 @@ export async function e2Hold() {
     afterStopMs: [ta, tb], holdAfterStop: [+holdA.toFixed(2), +holdB.toFixed(2)], peakBarPosAfterHalfSecond: posA };
 }
 // The Master shows S, I and TP with their units while playing; TP turns amber over -1; the target marker sits at -14 LUFS.
+// The screen and the meter are read in ONE animation frame, right after Aura paints: the meter's reading changes with each
+// message (every 100 ms, S by up to 0.3 LU) and the screen follows at its next frame, so the two read at an arbitrary
+// moment differed by over 0.15 in about 1 sample in 10, in both engines (2026-12-16; the gate on a412011 failed on one).
+// In the frame they agree to the display's rounding (0.05), tighter than the 0.15 this allowed before.
 export async function e2MasterDisplay() {
   const b = await import('./dashboard-b.qa.js'); await b.loadDemoArrangement(); await openMixer(); await M().meterReady();
   await playFor(4200);
   // what the screen shows is the as-exported reading (the export's safety gain applied), so compare with that
-  const S1 = txt($('mLufsS')).replace('\u2248', ''), I1 = txt($('mLufsI')).replace('\u2248', ''), TP = txt($('mTp')).replace('\u2248', ''), loud = M().loudnessShown ? M().loudnessShown() : M().loudness(), over = $('mTp').classList.contains('over');
+  const clean = id => txt($(id)).replace('\u2248', ''), n0 = M().meterPaints();
+  const fr = await new Promise(res => { const to = setTimeout(() => res(null), 3000); requestAnimationFrame(() => { clearTimeout(to);
+    res({ painted: M().meterPaints() > n0, S1: clean('mLufsS'), I1: clean('mLufsI'), TP: clean('mTp'), loud: M().loudnessShown(), over: $('mTp').classList.contains('over') }); }); });
   const unitRow = id => txt($(id).closest('.lrow'));
   await stopPlay();
+  if (!fr) return { pass: false, why: 'no animation frame within 3 s' };
+  const { S1, I1, TP, loud, over } = fr;
   const num = t => parseFloat(t.replace(MINUS, '-')), em = document.querySelector('.loud .lbar em'), bar = em && em.parentElement.getBoundingClientRect(), er = em && em.getBoundingClientRect();
-  const markerAt = bar ? -30 + ((er.left + er.width / 2 - bar.left) / bar.width) * 24 : null;
-  const ok = near(num(S1), loud.s, 0.15) && near(num(I1), loud.i, 0.15) && near(num(TP), loud.tp, 0.15) && /LUFS/.test(unitRow('mLufsS')) && /LUFS/.test(unitRow('mLufsI'))
+  const markerAt = bar ? -30 + ((er.left + er.width / 2 - bar.left) / bar.width) * 24 : null, R = 0.051;
+  const ok = fr.painted && near(num(S1), loud.s, R) && near(num(I1), loud.i, R) && near(num(TP), loud.tp, R) && /LUFS/.test(unitRow('mLufsS')) && /LUFS/.test(unitRow('mLufsI'))
     && /dBTP/.test(unitRow('mTp')) && over === (loud.tp > -1) && markerAt != null && near(markerAt, -14, 0.5) && /14 LUFS/.test(txt(document.querySelector('.loud .tgt')));
-  return { pass: ok, shown: { S: S1, I: I1, TP }, meter: { s: loud.s && +loud.s.toFixed(2), i: loud.i && +loud.i.toFixed(2), tp: loud.tp && +loud.tp.toFixed(2) }, tpAmber: over, targetMarkerLufs: markerAt && +markerAt.toFixed(2) };
+  return { pass: ok, paintedInFrame: fr.painted, shown: { S: S1, I: I1, TP }, meter: { s: loud.s && +loud.s.toFixed(3), i: loud.i && +loud.i.toFixed(3), tp: loud.tp && +loud.tp.toFixed(3) }, tpAmber: over, targetMarkerLufs: markerAt && +markerAt.toFixed(2) };
 }
 // The findings panel belongs to the Studio mixer: another editor tab takes it (and its highlights) away.
 export async function e6PanelFollows() {

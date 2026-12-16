@@ -3423,14 +3423,27 @@ const rMean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN;
 // r1. Three takes of the same pips (bar 1, then two punch-ins at bar 3), heard through a loopback microphone (Aura's own
 // output): over the punch-in's stretch, each take's pips sit within 1 ms of every other take's. rc.17 placed a take by
 // the recorder's start, which wanders take to take.
+// Its result also carries what is in each pass's RAW recording (the loopback carries a 6e-5 floor, so the stream is never
+// exact zero): runs of exact zeros of 16 samples or more, pip intervals off the grid by more than 16 samples, and each
+// take's skipped blocks. The pass rule is unchanged. (2026-12-16: the gate on a412011 failed here once in WebKit at 48 kHz,
+// pass 3's first pip exactly where passes 1 and 2 put theirs and its next three one 128-sample block later; not
+// reproduced in 60 runs, 30 in fresh browsers and 30 in one, nor in 64 takes on a page with no Aura code. If it recurs,
+// this says whether the block arrived as exact zeros.)
+const rRawEvidence = () => { const raw = S().voxBuffer('vocals'); if (!raw) return null; const rx = raw.getChannelData(0), sr = raw.sampleRate, P = 60 / 140 * sr;
+  return S().takePasses().map(p => { const i0 = Math.round(p.from * sr), i1 = Math.min(rx.length, Math.round(p.to * sr)), zeroRuns = []; let run = 0;
+    for (let i = i0; i <= i1; i++) { if (i < i1 && rx[i] === 0) run++; else { if (run >= 16) zeroRuns.push([+((i - run - i0) / sr).toFixed(4), run]); run = 0; } }
+    const on = []; let quiet = 0; for (let i = i0; i < i1; i++) { if (Math.abs(rx[i]) > 0.1) { if (quiet >= 0.1 * sr) on.push(i); quiet = 0; } else quiet++; }
+    const offGrid = []; for (let k = 1; k < on.length; k++) { const d = on[k] - on[k - 1], dv = d - Math.round(d / P) * P; if (Math.abs(dv) > 16) offGrid.push([+((on[k] - i0) / sr).toFixed(3), +dv.toFixed(1)]); }
+    return { pass: p.id, pips: on.length, zeroRuns, offGrid }; }); };
 export async function r1Consistent() {
   await settle(300); if (!S().loopbackStream) return { pass: false, why: 'no loopbackStream hook' };
   const go = await cpSingOver(cpFile(rWavOf(rPips(14)), 'pips 140bpm.wav')); if (!go.ok) return { pass: false, ...go };
-  S().micDelaySet(0); S().latOverride(0); const back = rLoopMic(0);
-  try { S().voxSelect('vocals'); cpRulerClick(1); await settle(250); await cpRec(8); await cpRecStop('vocals');
-    for (let k = 0; k < 2; k++) { cpRulerClick(3); await settle(250); await cpRec(3); await cpRecStop('vocals'); } } finally { back(); }
+  S().micDelaySet(0); S().latOverride(0); const back = rLoopMic(0), took = [], al = () => { const z = S().lastAlign(); took.push(z && { skipped: z.skipped, late: z.late, trimmed: z.trimmed }); };
+  try { S().voxSelect('vocals'); cpRulerClick(1); await settle(250); await cpRec(8); await cpRecStop('vocals'); al();
+    for (let k = 0; k < 2; k++) { cpRulerClick(3); await settle(250); await cpRec(3); await cpRecStop('vocals'); al(); } } finally { back(); }
+  const evidence = { raw: rRawEvidence(), takes: took };
   const ps = S().takePasses(), last = ps[ps.length - 1], part = S().takeClips().find(c => c.from >= last.from - 1e-6 && c.from < last.to);
-  if (ps.length !== 3 || !part) { S().latOverride(null); S().micDelaySet(null); return { pass: false, why: 'not three passes and a punch-in part', passes: ps.length }; }
+  if (ps.length !== 3 || !part) { S().latOverride(null); S().micDelaySet(null); return { pass: false, why: 'not three passes and a punch-in part', passes: ps.length, evidence }; }
   const a = part.at + 0.15, z = part.at + (part.to - part.from) - 0.12, per = [];
   await hSelectPart(part.id);
   const diag = [];
@@ -3440,7 +3453,7 @@ export async function r1Consistent() {
   S().latOverride(null); S().micDelaySet(null);
   const ok = per.every(Number.isFinite), spread = ok ? Math.max(...per) - Math.min(...per) : null;
   return { pass: ok && spread <= 1, perPassMs: per.map(v => Number.isFinite(v) ? +v.toFixed(3) : null), spreadMs: spread === null ? null : +spread.toFixed(3), span: [+a.toFixed(3), +z.toFixed(3)], diag,
-    passes: ps.map(q => [q.id, +q.at.toFixed(4), +q.from.toFixed(4), +q.to.toFixed(4)]), bar: (document.getElementById('saClipName') || {}).textContent || null }; }
+    passes: ps.map(q => [q.id, +q.at.toFixed(4), +q.from.toFixed(4), +q.to.toFixed(4)]), bar: (document.getElementById('saClipName') || {}).textContent || null, evidence }; }
 // r2. The timing is the take's: a take recorded, its dry file rendered; the latency reading moved by 100 ms; the dry file
 // again: byte-identical (rc.17 read the latency at every render, so the take moved with it).
 export async function r2KeptTiming() {

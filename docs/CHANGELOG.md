@@ -402,6 +402,18 @@ a sweep and read on screenshots.
   wait leaves the second defence, which drops a capture's first zeros, and neither r3 caught that alone. The 300 s
   hang was not reproduced (0 in 84 runs of r3's steps, each timed); each step now has 30 s and a stall fails by name
   with the audio clock's state.
+- **e2MasterDisplay reads the screen and the meter in one painted frame** (the gate on a412011, 2026-12-16: WebKit at
+  48 kHz, the S text -12.0 against the meter's -12.26). The meter's reading changes with each message (every 100 ms, S
+  by up to 0.3 LU) and the screen follows at its next frame; sampled at any moment the two differed by over 0.15 in
+  about 1 sample in 10 in both engines. I and TP agreed in that same reading, so the gain was applied and the S text was
+  one frame old. Now read inside one animation frame after Aura paints, they must agree to the display's rounding
+  (0.05; it allowed 0.15): 13 of 13, both engines. The Master painted without the export's safety gain fails it in both.
+- **r1Consistent carries what is in each pass's raw recording** (the same gate: WebKit at 48 kHz, pass 3's first pip
+  where passes 1 and 2 put theirs, its next three one 128-sample block later). Not reproduced in 60 runs (30 in fresh
+  browsers, 30 in one, as the gate runs) nor in 64 takes on a page with no Aura code. Its pass rule is unchanged; its
+  result now lists, per pass, runs of exact zeros (the loopback is never exact zero) and pip intervals off the grid,
+  with each take's skipped blocks. One silent block put into the third take 0.67 s in gives the gate's numbers to the
+  thousandth (50.003, 52.661, 52.673, 52.664) and the result names it: 128 zeros at 0.66 s.
 - **On the iPhone** (2026-12-14, over iPhone Mirroring, an iPhone 14 Pro on iOS 18.7): the dock's Export wrote
   aura-studio-song-with-vocals.wav (38 MB, in Safari's Downloads); the Export panel lays out whole; on the build with
   the bounded stems, Save everything ran past two minutes with the page alive, where 1ae579c was closed within seconds,
