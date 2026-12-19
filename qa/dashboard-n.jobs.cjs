@@ -294,6 +294,9 @@ module.exports = (job, V) => {
   n('vl-vl5TourClear@390', { vp: [390, 844], firstRun: true, steps: [{ fn: 'vl5TourClear' }] });
   n('vl-vl6PianoHint@390', { vp: [390, 844], steps: [{ fn: 'vl6PianoHint' }] });
   n('vl-vl7RecSettings@1440', { steps: [{ fn: 'vl7RecSettings' }] });
+  each('vl8FeelingLands');
+  { const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1';
+    n('vl-vl8FeelingLands@390touch', { vp: [390, 844], ctx: { userAgent: IPHONE, hasTouch: true }, steps: [{ fn: 'vl8FeelingLands' }] }); }
   n('vl-vl7RecSettings@390', { vp: [390, 844], steps: [{ fn: 'vl7RecSettings' }] });
   // Song tools open what they name (Architect, Transitions), at the desk widths where they live in the Shape panel
   for (const [w, vp] of [['1440', V.w1440], ['1280', V.w1280], ['1024', V.w1024]]) for (const t of ['Architect', 'Transitions'])

@@ -4168,3 +4168,20 @@ export async function vl9SongToolClear(tool) {
       return e.textContent.trim().slice(0, 24) + ' under ' + (h ? (h.closest('[id]') || h).id || h.tagName : 'nothing'); });
   return { pass: onScreen.length > 0 && !covered.length, W: innerWidth, checked: onScreen.length, of: row.length, covered };
 }
+// vl8. "Start with a feeling", the Welcome's first door, lands on the vibe tiles, on screen, with the Welcome closed: in
+// the studio and on the phone dashboard. Found on the real iPhone 14 Pro, 2026-12-17: on the phone it closed the
+// Welcome, switched to Guided and opened the desktop vibe drawer, which the phone shows only under its Sounds tab, so
+// the singer saw nothing change but the Selected track controls going grey. vl1 never listed this door.
+export async function vl8FeelingLands() {
+  await settle(300); S().openWelcome(); await settle(350);
+  const door = document.querySelector('#welcome [data-w="vibe"]'); if (!door) return { pass: false, why: 'no Start with a feeling door' };
+  door.click(); await settle(800);
+  const tiles = [...document.querySelectorAll('#vgrid .vtile')], seen = tiles.filter(shown).length;
+  const res = { W: innerWidth, tiles: tiles.length, seen, welcomeClosed: !welcomeOpen(), ptab: document.body.dataset.ptab || null,
+    guided: document.body.classList.contains('guided'), gmode: document.body.classList.contains('gmode'), phone: document.body.classList.contains('phonedash') };
+  const box = el => { if (!el) return null; const r = el.getBoundingClientRect(), cs = getComputedStyle(el); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), cs.display, cs.visibility]; };
+  res.browser = box($('browser')); res.vgrid = box($('vgrid')); res.tile0 = box(tiles[0]); res.H = innerHeight;
+  res.browserOpen = !!$('browser') && $('browser').classList.contains('open');
+  // On the phone Guided has no rail to show; switching to it only makes the track and lane controls inert (gmode).
+  res.pass = res.tiles > 0 && seen > 0 && res.welcomeClosed && !(res.phone && res.gmode);
+  return res; }

@@ -4,6 +4,19 @@ The `/rc/` build only (`https://pgparadigm.github.io/aura-studio/rc/`). The root
 release here passed the full regression in Chromium and WebKit from a frozen copy, with the export and saved state
 matching f304607. Plan: `docs/superpowers/plans/2026-10-25-aura-north-star.md`.
 
+## 13.9.0-rc.19: "Start with a feeling" lands on the vibes, on the phone and the laptop
+
+Found on Philip's iPhone 14 Pro over iPhone Mirroring, 2026-12-17, on the live rc.18; Philip, 2026-12-19: "Fix 'Start
+with a feeling' so it works on the iPhone".
+
+- **On the phone.** The Welcome's first door closed the Welcome and showed nothing: it opened the vibe drawer, which the
+  phone shows only under its Sounds tab, and switched to Guided, which has no rail on the phone and only made the track and
+  lane controls inert (they went grey). It now opens the Sounds tab, in Studio, with the vibe tiles on screen.
+- **At 1120 to 1399 px** (a laptop's Safari) the drawer opened scrolled to its top, the tiles below the screen. The tiles
+  are now brought into view at every width. At 1440 px nothing changes: Guided, as before.
+- **Test:** `vl8FeelingLands` at 1440, 1280 and 390 px, and at 390 px as an iPhone with touch. It failed on rc.18 at 1280,
+  390 and 390-touch in both engines, and fails again with rc.18's route put back.
+
 ## 13.9.0-rc.18 — a real microphone's takes land where they were sung, and Aura makes its own beat
 
 Philip, 2026-11-07, on a pasted brief ("Finish it to 100% without waiting on a user test today"): "Verify first"; on the

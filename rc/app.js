@@ -10695,7 +10695,7 @@
     if(st.en && st.en.w && Object.keys(st.en.w).length) return 5;
     return (hasLow||hasVar||hasPerf||hasGroove||hasLyrics||hasIntent||hasEnergy) ? 3 : 2;
   }
-  const APP_VERSION='13.9.0-rc.18';       // semantic app version — the build that wrote the file
+  const APP_VERSION='13.9.0-rc.19';       // semantic app version — the build that wrote the file
   const INTERNAL_STATE_VERSION=13;  // compact-state migration counter (autosave / share links)
   function newProjectId(){ try{ if(crypto&&crypto.randomUUID) return crypto.randomUUID(); }catch(e){} return makeProjectId(); }
   // The `encoding` block documents the compact nested representations that stay positional
@@ -13951,7 +13951,13 @@
   // panel that is not there, and none of them promises work Aura cannot do. `hum` in particular
   // records a hum and takes the singer to the melody; it does not claim to transcribe one.
   const W_ROUTES={
-    vibe:   ()=>{ setMode(true); railStep=0; buildRail(); showView('rack'); openVibes(); },
+    // rc.19: on the phone the vibe tiles live under the Sounds tab and Guided has no rail there (it only made the track
+    // and lane controls inert), so the phone goes to Sounds in Studio; at every width the tiles are brought into view
+    // (at 1120-1399 px the drawer opened scrolled to its top, the tiles below the screen). Found on the iPhone 14 Pro.
+    vibe:   ()=>{ const phone=document.body.classList.contains('phonedash');
+                  setMode(!phone); railStep=0; buildRail(); showView('rack'); if(phone) phoneTab('sounds'); openVibes();
+                  requestAnimationFrame(()=>{ const t=document.querySelector('#vgrid .vtile.on')||document.querySelector('#vgrid .vtile');
+                    if(t) t.scrollIntoView({block:'nearest'}); }); },
     beat:   ()=>{ setMode(true); railStep=1; buildRail(); showView('rack'); toast('Click the grid to place drums'); },
     melody: ()=>{ setMode(true); railStep=2; buildRail(); showView('piano'); toast('Click the grid to draw notes. Stay in key keeps them right'); },
     record: ()=>{ setMode(true); railStep=4; buildRail(); showView('voc'); toast('Headphones on, then press Record'); },
