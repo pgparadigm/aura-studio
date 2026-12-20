@@ -3570,15 +3570,25 @@ export async function r7RepunchFlat() {
   const md = navigator.mediaDevices, orig = md.getUserMedia, o2 = new AudioContext(); await o2.resume();
   const dc = o2.createConstantSource(); dc.offset.value = 0.3; dc.start();
   md.getUserMedia = async () => { const d = o2.createMediaStreamDestination(); dc.connect(d); return d.stream; };
-  try { S().voxSelect('vocals'); cpRulerClick(1); await settle(250); await cpRec(5.5); await cpRecStop('vocals');
-    for (const secs of [1.6, 1.2]) { cpRulerClick(2); await settle(250); await cpRec(secs); await cpRecStop('vocals'); } }
-  finally { md.getUserMedia = orig; o2.close(); }
+  // each step has 30 s (it takes under 7): one that never ends fails here, by name, with the clocks (2026-12-20: in WebKit at
+  // 48 kHz this check gave no result in the runner's 300 s once in a gate, 1 in 10 alone on rc.19 and 1 in 20 on rc.18)
+  const ac = window.__auraVocal.audioContext();
+  const clocks = () => ({ aura: ac.state, auraClock: +ac.currentTime.toFixed(3), tone: o2.state, rec: ($('recX') || {}).className, said: (($('recStatus') || {}).textContent || '').slice(0, 80) });
+  const step = (name, f) => Promise.race([f().then(() => null), new Promise(r => setTimeout(() => r(name), 30000))]);
+  const fail = stalled => { const st = clocks(); if (hooks) { S().latOverride(null); S().micDelaySet(null); } return { pass: false, stalled, ...st }; };
+  let stalled = null;
+  try { stalled = await step('the take from bar 1', async () => { S().voxSelect('vocals'); cpRulerClick(1); await settle(250); await cpRec(5.5); await cpRecStop('vocals'); })
+      || await step('the first punch-in at bar 2', async () => { cpRulerClick(2); await settle(250); await cpRec(1.6); await cpRecStop('vocals'); })
+      || await step('the second punch-in at bar 2', async () => { cpRulerClick(2); await settle(250); await cpRec(1.2); await cpRecStop('vocals'); }); }
+  finally { md.getUserMedia = orig; if (stalled) { const r = fail(stalled); o2.close(); return r; } o2.close(); }
   const ps = S().takePasses(); if (ps.length !== 3) { if (hooks) { S().latOverride(null); S().micDelaySet(null); } return { pass: false, why: 'not three passes', passes: ps.length }; }
   const passOf = c => ps.find(p => c.from >= p.from - 1e-6 && c.from < p.to - 1e-6), cl = S().takeClips();
   const p3 = ps[2], part = cl.find(c => Math.abs(c.from - p3.from) < 1e-6), a = part.at, e = part.at + (part.to - part.from);
   const under = cl.filter(c => passOf(c) && passOf(c).id === 2 && c.at < a + 0.02 && c.at + (c.to - c.from) > a).map(c => [c.id, +c.at.toFixed(4), +((c.to - c.from) * 1000).toFixed(2)]);
   const gains = []; for (const p of ps) { const mine = cl.filter(c => passOf(c) && passOf(c).id === p.id).map(c => c.id), rest = cl.filter(c => !mine.includes(c.id)).map(c => c.id);
-    rest.forEach(id => S().takeGain(id, 0)); gains.push((await S().renderDry('vocals')).getChannelData(0).slice()); rest.forEach(id => S().takeGain(id, 1)); }
+    rest.forEach(id => S().takeGain(id, 0)); const r = await Promise.race([S().renderDry('vocals'), new Promise(r => setTimeout(() => r('stalled'), 30000))]);
+    if (r === 'stalled') { const out = fail('the dry render of take ' + p.id); rest.forEach(id => S().takeGain(id, 1)); return out; }
+    gains.push(r.getChannelData(0).slice()); rest.forEach(id => S().takeGain(id, 1)); }
   const sr = window.__auraVocal.audioContext().sampleRate;
   const joins = [a, e].map(t => { let w = 0, wAt = null; for (let i = Math.max(0, Math.round((t - 0.03) * sr)); i < Math.min(gains[0].length, Math.round((t + 0.03) * sr)); i++) {
     const pw = gains.reduce((s, g) => s + (g[i] / 0.3) ** 2, 0); if (pw < 1e-4) continue; const db = 10 * Math.log10(pw); if (Math.abs(db) > Math.abs(w)) { w = db; wAt = i / sr; } }
