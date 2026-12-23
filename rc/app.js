@@ -725,7 +725,9 @@
   async function renderExportBuffer(tap,win,opts){
     if(voxWithTakes().length && latencyPending()) await latencySettled();   // the takes are placed by LAT() below
     const isSong=song.some(s=>s!=null);
-    const active= isSong ? song.slice(0,songUsedLen()) : [currentPattern];
+    // Nothing arranged: the section on screen, once. Under a loop that is heard, as often as it takes the loop to go round, as Play does it.
+    const round= !isSong && smp.buf && smp.loop && groupGain('sample')>0 ? Math.max(1,smp.loop.bars) : 1;
+    const active= isSong ? song.slice(0,songUsedLen()) : new Array(round).fill(currentPattern);
     const sps=secondsPerStep(), totalSteps=active.length*STEPS;
     // Where the take ends on the MUSICAL timeline, which is not the same as the buffer's length
     // once a clip has been moved: a clip dragged later than the recording ends still has to fit in
@@ -10528,8 +10530,8 @@
   const hist={past:[],future:[],last:null}; let restoring=false, dirty=false, projName='Untitled';
   const HIST_MAX=80;
   function snapshot(){ try{ return JSON.stringify(serialize()); }catch(e){ return null; } }
-  function pushHistory(){ const s=snapshot(); if(!s||s===hist.last) return;
-    if(hist.last!==null){ hist.past.push(hist.last); if(hist.past.length>HIST_MAX) hist.past.shift(); ujPush('p'); }
+  function pushHistory(){ const lane=laneStep; laneStep=null; const s=snapshot(); if(!s||s===hist.last) return;
+    if(hist.last!==null){ hist.past.push(hist.last); if(hist.past.length>HIST_MAX) hist.past.shift(); ujPush(lane?{t:'p',...lane}:'p'); }
     hist.last=s; hist.future.length=0; setDirty(true); }
   function restore(json){ restoring=true;
     try{ applyState(JSON.parse(json)); localStorage.setItem(SAVE_KEY,json); nameFree=true; }   // keep storage in step with memory
@@ -10542,8 +10544,11 @@
   function ujTakeRedraw(){ playTakeBtn.disabled=!vocalBuffer; clearTakeBtn.disabled=!vocalBuffer;
     try{ updateExportLabel(); syncTakeUI(); paintVoxTrack(); }catch(_){} try{ renderStudioArrangement(); }catch(_){} try{ renderTakeRoom(); }catch(_){} }
   function ujApply(e, redo){
-    if(e==='p'){ const A=redo?hist.future:hist.past, B=redo?hist.past:hist.future; if(!A.length) return false;
-      B.push(hist.last); hist.last=A.pop(); walking=true; try{ restore(hist.last); } finally{ walking=false; } toast(redo?'Redo':'Undo'); return true; }
+    if(e==='p'||(e&&e.t==='p')){ const A=redo?hist.future:hist.past, B=redo?hist.past:hist.future; if(!A.length) return false;
+      const here=e.file?fileNow():null; laneTo=e.file?(redo?e.now:e.was):undefined; if(e.of&&e.of===smp.buf) sampleIncluded=redo?e.to:e.from;
+      B.push(hist.last); hist.last=A.pop(); try{ restore(hist.last); } finally{ laneTo=undefined; } if(e.file) e[redo?'was':'now']=here;
+      hist.last=snapshot()||hist.last;      // a mute put back on a recording is not an edit, and must not cost him his Redo
+      toast(redo?'Redo':'Undo'); return true; }
     if(e&&e.t==='clip'){ const ok=withTrack(e.id,()=>{ const A=redo?takeHist.future:takeHist.past, B=redo?takeHist.past:takeHist.future; if(!A.length) return false;
         B.push(takeSnapshot()); takeRestore(A.pop()); take.sel=null; return true; });
       if(!ok) return false; voxDirty(e.id); ujTakeRedraw(); toast(redo?'Redo: the take':'Undo: the take'); return true; }
@@ -10678,7 +10683,7 @@
   // inheriting the identity of whatever was open beforehand.
   function resumeRecent(r){
     if(!r) return false;
-    restore(JSON.stringify(r.state)); projName=r.name;
+    lastSongsImport(r); restore(JSON.stringify(r.state)); projName=r.name;
     projMeta={id:(r.meta&&r.meta.id)||'', createdAt:(r.meta&&r.meta.createdAt)||''};
     hist.past.length=0; hist.future.length=0; uj.past.length=0; uj.future.length=0; hist.last=snapshot(); setDirty(false);
     // rc.12: its own takes come back with it (or none), under a new owner for the current slot
@@ -10958,8 +10963,9 @@
   function openProjectObject(parsed, fileName){
     const v=validateProject(parsed, fileName||'test.aura');
     if(!v.ok) return {ok:false, msg:v.msg};
-    const rollback=snapshot();
+    const rollback=snapshot(), inTrack=sampleIncluded;
     try{
+      lastSongsImport(v);
       patterns.forEach((p,i)=>{ ALL_IDS.forEach(id=>p[id]=new Array(STEPS).fill(false)); p.melody=[]; p.bass=[];
         drums.forEach(d=>accents[i][d.id]=new Array(STEPS).fill(false)); });
       song.fill(null); Object.keys(mutes).forEach(k=>delete mutes[k]);
@@ -10974,13 +10980,14 @@
         catch(e){ console.warn('Aura: a take in this file could not be read', e); } });
       voxNewProject(tracks, true);
       return {ok:true, msg:'Opened '+projName, takes:takesIn};
-    }catch(e){ restore(rollback); return {ok:false, msg:'That project could not be loaded, so nothing was changed.'}; }
+    }catch(e){ sampleIncluded=inTrack; restore(rollback); return {ok:false, msg:'That project could not be loaded, so nothing was changed.'}; }
   }
 
   let metOn=false;
   let storageWarned=false;
   function autosave(){
     if(applyDepth) return;            // inside an apply: the single checkpoint is taken by oneCheckpoint()
+    if(playing&&smp.loop) refreshSmpRate();      // a vibe, or anything else that set the tempo without moving its control: the loop stays on the beat
     try{ localStorage.setItem(SAVE_KEY, JSON.stringify(serialize())); nameFree=true; localStorage.setItem(NAME_KEY,projName); if(voxOwner) localStorage.setItem(VOX_OWNER_KEY, voxOwner); setSaveState('saved'); }
     catch(e){
       if(!storageWarned){ storageWarned=true;
@@ -11736,8 +11743,9 @@
 
   // The singer's own word for whether what is on the lane is in the track. Nothing else may say so (see guardSampleMute).
   function includeSample(on){
-    mix.sample.mute=on?0:1;
+    const was=sampleIncluded; mix.sample.mute=on?0:1;
     sampleIncluded=!mix.sample.mute;      // the singer asked for it, in so many words
+    if(smp.buf&&!smp.loop) laneStep={of:smp.buf, from:was, to:sampleIncluded};      // Undo takes his word back with it
     if(smp.loop) provenance.confirmed=false;      // a source heard now that was not when he confirmed
     // Kept as the track, the song plays at its own speed; the project takes its tempo so Aura's parts line up
     // (Philip, 2026-11-03). The tempo control holds whole BPM, so it is the nearest one; the song itself is untouched.
@@ -11795,18 +11803,18 @@
   // the chosen part marks the loop itself, and a chosen part is what repeats (sampleRunsOnce).
   function placeLoop(f){
     const D=window.AuraSampleDesk, l=loopOf({id:Date.now().toString(36)+'-'+[...crypto.getRandomValues(new Uint8Array(5))].map(x=>x.toString(36).padStart(2,'0')).join(''), name:f.name, tag:f.tag, bars:f.bars, bpm:f.bpm, key:f.key, mode:f.mode, on:0});
-    oneCheckpoint(()=>{ beat=null; sampleLoop=l; if(f.setTempo&&+bpmEl.value!==f.bpm){ bpmEl.value=String(f.bpm); bpmVal.textContent=String(f.bpm); } laneLoop(l,f); });
+    const was=fileNow(); oneCheckpoint(()=>{ if(was) laneStep={file:1, was, now:null}; beat=null; sampleLoop=l; if(f.setTempo&&+bpmEl.value!==f.bpm){ bpmEl.value=String(f.bpm); bpmVal.textContent=String(f.bpm); } laneLoop(l,f); });
     D.loops.put(l.id,{ch:f.ch,sr:f.sr,loop:f.loop}).catch(e=>{ console.warn('Aura: the loop was not kept', e); toast('Your loop is in the song, but this browser would not keep its sound. Export before you close the page.',9000); });
     smpStatus(l.name+': a loop of '+l.bars+(l.bars===1?' bar':' bars')+' at '+l.bpm+' BPM. It is muted until you include it.'); inspectContext(); showAudioTab(true);
     if(!classicGuided() && !(DASH_PHONE&&DASH_PHONE.matches) && document.getElementById('studioEdHost')) setStudioEditor('ref');      // where Studio shows an import's own card
     return l.id; }
   function laneLoop(l,f){
-    cancelImportJob(); abExit(); refStopSrc(); refPos=0; stopSample(); setAside();
+    cancelImportJob(); abExit(); refStopSrc(); refPos=0; stopSample();
     const buf=new AudioBuffer({numberOfChannels:f.ch.length,length:f.ch[0].length,sampleRate:f.sr}); f.ch.forEach((c,i)=>buf.copyToChannel(c,i));
     smp.buf=buf; smp.name=l.name; smp.loop=l; smp.offset=0; smp.end=f.loop/f.sr; smp.rate=1; smp.half=false; smp.on=true; smp.file=null; smp.rms=null;
     smp.fmt='loop, '+l.bars+(l.bars===1?' bar':' bars'); smp.sr=f.sr; smp.chans=f.ch.length; smp.bytes=0; smp.bpm=l.bpm; smp.key=l.key; smp.mode=l.mode; smp.conf=1; smp.sugBpm=0;
     const half=document.getElementById('smpHalf'), hp=document.getElementById('smpHP'); if(half) half.checked=false; smp.hp=20; if(hp){ hp.value='20'; hp.dispatchEvent(new Event('input')); }      // nothing set for the recording before it
-    loopChoice(l); voc.mode='full'; voc.buf=null; voc.ready=false; clearRebuild(); vocPaint(); refSectHistReset(); renderRefCard(); sampleControls(); drawWave(); refreshSmpRate(); buildRemixPlan(); refreshImportList(); syncBalance(); paintRefTab();
+    loopChoice(l); voc.mode='full'; voc.buf=null; voc.ready=false; clearRebuild(); vocPaint(); refSectHistReset(); renderRefCard(); sampleControls(); drawWave(); refreshSmpRate(); buildRemixPlan(); refreshImportList(); syncBalance(); paintRefTab(); laneJoins();
     try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); } }
   // Whose recording it is, in the singer's word. A confirmation of rights given before the word changed no longer holds.
   function tagLoop(t){ if(!sampleLoop||sampleLoop.tag===t) return; sampleLoop.tag=loopOf({...sampleLoop,tag:t}).tag; provenance.confirmed=false; autosave(); }
@@ -11818,17 +11826,26 @@
   // An M. On a loop's lane it is his word on the loop too, so rights he confirmed while it was silent are not confirmed now.
   function flipMute(id){ mix[id].mute=mix[id].mute?0:1; if(id==='sample'&&smp.loop) provenance.confirmed=false; }
   // The loop a song asks for is the one on the lane: found again in this browser after a reload, an undo, or when a song is opened.
-  // A file he imported is not in the song. One that has to leave the lane for a loop is held here, so that Undo and Redo can put it back.
-  let walking=false, aside=null;       // `walking` is true while Undo or Redo puts an earlier moment back
-  function setAside(){ if(smp.buf&&!smp.loop) aside={smp:{...smp},imp,in:sampleIncluded}; }
+  // A file he imported is not in the song. So the step of Undo in which a file and a loop changed places holds the file itself, as he had
+  // set it: `laneStep` is what the next step takes along, and `laneTo` is the file (or none) that the moment being put back had.
+  let laneStep=null, laneTo;
+  function fileNow(){ return smp.buf&&!smp.loop?{smp:{...smp},voc:{...voc},imp,in:sampleIncluded}:null; }
+  // Another song is opened. An import still on the lane is not in it, unless it is the very same song, or was made on this very file.
+  function lastSongsImport(o){ const id=o.meta&&o.meta.id, b=o.state&&o.state.beat; if(!(id&&id===projMeta.id) && !(b&&smp.buf&&!smp.loop&&b.name===smp.name)) sampleIncluded=false; }
+  // What came to the lane while the song plays is heard at once: a loop in step with the bar Aura plays next, a recording from its start.
+  function laneJoins(){ if(!playing) return; stopSample();
+    sampleSrc=smp.loop?scheduleSample(ac,liveBus,nextTime,null,((mode==='song'?slotIndex*STEPS:0)+step)*secondsPerStep()):scheduleSample(ac,liveBus,now()+.05,null); }
   function laneFile(a){
-    aside=null; Object.assign(smp,a.smp,{play:null}); imp=a.imp; sampleIncluded=a.in; guardSampleMute(); refSectHistReset(); sampleControls(); drawWave(); refreshSmpRate(); buildRemixPlan(); vocPaint(); renderRefCard(); renderRebuild(); refreshImportList(); paintImpMode(); syncBalance(); paintRefTab();
+    Object.assign(smp,a.smp,{play:null}); Object.assign(voc,a.voc,{busy:false}); imp=a.imp; sampleIncluded=a.in; guardSampleMute(); refSectHistReset(); sampleControls();
+    smp.detBpm=a.smp.detBpm; smp.detKey=a.smp.detKey; smp.detMode=a.smp.detMode; document.getElementById('smpOff').value=Math.round((smp.offset||0)*10);
+    { const half=document.getElementById('smpHalf'), hp=document.getElementById('smpHP'); if(half) half.checked=!!smp.half; if(hp){ hp.value=String(smp.hp); hp.dispatchEvent(new Event('input')); } }
+    laneJoins(); drawWave(); refreshSmpRate(); buildRemixPlan(); vocPaint(); renderRefCard(); renderRebuild(); refreshImportList(); paintImpMode(); syncBalance(); paintRefTab();
     try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); } }
   function loopFollows(){
-    const want=sampleLoop, D=window.AuraSampleDesk; if(!walking) aside=null;
-    if(!want){ if(smp.loop){ emptyLane(); if(aside) laneFile(aside); } return; }
+    const want=sampleLoop, D=window.AuraSampleDesk;
+    if(!want){ if(smp.loop) emptyLane(); if(laneTo) laneFile(laneTo); return; }
     if(smp.loop&&smp.loop.id===want.id){ smp.loop=want; loopChoice(want); refreshSmpRate(); return; }      // an Undo can change the tempo too
-    if(walking) setAside(); if(smp.buf) emptyLane();
+    if(smp.buf) emptyLane();
     (D&&D.loops?D.loops.get(want.id):Promise.resolve(null)).catch(()=>null).then(f=>{ if(sampleLoop!==want) return;
       if(f) laneLoop(want,f); else toast('\u201c'+want.name+'\u201d is not in this browser, so its lane is empty. Make it again in \u201cSample a song\u201d.',9000); }); }
 
@@ -11875,7 +11892,7 @@
       // so a buffer too short to be music is a failure with its own message.
       if(buf.duration<MIN_MEDIA_SECONDS){
         const e=new Error('decoded '+buf.duration.toFixed(4)+'s'); e.auraReason='too-short'; throw e; }
-      const over=!!sampleLoop; if(over) pushHistory(); aside=null;      // it takes the place of a loop, and that is an edit of the song: one Undo brings the loop back
+      const over=!!sampleLoop; if(over) pushHistory();      // it takes the place of a loop, and that is an edit of the song: one Undo brings the loop back
       smp.buf=buf; smp.name=file.name; smp.loop=null; sampleLoop=null; smp.offset=0; smp.end=null; smp.rate=1; smp.on=true; smp.file=file;   // rc.15: kept so the card can make it the beat
       try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); }   // the Atmosphere lane shows the import now, not on the next reload
       refSectHistReset();               // a new file is a new section; the old one's undos are gone
@@ -11890,7 +11907,7 @@
       // pushHistory() spends an undo step on it. The singer's next Cmd+Z would undo a mute they
       // never made instead of their last real edit. The mute is not an edit and must not be
       // undoable — guardSampleMute() re-asserts it on every restore anyway.
-      if(over) pushHistory(); else try{ hist.last=snapshot(); }catch(e){}
+      if(over){ laneStep={file:1, was:null, now:null}; pushHistory(); } else try{ hist.last=snapshot(); }catch(e){}      // Undo keeps the file as it is then
       smp.fmt=guessFormat(file); smp.sr=buf.sampleRate; smp.chans=buf.numberOfChannels; smp.bytes=file.size;
       inspectContext();                       // an imported file is a contextual object
       renderRefCard();
