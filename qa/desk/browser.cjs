@@ -507,8 +507,9 @@ test('the instrumental of a stretch leaves the song as it is outside it, unless 
 });
 // The break: Play letting him hear something else than Save gives him.
 test('what is played round the stretch of an instrumental is what is saved', async T => {
-  const p = T.page; await split(T, 'the instrumental from 0:16 to 0:19'); await seek(T, 13.5); await p.locator('#dkPlay').click(); const lv = () => hears(T, null, .1);
-  await p.waitForTimeout(700); let h = await lv(); assert.ok(h.lead + h.adlibs > .5, 'before it, the voice is gone: ' + JSON.stringify(h)); while ((h = await lv()).at < 16.6) await p.waitForTimeout(50); h = await hears(T, null, .9); assert.ok(h.lead < .1 && h.drums > .5, 'in it: ' + JSON.stringify(h)); while ((h = await lv()).at < 19.4) await p.waitForTimeout(50); h = await hears(T, null, .9); assert.ok(h.lead > .5 || h.adlibs > .5, 'after it, the voice is gone: ' + JSON.stringify(h));
+  // The lead sings from 10.9 to 14.2, 16.2 to 19.4 and 21.4 to 24.6 s: each reading is taken well inside one of those.
+  const p = T.page, till = async t => { while (Number(await p.locator('#dkAt').inputValue()) < t) await p.waitForTimeout(50); return hears(T, null, .9); }; await split(T, 'the instrumental from 0:15 to 0:20'); await seek(T, 12); await p.locator('#dkPlay').click();
+  let h = await hears(T, null, .9); assert.ok(h.at < 14.2 && h.lead > .9, 'before it, the voice is gone: ' + JSON.stringify(h)); h = await till(16.7); assert.ok(h.at < 19.4 && h.lead < .05 && h.drums > .9, 'in it: ' + JSON.stringify(h)); h = await till(21.9); assert.ok(h.at < 24.6 && h.lead > .9, 'after it, the voice is gone: ' + JSON.stringify(h));
 });
 // The break: an MP3 that starts late, which no player would line up.
 test('MP3 is there too, as long as the song and starting where it starts', async T => {
