@@ -157,6 +157,19 @@ test('several files wait in line, and the next song starts clean', async T => {
   await p.locator('#dkGo').click(); await p.locator('#dkNo, #dkHear').first().waitFor(); assert.equal(T.asked.filter(a => a.method === 'POST').length, 2, 'the second song was never split'); await p.locator('#dkNext').click(); await p.locator('#dkCard .dkname', { hasText: 'Morning' }).waitFor(); assert.equal(await T.sees('#dkLine'), false);
 });
 
+// The break: the first of the files he dropped cannot be read, and there is no way on to the ones behind it.
+test('a file that cannot be read does not hold up the songs behind it', async T => {
+  const p = T.page, bad = path.join(T.tmp, 'broken.wav'); fs.writeFileSync(bad, 'this is not a sound'); await T.open(); await p.locator('#dkFile').setInputFiles([bad, T.file]);
+  await p.locator('#dkSay', { hasText: 'broken.wav' }).waitFor(); await p.locator('#dkNext').waitFor(); assert.match(await T.say('#dkLine'), /1 more in line: Mara Vell/); assert.doesNotMatch(await T.say('#dkSay'), /Reading/);
+  await p.locator('#dkNext').click(); await p.locator('#dkCard .dkname', { hasText: 'Night Bus' }).waitFor(); assert.equal(await T.sees('#dkLine'), false); assert.equal(await T.say('#dkSay'), '');
+});
+// The break: he presses Save and goes on to the next song, and the files he asked for never come.
+test('going on to the next song does not lose the files he just asked for', async T => {
+  const p = T.page, f = path.join(T.tmp, 'Lio - Day Train.wav'); fs.writeFileSync(f, song.wav(T.made.parts.melody.map(c => c.slice(0, 9 * 44100)), 44100)); await T.open(); await p.locator('#dkFile').setInputFiles([T.file, f]); await p.locator('#dkAsk').fill('drums and the ad-libs'); await p.locator('#dkGo').click(); await p.locator('#dkVibe').fill('dark moody');
+  await p.locator('#dkFmt').selectOption('mp3'); const m = await saved(T, async () => { await p.locator('#dkSave').click(); await p.locator('#dkNext').click(); }); assert.match(m.name, /^Mara Vell - Night Bus \(Parts\)/); fs.writeFileSync(path.join(T.tmp, 'a.zip'), m.bytes);
+  const held = require('child_process').execFileSync('/usr/bin/unzip', ['-l', path.join(T.tmp, 'a.zip')], { encoding: 'utf8' }); for (const n of ['Drums', 'Ad-Libs']) assert.match(held, new RegExp('Night Bus \\(' + n + '\\).*mp3')); await p.locator('#dkCard .dkname', { hasText: 'Day Train' }).waitFor({ timeout: 20000 });
+});
+
 // ---------- without the splitter ----------
 const doingNothing = async T => { assert.equal(T.asked.filter(a => a.method === 'POST').length, 0, 'the song was handed over'); assert.equal(left(T), 0); };
 // The break: a dead end, or an approximate split that does not say it is one.
@@ -312,6 +325,13 @@ test('"loop the best 4 bars" lays them out by itself, and the loop can be saved 
 test('a loop of bars he names is those bars, by number or by the clock', async T => {
   const p = T.page, on = async (ask, bar, bars, part) => { await p.locator('#dkAsk').fill(ask); await p.locator('#dkGo').click(); await p.locator('#dkFrom [data-from="' + part + '"][aria-pressed="true"]').waitFor(); assert.deepEqual([await p.locator('#dkBarFrom').inputValue(), await p.locator('#dkBars').inputValue()], [bar, bars], ask); };
   await split(T, 'the melody'); await on('loop bars 6 to 8 of the drums', '6', '3', 'drums'); await on('loop 0:16 to 0:21 of the bass', '7', '2', 'bass');
+});
+
+// The break: an ad-lib he dropped that is still in the loop, because the loop was made before he dropped it.
+test('an ad-lib he drops is out of the loop too, also when the loop was made before', async T => {
+  const p = T.page, level = async () => { const w = wavIn((await saved(T, () => p.locator('#dkLoopSave').click())).bytes); return Math.sqrt((w.ch[0].reduce((a, v) => a + v * v, 0) + w.ch[1].reduce((a, v) => a + v * v, 0)) / w.N); }; await split(T, 'loop bars 6 to 7 of the ad-libs');
+  await p.locator('#dkFrom [data-from="adlibs"][aria-pressed="true"]').waitFor(); await p.locator('#dkBars').selectOption('1'); assert.equal(await p.locator('#dkBarFrom').inputValue(), '6'); await p.locator('#dkFit').selectOption('own'); await p.locator('#dkVibe').fill('late night'); const with1 = await level(); assert.ok(with1 > .01, 'bar 6 should hold the first ad-lib: ' + with1);
+  await p.locator('#dkClips [data-clip="1"] .dkkeep').click(); const without1 = await level(); assert.ok(without1 < with1 / 100, 'dropped, and still in the loop: ' + without1 + ' against ' + with1);
 });
 
 // ---------- whose it is ----------

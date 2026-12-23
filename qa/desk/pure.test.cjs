@@ -157,6 +157,13 @@ test('no, without and everything but take parts away', () => {
   assert.match(P.parseRequest('drums without drums').problem, /leaves nothing/);
 });
 
+// The break: "loop bar 6" that loops four other bars.
+test('one bar, named by its number, is that bar', () => {
+  const R = t => { const r = P.parseRequest(t); return [r.parts.join('+'), r.range, !!r.loop && r.loop.best, r.notes]; }, one = n => ({ from: { bar: n }, len: { bars: 1 } });
+  each({ 'loop bar 6 of the ad-libs': ['adlibs', one(6), false, []], 'bar 12 of the drums': ['drums', one(12), false, []], 'the bass, just bar 3': ['bass', one(3), false, []], 'drums in bar 9': ['drums', one(9), false, []],
+    'the drums from bar 9': ['drums', { from: { bar: 9 } }, false, []], 'drums until bar 9': ['drums', { to: { bar: 9 } }, false, []] }, R);
+});
+
 // The break: a part he asked for by its own name thrown out, without a word, because a wider word he sent away covers it too.
 test('a part asked for by name stays when a wider word is sent away', () => {
   each({ 'only the ad-libs and the drums, no vocals': 'adlibs+drums', 'no vocals, just the ad-libs': 'adlibs', 'lead vocal, no other vocals': 'lead', 'just the drums, no music': 'drums', 'the bass without the instrumental': 'bass' }, parts);

@@ -160,8 +160,8 @@
     [new RegExp(' ('+NUM+') ?('+UNIT+')\\b((?: of)?(?: [a-z,&\']+)*?) '+FROM+' ('+MOMENT+')'),(m,n,u,mid,a)=>({from:moment(a),len:length(n,u),keep:mid})],
     [new RegExp(' (?:the )?(first|opening|last|final) (?:('+NUM+') ?)?('+UNIT+')\\b'),(m,w,n,u)=>{ const len=length(n||1,u); return w==='last'||w==='final'?{end:true,len}:{from:len.bars?{bar:1}:{t:0},len}; }],
     [new RegExp(' (?:before|up to|'+TO+') ('+MOMENT+')'),(m,a)=>({to:moment(a)})],
-    [new RegExp(' (?:in|on|just) (bar \\d+)\\b'),(m,a)=>({from:moment(a),len:{bars:1}})],
-    [new RegExp(' '+FROM+' ('+MOMENT+')(?: on(?:wards?)?\\b)?'),(m,a)=>({from:moment(a)})] ];
+    [new RegExp(' '+FROM+' ('+MOMENT+')(?: on(?:wards?)?\\b)?'),(m,a)=>({from:moment(a)})],
+    [/ (bar \d+)\b/,(m,a)=>({from:moment(a),len:{bars:1}})] ];
   function takeStretch(s){
     for(const [re,make] of STRETCH){ const m=s.match(re); if(!m) continue;
       const {keep='',...range}=make(...m); return {s:s.replace(re,keep+' '),range}; }
@@ -585,6 +585,7 @@
   function mount(api){
     let busy=null;                                         // what Load is waiting for, so a second press can stop it
     let song=null, opening=0;                              // the song on the desk: {name, artist, title, buf, ch, sr, dur, g (its beats), key, mode, sure}
+    let making=null; const makes=p=>{ const m=making=Promise.all([making,p]).finally(()=>{ if(making===m) making=null; }); };     // what he asked to have written or placed; the next song waits for it
     const button=(id,text,click,cls)=>el('button',{type:'button',class:'refbtn '+(cls||'ghost'),id,on:{click}},text), step=(id,...kids)=>el('section',{class:'dkstep',id,hidden:true},...kids), show=(e,on)=>{ e.hidden=!on; };
     const link=el('input',{id:'dkLink',type:'text',autocomplete:'off',spellcheck:'false',placeholder:'Paste a link or drop a song',on:{keydown:e=>{ if(e.key==='Enter'){ e.preventDefault(); load(); } }}}),
       loadBtn=el('button',{type:'button',class:'refbtn primary',id:'dkLoad',on:{click:()=>load()}},'Load'),
@@ -644,7 +645,7 @@
     root.addEventListener('pagehide',()=>{ if(job&&job.id&&!job.gone){ job.gone=true; engine('/jobs/'+job.id,{method:'DELETE',keepalive:true}).catch(()=>{}); } });
     async function cancel(){ const j=job; job=null; show(work,false); show(want,true); drawWant(); await erase(j); }
     async function tellAndFind(){ tell('Finding the ad-libs\u2026',1); await paint(); clips=findAdlibs(bank.vocals,song.sr).map((c,i)=>({...c,id:i+1,keep:true})); placeAds(); }
-    function placeAds(){ song.turn++; bank.ads=splitAdlibs(bank.vocals,song.sr,clips.filter(c=>c.keep)).ad; }
+    function placeAds(){ song.turn++; ears={}; lastLoop=null; quiet(); bank.ads=splitAdlibs(bank.vocals,song.sr,clips.filter(c=>c.keep)).ad; }     // a loop made with the old ones no longer holds
     // Dropped or trimmed: the ad-lib part is made again, and what is no longer in it is in the lead, because the lead is the voice without it.
     function changeClip(c,to){ Object.assign(c,to); placeAds(); const on=playing&&!playing.only, t=spot(); if(playing) halt(); drawHear(); if(on) play(t); }
     const trim=(c,end,by)=>()=>{ const v=Math.max(0,Math.min(song.dur,c[end]+by)); if((end==='from'?c.to-v:v-c.from)>=.08) changeClip(c,{[end]:v}); };
@@ -694,7 +695,7 @@
     const field=(id,label,key,hint)=>{ const i=el('input',{id,type:'text',autocomplete:'off',spellcheck:'false',placeholder:hint||'',on:{input:()=>{ song[key]=i.value; drawName(); }}}); i.fill=()=>{ i.value=song[key]||''; }; i.box=el('label',{class:'dkfield'},label,i); return i; };
     const fields=[field('dkArtist','Artist','artist'),field('dkTitleIn','Title','title'),field('dkVibe','Vibe','vibe','like dark moody')], NEEDS={artist:'the artist',title:'the title',vibe:'a vibe',bpm:'the tempo'};
     const pick=(id,label,opts)=>{ const s=el('select',{id,'aria-label':label,on:{change:()=>drawName()}},opts.map(([v,t])=>el('option',{value:v},t))); return s; }, fmt=pick('dkFmt','File type',[['wav','WAV, 24-bit'],...(api.mp3?[['mp3','MP3, 320 kbps']]:[])]), how2=pick('dkEach','Files',[['each','Each part its own file'],['mix','Mixed into one file']]);
-    const cutBox=el('input',{type:'checkbox',id:'dkCut'}), cutLine=el('label',{id:'dkCutLine',hidden:true},cutBox,' Cut to the part I asked for'), nameLine=el('p',{class:'dkheard',id:'dkName'}), savedLine=el('p',{class:'refhint',id:'dkSaved',role:'status','aria-live':'polite'}), saveBtn=button('dkSave','Save',()=>save(),'primary');
+    const cutBox=el('input',{type:'checkbox',id:'dkCut'}), cutLine=el('label',{id:'dkCutLine',hidden:true},cutBox,' Cut to the part I asked for'), nameLine=el('p',{class:'dkheard',id:'dkName'}), savedLine=el('p',{class:'refhint',id:'dkSaved',role:'status','aria-live':'polite'}), saveBtn=button('dkSave','Save',()=>makes(save()),'primary');
     const saving=step('dkOut',el('h3',{class:'dkq'},'Save it'),el('div',{class:'dkfacts'},fields.map(f=>f.box)),el('div',{class:'dkrow'},fmt,how2,cutLine),nameLine,el('div',{class:'dkrow'},saveBtn),savedLine);
     const listed=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
     // The files he would get now: what is in each, and its name.
@@ -748,7 +749,7 @@
     const block=(cap,...kids)=>el('div',{class:'dkblock'},el('p',{class:'dkcap','aria-hidden':'true'},cap),...kids), pair=(what,...kids)=>el('span',{class:'dkpair'},what,...kids);
     const small=(id,text,what,click,off)=>el('button',{type:'button',class:'refbtn ghost',id,'aria-label':what,disabled:!!off,on:{click}},text), loopBtn=button('dkLoop','Hear the loop',()=>repeat(flip,loopBtn),'primary');
     const placed=el('div',{id:'dkPlaced',hidden:true},el('p',{class:'dkheard'},'It is in your song, muted. Your export leaves it out until you include it.'),el('div',{class:'dkrow'},button('dkInclude','Include it in my track',()=>{ api.include(true); api.close(); },'primary'),button('dkDone','Leave it muted',()=>api.close())));
-    const swapSay=el('p',{class:'dkheard'}), swap=el('div',{id:'dkSwap',hidden:true},swapSay,el('div',{class:'dkrow'},button('dkSwapNo','Keep it',()=>show(swap,false),'primary'),button('dkSwapYes','Put the loop there instead',()=>into(true))));
+    const swapSay=el('p',{class:'dkheard'}), swap=el('div',{id:'dkSwap',hidden:true},swapSay,el('div',{class:'dkrow'},button('dkSwapNo','Keep it',()=>show(swap,false),'primary'),button('dkSwapYes','Put the loop there instead',()=>makes(into(true)))));
     const flipping=step('dkFlip',el('h3',{class:'dkq'},'Flip it'),el('p',{class:'refhint'},'Make a loop from these parts: pick the bars, cut them up, put them in your own order.'),el('div',{class:'dkrow'},button('dkFlipGo','Make a loop',()=>lay(null)),button('dkIdeasGo','Suggest three ideas',()=>suggest())),ideaBox,table,swap,placed,flipSay);
     async function suggest(){
       flipSay.textContent='Listening for ideas\u2026'; const on=song, heard={}; for(const p of Object.keys(made())){ await paint(); if(song!==on) return; heard[p]=earOf([p]); }
@@ -780,7 +781,7 @@
           small('dkMore','Repeat','The same again after this one',()=>{ const slots=flip.slots.slice(); slots.splice(slot+1,0,{...s}); slot++; change({slots}); },n>=32),small('dkLess','Remove','Take this place out',()=>change({slots:flip.slots.filter((x,i)=>i!==slot)}),n<2))),
         block('The whole loop',pair(el('span',{id:'dkAllSay'},'Pitch '+signed(flip.semis)),small('dkAllDown','\u2212','The whole loop lower by a half step',()=>change({semis:flip.semis-1}),flip.semis<=-12),small('dkAllUp','+','The whole loop higher by a half step',()=>change({semis:flip.semis+1}),flip.semis>=12)),
         chips('dkSpeed','Speed',[[.5,'Half speed'],[1,'Normal speed'],[2,'Double speed']].map(([v,t])=>chip({speed:String(v)},flip.speed===v,t,()=>change({speed:v})))),
-        el('div',{class:'dkrow'},el('label',null,'Tempo ',fit))),el('div',{class:'dkrow'},loopBtn,button('dkIn','Into the song',()=>into()),button('dkPads','To the pads',()=>toPads()),button('dkLoopSave','Save the loop',()=>saveLoop())));
+        el('div',{class:'dkrow'},el('label',null,'Tempo ',fit))),el('div',{class:'dkrow'},loopBtn,button('dkIn','Into the song',()=>makes(into())),button('dkPads','To the pads',()=>makes(toPads())),button('dkLoopSave','Save the loop',()=>makes(saveLoop()))));
       show(table,true); if(was){ const again=document.getElementById(was); if(again&&!again.disabled) again.focus(); } }
     fit.addEventListener('change',()=>{ quiet(); show(placed,false); drawTable(); });
     // His pieces, as he laid them out and shaped them, one pad each and no more than the sixteen pads there are. A rest gets no pad.
@@ -832,8 +833,10 @@
     api.drop.addEventListener('drop',e=>{ const f=e.dataTransfer?[...e.dataTransfer.files]:[]; if(!f.length) return; e.preventDefault(); e.stopPropagation(); take(f); });
 
     // ----- the song -----
-    let waiting=[]; const next=()=>{ const f=waiting.shift(); if(f) open(f); };
-    function take(files){ try{ api.ctx(); }catch(e){} show(find,false); waiting=files.slice(1).concat(waiting); return open(files[0]); }
+    // The songs behind it are named under the box from the moment he drops them, so one that cannot be read is no dead end.
+    let waiting=[]; const lineSay=el('span',{class:'dksoft'}), line=el('div',{class:'dkrow',id:'dkLine',hidden:true},lineSay,button('dkNext','Next song',()=>{ const f=waiting.shift(); drawLine(); open(f); })); bring.append(line);
+    function drawLine(){ show(line,!!waiting.length); lineSay.textContent=waiting.length+' more in line: '+waiting.map(f=>nameOf(parseFile(f.name))).join(', '); }
+    function take(files){ try{ api.ctx(); }catch(e){} show(find,false); waiting=files.slice(1).concat(waiting); drawLine(); return open(files[0]); }
     // Nothing of the song before is left: not its parts, its ad-libs, what was soloed, or a split still under way.
     function clear(){ halt(); clearTimeout(later); show(last,false); show(stays,false); kept=null; if(job){ const j=job; job=null; erase(j); } bank=null; rough=false; clips=[]; picked=[]; solo.clear(); muted.clear(); original=false; where=0; for(const k in bufs) delete bufs[k]; quiet(); flip=null; ears={}; lastLoop=null; ideaBox.replaceChildren(); show(table,false); show(placed,false); show(swap,false); flipSay.textContent=''; for(const s of [work,hearing,without,flipping,saving]) show(s,false); }
     // Read here, on this device. The song already on the desk stays until the new one has been read.
@@ -842,7 +845,7 @@
       try{ const buf=await api.decode(await file.arrayBuffer()); if(mine!==opening) return; if(!(buf.duration>1)) throw Object.assign(new Error('too short'),{auraReason:'too-short'});
         if(buf.duration>600) return say(file.name+' is longer than ten minutes. The desk takes one song at a time, up to ten minutes.');
         const ch=Array.from({length:Math.min(2,buf.numberOfChannels)},(x,i)=>buf.getChannelData(i)), n=parseFile(file.name), guess=api.guess(buf);
-        await paint(); if(mine!==opening) return;
+        await paint(); if(making){ say('Finishing what you asked for first, then '+file.name+'.'); await making; } if(mine!==opening) return;
         clear(); song={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),n:buf.length,turn:0,there:new Set(),name:file.name,artist:n.artist||(named?named.artist:''),title:n.title||(named?named.title:''),buf,ch,sr:buf.sampleRate,dur:buf.duration,g:listen(ch,buf.sampleRate,guess.bpm),key:guess.key.key,mode:guess.key.mode,sure:{},alt:guess.key.alt,tag:'demo',made:new Set(),pads:[]};
         song.sure={bpm:howSure(song.g.conf),key:guess.key.alt?'close call, could be '+KEYS[guess.key.alt.key]+' '+guess.key.alt.mode:howSure(guess.key.conf)}; say(''); drawCard(); }
       catch(e){ if(mine!==opening) return; const why=await api.whyNot(file,e).catch(()=>null); say(why&&why.message||'Aura could not read '+file.name+' in this browser. Try a WAV or an MP3 of it.'); } }
@@ -856,8 +859,7 @@
       const focus=document.activeElement&&document.activeElement.id; card.replaceChildren(el('div',{class:'dkrow dkname'},el('b',null,nameOf(song)),el('span',{class:'dksoft'},clock(Math.round(song.dur)))),
         el('div',{class:'dkfacts'},el('label',null,'Tempo ',tempo,' BPM ',el('span',{class:'dksoft'},song.sure.bpm)),el('label',null,'Key ',key,' ',el('span',{class:'dksoft'},song.sure.key)),
           el('span',null,'Bar 1 at ',el('span',{id:'dkOne'},clock(g.beats[g.one]||0)),' ',small('dkOneSooner','\u2212 1 beat','Bar 1 one beat sooner',move(-1)),small('dkOneLater','+ 1 beat','Bar 1 one beat later',move(1)))),
-        tagRow(song.tag,tag),
-        waiting.length?el('div',{class:'dkrow',id:'dkLine'},el('span',{class:'dksoft'},waiting.length+' more in line: '+waiting.map(f=>nameOf(parseFile(f.name))).join(', ')),button('dkNext','Next song',next)):'');
+        tagRow(song.tag,tag));
       show(card,true); show(want,!kept); if(!kept) drawWant(); keepSoon(); if(focus&&/^dk(Bpm|Key|One)/.test(focus)){ const again=document.getElementById(focus); if(again) again.focus(); } }
 
 
