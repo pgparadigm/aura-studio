@@ -11513,7 +11513,9 @@
   function smpStatus(t){ const el=document.getElementById('smpStatus'); if(el) el.textContent=t; }
   const smpStatusLine=smpStatus;
   function refreshSmpRate(){ const el=document.getElementById('smpRate');
-    if(el) el.textContent='rate '+sampleRate().toFixed(2)+'×'; }
+    if(el) el.textContent='rate '+sampleRate().toFixed(2)+'×';
+    // A loop that is playing takes the new tempo with the first step Aura lays down in it, so it stays on the beat.
+    if(smp.loop&&playing&&sampleSrc) sampleSrc.playbackRate.setValueAtTime(sampleRate(),nextTime); }
 
   // ---- import job lifecycle -----------------------------------------------------------------
   // One generation counter guards the whole import. Every await inside loadSampleFile is a point
@@ -11815,7 +11817,7 @@
   function loopFollows(){
     const want=sampleLoop, D=window.AuraSampleDesk;
     if(!want){ if(smp.loop) emptyLane(); return; }
-    if(smp.loop&&smp.loop.id===want.id){ smp.loop=want; loopChoice(want); return; }
+    if(smp.loop&&smp.loop.id===want.id){ smp.loop=want; loopChoice(want); refreshSmpRate(); return; }      // an Undo can change the tempo too
     if(walking&&smp.buf&&!smp.loop){ sampleLoop=null; return; }      // a file brought in since then stays: there is no copy of it to bring back
     if(smp.buf) emptyLane();
     (D&&D.loops?D.loops.get(want.id):Promise.resolve(null)).catch(()=>null).then(f=>{ if(sampleLoop!==want) return;
