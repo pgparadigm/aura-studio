@@ -544,8 +544,8 @@
   let shelf=null;
   const shelves=()=>shelf||(shelf=new Promise((ok,no)=>{ const r=indexedDB.open('aura-desk',1); r.onupgradeneeded=()=>{ for(const s of ['loops','parts']) r.result.createObjectStore(s); }; r.onsuccess=()=>ok(r.result); r.onerror=()=>no(r.error); r.onblocked=()=>no(new Error('blocked')); }).catch(e=>{ shelf=null; throw e; }));
   const inStore=(name,mode,work)=>shelves().then(d=>new Promise((ok,no)=>{ const t=d.transaction(name,mode), out={}; work(t.objectStore(name),out); t.oncomplete=()=>ok(out); t.onerror=()=>no(t.error); t.onabort=()=>no(t.error||new Error('stopped')); }));
-  // An id begins with its time, so the names sort by age; the oldest go when there are more than thirty.
-  const loops={ put:(id,f)=>inStore('loops','readwrite',st=>{ st.put({ch:f.ch,sr:f.sr,loop:f.loop},id); const q=st.getAllKeys(); q.onsuccess=()=>{ for(const k of q.result.sort().slice(0,-30)) st.delete(k); }; }),
+  // Every loop stays: a song of last year asks for its own by id, and Aura cannot see which songs he has saved elsewhere.
+  const loops={ put:(id,f)=>inStore('loops','readwrite',st=>{ st.put({ch:f.ch,sr:f.sr,loop:f.loop},id); }),
     get:id=>inStore('loops','readonly',(st,out)=>{ const q=st.get(id); q.onsuccess=()=>{ out.f=q.result; }; }).then(o=>o.f||null) };
   // The ticked parts of the latest song: each under a name of its own, and one card that names them. The card is written last and clears
   // away what it does not name, so a page that closes half way leaves the card before it, whole.
