@@ -68,6 +68,12 @@ async function main() {
     try { await Promise.all([0, 1].map(async () => { while (queue.length) await one(queue.shift()); })); } finally { await browser.close(); } }));
   console.log((use.length * kinds.length - bad) + ' passed, ' + bad + ' failed, ' + (Date.now() - t0) + ' ms'); process.exitCode = bad || !use.length ? 1 : 0; }
 
+// The break: his songs seem lost, because the address the start file opens has none of them and nothing says so.
+test('the first time at the address the start file opens, Aura says that the website\'s songs are not there', async T => {
+  const at = 'http://127.0.0.1:8798/', p = T.page; await T.ctx.addInitScript(() => { try { for (const k of ['aura-seen', 'aura-tour-done']) localStorage.removeItem(k); } catch (e) {} }); await T.ctx.route(at + '**', r => { const f = path.join(ROOT, 'rc', decodeURIComponent(new URL(r.request().url()).pathname)), file = f.endsWith(path.sep) ? f + 'index.html' : f; return fs.existsSync(file) ? r.fulfill({ status: 200, contentType: TYPES[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) }) : r.fulfill({ status: 404, body: '' }); });
+  await p.goto(at); await p.locator('#auraTour').waitFor(); assert.match(await T.say('#auraTour'), /1 of 5[^]*website are not here[^]*Save it there[^]*Open Project here/); const fits = await p.evaluate(() => { const t = document.getElementById('auraTour'), r = t.getBoundingClientRect(); return { at: t.dataset.anchor, fits: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && t.scrollWidth <= t.clientWidth + 1 }; }); assert.deepEqual(fits, { at: '#projMenuBtn', fits: true });
+  await p.locator('#auraTourNext').click(); assert.match(await T.say('#auraTour'), /2 of 5[^]*Sounds/); await p.locator('#auraTourClose').click(); await p.locator('#projMenuBtn').click(); await p.getByRole('menuitem', { name: 'Recent Projects' }).click(); assert.match(await T.say('#recentList'), /website are not here/);
+});
 // ---------- links ----------
 const LINKS = { 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42': 1, 'https://youtu.be/dQw4w9WgXcQ?si=secret': 1, 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=x': 0, 'https://music.apple.com/us/album/night-bus/123?i=456': 0,
   'https://soundcloud.com/mara-vell/night-bus': 0, 'https://tidal.com/browse/track/1': 0, 'https://www.deezer.com/track/1': 0, 'https://drive.google.com/file/d/abc/view': 0, 'https://example.com/live/stream.m3u8': 0 };
@@ -300,6 +306,70 @@ test('another recording dropped on Aura takes the place of the loop, muted, and 
   await p.dispatchEvent('#v-smp', 'drop', { dataTransfer: d }); await clip('another song').waitFor({ timeout: 15000 }); assert.equal((await lane(T)).muted, true);
   await p.reload(); await p.locator('#pathSample').waitFor({ state: 'attached' }); await p.waitForTimeout(1200); assert.deepEqual([(await lane(T)).saved, await clip('Night Bus').count()], [null, 0]);
 });
+// Drops a sound file on Aura's own import, as he would. `is` waits until the lane holds what is named, and says whether it is muted.
+const onLane = (T, name) => T.page.locator('.sa-lane[data-lane="atmosphere"] .sa-clip[title*="' + name + '"]'), M = T => T.page.locator('.sa-lane[data-lane="atmosphere"] .sa-lane-hd button').filter({ hasText: /^M$/ }).click();
+const is = async (T, name, muted, why) => { await onLane(T, name).waitFor({ timeout: 15000 }); for (let i = 0; i < 20 && (await lane(T)).muted !== muted; i++) await T.page.waitForTimeout(50); assert.equal((await lane(T)).muted, muted, why || name + (muted ? ' is in his track' : ' is muted')); };
+const drop = async (T, name = 'another song.wav', part = 'bass') => { const d = await T.page.evaluateHandle(([b, n]) => { const t = new DataTransfer(); t.items.add(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], n, { type: 'audio/wav' })); return t; }, [song.wav(T.made.parts[part], 44100).toString('base64'), name]); await T.page.dispatchEvent('#v-smp', 'drop', { dataTransfer: d }); await onLane(T, name).waitFor({ timeout: 15000 }); };
+const studio = T => T.page.getByRole('button', { name: 'Studio', exact: true }).click(), shut = T => T.page.locator('#dkClose').click();
+// The break: his loop gone for good because a file landed on it, the file gone because he went back to the loop, or no Redo a moment later.
+test('a file dropped on his loop: Undo brings the loop back, in his track as it was, and Redo the file, muted', async T => {
+  const p = T.page; await placeLoop(T, true); await drop(T); await is(T, 'another song', true); await p.locator('#undoX').click(); await is(T, 'Night Bus', false); await p.waitForTimeout(4500); assert.equal(await p.locator('#redoX').isDisabled(), false, 'Redo is gone'); await p.locator('#redoX').click(); await is(T, 'another song', true); await p.locator('#undoX').click(); await is(T, 'Night Bus', false);
+  await alone(T); const w = await exported(T, true); for (const [i, m] of matches(T, w, 'melody', [7, 6, 7, 6]).entries()) assert.ok(m.r > .9, 'bar ' + (i + 1) + ': ' + JSON.stringify(m));
+});
+// The break: someone's record in the sound of a new project, because the mixer went back to its first settings with the file still on its lane.
+for (const [what, item, then, named] of [['a new project', 'New Project', null, 'Untitled'], ['Aura\'s finished example', 'Start something new', '[data-w="demo"]', 'Aura Demo']])
+  test('a file he never included stays out of ' + what, async T => {
+    const p = T.page; p.on('dialog', d => d.accept()); await T.open(); await shut(T); await studio(T); await drop(T); await is(T, 'another song', true); await p.locator('#projMenuBtn').click(); await p.getByRole('menuitem', { name: item }).click(); if (then) await p.locator('#welcome.on ' + then).click();
+    await p.locator('#projName', { hasText: named }).waitFor(); await is(T, 'another song', true, 'it plays in ' + what);
+  });
+// The break: a loop he silenced with an M heard again after a reload, or a mixer reset that puts someone's record into his export.
+test('an M on its lane is his last word on the loop, after a reload too, and a mixer reset leaves it', async T => {
+  const p = T.page, says = async want => { await p.locator('#pathSample').evaluate(b => b.click()); await p.locator('#dkMine').waitFor(); assert.match(await T.say('#dkMine'), want); await shut(T); }; await placeLoop(T, true); await M(T); await is(T, 'Night Bus', true); await says(/Muted: your export leaves it out/);
+  await p.reload(); await is(T, 'Night Bus', true, 'it is back in his track after a reload'); await p.evaluate(() => document.getElementById('mixReset').click()); await is(T, 'Night Bus', true, 'the mixer reset put it into his track'); await alone(T); for (const m of matches(T, await exported(T), 'melody', [7, 6])) assert.ok(m.r < .5, 'it is in the export: ' + m.r);
+  await alone(T); await M(T); await is(T, 'Night Bus', false); await says(/In your track/); await p.waitForTimeout(300); await p.reload(); await is(T, 'Night Bus', false, 'it is muted again after a reload');
+});
+// The break: the loop of a song he has not opened for a while gone, because he has made others since.
+test('his loop stays in this browser, however many others are made after it', async T => {
+  const p = T.page; await placeLoop(T, true); await p.waitForTimeout(400); await p.evaluate(async () => { const L = window.AuraSampleDesk.loops, one = () => new Float32Array(64); for (let i = 1; i <= 45; i++) await L.put((Date.now() + i * 1000).toString(36) + '-0000000000', { ch: [one(), one()], sr: 44100, loop: 60 }); }); await p.reload(); await is(T, 'Night Bus', false);
+});
+// The break: on its card, settings that a reload forgets, or "the whole thing", after which a loop plays once and stops.
+// The clip is only pressed, not clicked: where the end of a click lands on the lane beside it, Aura lets go of the clip again, today's live version too.
+test('the card of a loop offers what works for a loop, and an ordinary recording gets the rest back', async T => {
+  const p = T.page, seen = () => p.evaluate(() => ['refSect', 'refLock', 'impMode', 'refMyBeat', 'refAnalyze'].filter(id => document.getElementById(id).getClientRects().length)), clip = async name => { await onLane(T, name).dispatchEvent('pointerdown'); await p.locator('#saClipBar').waitFor(); return p.locator('#saClipActs button').allInnerTexts(); };
+  await placeLoop(T, false); assert.deepEqual(await clip('Night Bus'), ['Show the loop']); await p.locator('#saClipActs button').first().click(); await p.locator('#refCard', { hasText: 'Night Bus' }).waitFor(); assert.deepEqual(await seen(), []);
+  assert.match(await T.say('#refCard'), /Your loop[^]*Its bars, order, pitch and speed are set in/); for (const id of ['#refPlay', '#refInclude', '#refReplace', '#smpClear']) assert.equal(await T.sees(id), true, id + ' is not there');
+  await drop(T); assert.deepEqual(await clip('another song'), ['Choose the part', 'Whole file']); await p.locator('#saClipActs button').first().click(); await p.locator('#refCard', { hasText: 'Your recording' }).waitFor(); assert.deepEqual(await seen(), ['refSect', 'refLock', 'impMode', 'refMyBeat', 'refAnalyze']);
+});
+// The break: a loop that jumps to its first beat when he includes it during Play, or slides off the beat when he changes the tempo.
+test('while the song plays, including the loop or changing the tempo leaves it on the beat', async T => {
+  const p = T.page, loops = () => p.evaluate(() => window.__loops.map(s => +s.playbackRate.value.toFixed(3))); await T.ctx.addInitScript(() => { window.__loops = []; const go = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { if (this.loop && !(this.context instanceof OfflineAudioContext)) window.__loops.push(this); return go.apply(this, a); }; });
+  await placeLoop(T, false); await p.evaluate(() => { window.__loops.length = 0; document.getElementById('play').click(); }); await p.waitForTimeout(900); const was = await loops(); assert.ok(was.length >= 1, 'no loop is playing'); await p.evaluate(() => document.getElementById('refInclude').click()); await p.waitForTimeout(300); assert.equal((await loops()).length, was.length, 'it was started again');
+  await p.evaluate(() => { const b = document.getElementById('bpm'); b.value = '110'; for (const k of ['input', 'change']) b.dispatchEvent(new Event(k, { bubbles: true })); }); await p.waitForTimeout(700); const rate = (await loops()).pop(); assert.ok(Math.abs(rate - was[was.length - 1] * 110 / 92) < .004, 'it plays at ' + rate + ' of its speed, and the song at ' + (110 / 92).toFixed(3));
+  const bpm = await p.evaluate(() => { const at = () => +document.getElementById('bpm').value; for (const v of document.querySelectorAll('#vibes .vibe')) { v.click(); if (at() !== 110) return at(); } return 0; }); assert.ok(bpm, 'no vibe has another tempo'); await p.waitForTimeout(700); const vibe = (await loops()).pop(); assert.ok(Math.abs(vibe - bpm / 92) < .004, 'after a vibe of ' + bpm + ' BPM it plays at ' + vibe + ' of its speed, and the song at ' + (bpm / 92).toFixed(3)); await p.evaluate(() => document.getElementById('play').click());
+});
+// The break: someone's record in a song that never had it, because Undo went back to before it came.
+test('Undo all the way back leaves an empty lane, and Redo brings each thing back as it was', async T => {
+  const p = T.page, step = k => p.locator('#' + k + 'X').click(); await T.open(); await shut(T); await placeLoop(T, false); await drop(T); await p.evaluate(() => document.getElementById('refInclude').click()); await is(T, 'another song', false);
+  await step('undo'); await is(T, 'another song', true); await step('undo'); await is(T, 'Night Bus', true); await step('undo'); await p.locator('.sa-lane[data-lane="atmosphere"] .sa-clip').waitFor({ state: 'detached' }); await p.waitForTimeout(4500); assert.equal((await lane(T)).clip, false);
+  await step('redo'); await is(T, 'Night Bus', true); await step('redo'); await is(T, 'another song', true); await step('redo'); await is(T, 'another song', false);
+});
+// The break: the record he included in one song, playing in the next one he opens.
+test('another song he opens does not have the import of the last one in it', async T => {
+  const p = T.page; p.on('dialog', d => d.accept()); await T.open(); await shut(T); await studio(T); await p.keyboard.press('Meta+s'); await p.locator('#nameOk').waitFor(); const f = await saved(T, () => p.locator('#nameOk').click()), at = path.join(T.tmp, 'other.aura'); fs.writeFileSync(at, f.bytes);
+  await p.locator('#projMenuBtn').click(); await p.getByRole('menuitem', { name: 'New Project' }).click(); await p.locator('#projName', { hasText: 'Untitled' }).waitFor(); await drop(T); await p.evaluate(() => document.getElementById('refInclude').click()); await is(T, 'another song', false);
+  await p.locator('#auraFile').setInputFiles(at); await p.locator('#toast', { hasText: 'Opened' }).waitFor(); await is(T, 'another song', true, 'the last song\'s import plays in this one');
+});
+// The break: one bar of a loop in the file, where Play goes round all of it.
+test('with nothing arranged, the export has the whole loop', async T => {
+  const p = T.page; await placeLoop(T, true); await p.waitForTimeout(400); await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('aura-studio-v6')); s.song = (s.song || []).map(() => null); const t = JSON.stringify(s); addEventListener('pagehide', () => localStorage.setItem('aura-studio-v6', t)); }); await p.reload(); await is(T, 'Night Bus', false);
+  assert.equal(await p.evaluate(() => (JSON.parse(localStorage.getItem('aura-studio-v6')).song || []).some(x => x != null)), false, 'the song is still arranged'); await alone(T); for (const [i, m] of matches(T, await exported(T, true), 'melody', [7, 6]).entries()) assert.ok(m.r > .9, 'bar ' + (i + 1) + ': ' + JSON.stringify(m));
+});
+// The break: the last bars of his song without the loop, under a voice that sings on past them.
+test('under a voice that goes on past the last bar, the loop goes on too', async T => {
+  const p = T.page; await placeLoop(T, true); await alone(T); const bars = await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('aura-studio-v6')).song || []; return s.reduce((m, x, i) => x != null ? i + 1 : m, 0) || 1; }), bar = 240 / 92, n = Math.round((bars + 3.4) * bar * 44100), tone = Float32Array.from({ length: n }, (_, i) => .004 * Math.sin(i * 2 * Math.PI * 330 / 44100));
+  await p.locator('#takeFile').setInputFiles({ name: 'my voice.wav', mimeType: 'audio/wav', buffer: song.wav([tone, tone], 44100) }); await p.locator('#toast', { hasText: 'my voice' }).waitFor({ timeout: 15000 }); const w = await exported(T, true), all = matches(T, w, 'melody', Array.from({ length: bars + 4 }, (_, k) => k % 2 ? 6 : 7));
+  for (let k = bars; k < bars + 4; k++) assert.ok(all[k].r > .9, 'bar ' + (k + 1) + ', after the last one of ' + bars + ', does not have it: ' + JSON.stringify(all[k]));
+});
 // The break: a loop he can no longer mute, tag or take out once the page has been reloaded, because the desk has forgotten it.
 test('after a reload the desk shows the loop in his song: he can say whose it is, mute it, and take it out', async T => {
   const p = T.page, now = async want => { const look = () => p.evaluate(() => { const l = JSON.parse(localStorage.getItem('aura-studio-v6')).lp; return l ? l.tag + ' ' + l.on : 'none'; }); for (let i = 0; i < 30 && await look() !== want; i++) await p.waitForTimeout(60); assert.equal(await look(), want); };
@@ -398,6 +468,27 @@ test('a missing name stops the save and is asked for; two parts are two files in
   await p.locator('#dkArtist').fill('Mara Vell'); await p.locator('#dkVibe').fill('dark moody'); const z = await saved(T, () => p.locator('#dkSave').click()); assert.match(z.name, /\.zip$/); const f = path.join(T.tmp, 'two.zip'), dir = path.join(T.tmp, 'two'); fs.writeFileSync(f, z.bytes); require('child_process').execFileSync('/usr/bin/ditto', ['-x', '-k', f, dir]);
   const names = fs.readdirSync(dir).sort(), tail = ' | Dark Moody | ' + Math.round(T.made.bpm) + ' BPM.wav'; assert.deepEqual(names, ['Mara Vell - Night Bus (Bass)' + tail, 'Mara Vell - Night Bus (Drums)' + tail]); for (const [i, k] of [[0, 'bass'], [1, 'drums']]) { const w = wavIn(fs.readFileSync(path.join(dir, names[i]))); assert.equal(w.N, N); assert.ok(off(w, (c, j) => P[k][c][j]) < 2e-4, k); }
   await p.locator('#dkEach').selectOption('mix'); const m = await saved(T, () => p.locator('#dkSave').click()), w = wavIn(m.bytes); assert.equal(m.name, bar(T, 'Mara Vell - Night Bus (Drums and Bass)' + tail)); assert.equal(w.N, N); const e = off(w, (c, i) => P.drums[c][i] + P.bass[c][i]); assert.ok(e < 3e-4, 'the mix is off by ' + e);
+});
+// The break: MP3 sound under a name that says WAV, because he changed the file type while the files were being written.
+test('a save is what he pressed it on, whatever he changes while it is written', async T => {
+  await split(T, 'drums and bass'); await T.page.locator('#dkVibe').fill('dark moody'); const z = await saved(T, () => T.page.evaluate(() => { document.getElementById('dkSave').click(); const f = document.getElementById('dkFmt'); f.value = 'mp3'; f.dispatchEvent(new Event('change', { bubbles: true })); })), has = t => z.bytes.toString('latin1').split(t).length - 1;
+  assert.match(z.name, /\.zip$/); assert.ok(has('BPM.wav') >= 2 && !has('BPM.mp3'), 'the names in it are wrong'); assert.equal(has('WAVEfmt '), 2, 'a file that says .wav is not one');
+});
+// The break: a file cut to a time he had only begun to type, or one that lost the time he asked for because he looked at another part.
+test('what he types or taps after a split counts once he presses the button again', async T => {
+  const p = T.page, P = T.made.parts, N = P.drums[0].length, save = async () => wavIn((await saved(T, () => p.locator('#dkSave').click())).bytes); await split(T, 'the drums'); await p.locator('#dkVibe').fill('dark moody'); await p.locator('#dkAsk').fill('the bass from 0:08 to 0:12'); let w = await save(); assert.equal(w.N, N); let e = off(w, (c, i) => P.drums[c][i]); assert.ok(e < 2e-4, 'not the drums he had: off by ' + e); assert.equal(await T.sees('#dkCutLine'), false);
+  await p.locator('#dkGo').click(); await p.locator('#dkCutLine').waitFor(); await p.locator('#dkCut').check(); await part(T, 'melody').click(); w = await save(); const at = Math.round(8 * 44100), f = Math.round(.004 * 44100); assert.equal(w.N, 4 * 44100, 'the time he asked for is lost'); e = 0; for (const c of [0, 1]) for (let i = f; i < w.N - f; i++) e = Math.max(e, Math.abs(w.ch[c][i] - P.bass[c][at + i])); assert.ok(e < 2e-4, 'not the bass: off by ' + e);
+});
+// The break: the parts he had, gone from the screen because a second split was cancelled or could not run; or, after a reload, the approximate ones under the names of the real.
+test('approximate parts stay until the real ones are there, and never pass for them', async T => {
+  const p = T.page, P = T.made.parts, gone = path.join(T.tmp, 'parts/gone'); fs.writeFileSync(gone, ''); await opened(T); await part(T, 'instrumental').click(); await p.locator('#dkGo').click(); await p.locator('#dkRough').click(); await p.locator('#dkHear').waitFor(); await p.locator('#dkVibe').fill('dark moody'); await p.locator('#dkStays', { hasText: 'stays in this browser' }).waitFor(); await p.waitForTimeout(900);
+  await p.locator('#dkGo').click(); await p.locator('#dkNo').waitFor(); assert.equal(await T.sees('#dkHear'), true, 'it could not run, and his parts are gone'); fs.rmSync(gone); T.hold(true); await p.locator('#dkGo').click(); await p.locator('#dkBar').waitFor(); await p.waitForTimeout(400); await p.locator('#dkStop').click(); await p.locator('#dkWant').waitFor(); assert.equal(await T.sees('#dkHear'), true, 'he cancelled, and his parts are gone'); assert.match(await T.say('#dkHow'), /Approximate split/);
+  T.hold(false); await p.locator('#dkGo').click(); await p.locator('#dkClips [data-clip]').first().waitFor({ timeout: 15000 }); assert.equal(await T.sees('#dkHow'), false, 'the real parts are still called approximate'); await p.waitForTimeout(1500); await p.reload(); await p.locator('#pathSample').evaluate(b => b.click()); await p.locator('#dkKeptOpen').click(); await p.locator('#dkHear').waitFor(); const w = wavIn((await saved(T, () => p.locator('#dkSave').click())).bytes), e = off(w, (c, i) => P.drums[c][i] + P.bass[c][i] + P.melody[c][i]); assert.ok(e < 3e-4, 'after a reload it is not the real instrumental: off by ' + e);
+});
+// The break: a silent file under a full name, because a corrected tempo left the song without the bars he had named.
+test('when a new tempo leaves the song without the bars he named, nothing is saved and Aura says why', async T => {
+  const p = T.page; await split(T, 'the vocals from bar 7 to bar 8'); await p.locator('#dkVibe').fill('dark moody'); let files = 0; p.on('download', () => files++); await p.locator('#dkBpm').fill('46'); await p.locator('#dkBpm').press('Tab'); await p.locator('#dkHeard', { hasText: 'The song has' }).waitFor(); await p.locator('#dkSave').click(); await p.waitForTimeout(1500);
+  assert.equal(files, 0, 'it saved a file'); assert.match(await T.say('#dkSaved'), /The song has \d bars\./); assert.equal(await T.sees('#dkCutLine'), false);
 });
 // The break: a time he asked for that is not kept, or a file that no longer lines up because of it.
 test('a time he asked for: the file stays full length and silent outside it, or is cut to it', async T => {

@@ -74,7 +74,8 @@ Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in pla
   for testing. Not covered: real records, sung voices into the real splitter, and how any of it sounds to a person.
 - **Found on the way, older than this, not changed:** a song's own beat is missing when its saved file is opened, though the file holds
   it; in Guided on a desktop an ordinary import cannot be included; including one after the rights were confirmed leaves them confirmed; a
-  chosen part of an ordinary import falls silent in the export at the last written bar, while a longer voice goes on.
+  chosen part of an ordinary import falls silent in the export at the last written bar, while a longer voice goes on; a click on the clip of
+  an import selects it and, depending on the window's layout, lets go of it again at once, so its buttons do not appear.
 
 ## 2026-12-23: the main address opens the app at `/rc/` (no change to `rc/`)
 
