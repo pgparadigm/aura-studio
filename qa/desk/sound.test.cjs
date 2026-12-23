@@ -60,3 +60,37 @@ test('the best bars are found in another song too', () => {
   const s = song.make({ bars: 14, seed: 21, sameBars: [2, 7, 4], bpm: 118 }), m = add(s, ['drums', 'bass', 'melody']), g = P.listen(m, s.sr, 118), b = P.bestLoops(g, g.heard, 4)[0].bar;
   assert.ok([2, 7].includes(b), 'picked bar ' + b);
 });
+
+// ---------- stretch and pitch ----------
+const SR = 44100, sine = (f, len, a = 0.5) => Float32Array.from({ length: Math.round(len * SR) }, (x, i) => a * Math.sin(2 * Math.PI * f * i / SR));
+const middle = x => x.subarray(Math.round(x.length * 0.25), Math.round(x.length * 0.75)), rms = x => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length), dB = r => 20 * Math.log10(r);
+// The pitch of a steady tone, by asking which frequency fits it best. Good to well under a cent on half a second.
+function pitchOf(x, near) { const m = middle(x), fit = f => { let c = 0, s = 0; for (let i = 0; i < m.length; i++) { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / m.length), a = 2 * Math.PI * f * i / SR; c += m[i] * w * Math.cos(a); s += m[i] * w * Math.sin(a); } return c * c + s * s; };
+  let best = near; for (const step of [2, 0.25, 0.03, 0.004]) { let top = -1, at = best; for (let k = -12; k <= 12; k++) { const v = fit(best + k * step); if (v > top) { top = v; at = best + k * step; } } best = at; } return best; }
+const cents = (a, b) => Math.abs(1200 * Math.log2(a / b));
+// The break: a stretch that changes the pitch, the level or the balance, or comes out the wrong length.
+test('stretched, a note keeps its pitch, its level and its place between the speakers', () => {
+  const L = sine(440, 1.6), R = L.map(v => v * 0.25);
+  for (const r of [1.5, 0.75, 1.08]) { const [a, b] = P.stretch([L, R], r, SR);
+    assert.ok(Math.abs(a.length - L.length * r) <= 1, r + ': ' + a.length + ' samples'); assert.ok(cents(pitchOf(a, 440), 440) < 3, r + ': ' + pitchOf(a, 440).toFixed(2) + ' Hz');
+    assert.ok(Math.abs(dB(rms(middle(a)) / rms(L))) < 0.5, r + ': level ' + dB(rms(middle(a)) / rms(L)).toFixed(2) + ' dB'); assert.ok(Math.abs(dB(rms(middle(b)) / rms(middle(a))) + 12.04) < 0.2, r + ': balance moved'); }
+  const same = P.stretch([L, R], 1, SR); assert.deepEqual([same[0], same[1]], [L, R]); assert.notEqual(same[0], L);
+});
+
+// The break: drums that come out late, doubled or soft.
+test('stretched, every drum hit lands where it should and hits as hard', () => {
+  const beats = Array.from({ length: 12 }, (x, i) => 0.3 + i * 0.5), k = song.kit(beats, 6.6), edge = (x, t) => { let most = 0, at = 0; const e = i => { let s = 0; for (let q = 0; q < 88; q++) s += (x[i + q] || 0) ** 2; return Math.sqrt(s / 88); };
+    for (let i = Math.round((t - 0.03) * SR); i < (t + 0.03) * SR; i += 22) { const up = e(i + 88) - e(i - 132); if (up > most) { most = up; at = (i + 88) / SR; } } return { at, most }; };
+  for (const r of [1.3, 0.8]) { const [o] = P.stretch(k, r, SR, 'beat');
+    beats.forEach((t, i) => { const a = edge(k[0], t), b = edge(o, t * r); assert.ok(Math.abs(b.at - a.at * r) < 0.006, r + ': hit ' + i + ' is ' + ((b.at - a.at * r) * 1000).toFixed(1) + ' ms out');
+      assert.ok(b.most > 0.6 * a.most, r + ': hit ' + i + ' has ' + (100 * b.most / a.most).toFixed(0) + '% of its punch'); }); }
+});
+
+// The break: a pitch change that also changes the length, lands between two notes, or folds the top of the sound back down as noise.
+test('pitched, a note moves by exactly what he asked and the length stays', () => {
+  const x = [sine(440, 1.2)];
+  for (const [n, want] of [[3, 523.251], [-5, 329.628], [12, 880]]) { const [o] = P.pitch(x, n, SR); assert.equal(o.length, x[0].length);
+    assert.ok(cents(pitchOf(o, want), want) < 3, n + ': ' + pitchOf(o, want).toFixed(2) + ' Hz'); assert.ok(Math.abs(dB(rms(middle(o)) / rms(x[0]))) < 0.5, n + ': level ' + dB(rms(middle(o)) / rms(x[0])).toFixed(2)); }
+  const [high] = P.pitch([sine(15000, 0.6)], 12, SR); assert.ok(dB(rms(middle(high)) / rms(sine(15000, 0.6))) < -40, 'a 15 kHz tone came back as ' + dB(rms(middle(high)) / rms(sine(15000, 0.6))).toFixed(0) + ' dB of something else');
+  assert.deepEqual(P.pitch(x, 0, SR)[0], x[0]);
+});

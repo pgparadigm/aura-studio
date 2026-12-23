@@ -335,6 +335,75 @@
     const out=[]; for(const x of all.sort((a,b)=>b.score-a.score||a.bar-b.bar)) if(out.length<n&&out.every(y=>Math.abs(y.bar-x.bar)>=bars)) out.push(x);
     return out; }
 
+  // ---------- stretch and pitch ----------
+  // Sound cut into overlapping pieces, two channels at once: one rides in the real half of the transform, the other in the imaginary.
+  // `see(re,im,at)` is given each piece's spectrum; what it leaves there is what comes back, laid down centred on sample `at` of `out`.
+  function pieces(ch,size,hop,outLen,where,see){
+    const go=fft(size), win=hann(size), h=size/2, l=ch[0], r=ch[1]||ch[0], n=l.length, out=[new Float32Array(outLen),new Float32Array(outLen)], re=new Float64Array(size), im=new Float64Array(size), gain=1/(1.5*size/hop/4*size);
+    const load=(c,a,b)=>{ for(let i=0,p=c-h;i<size;i++,p++){ const w=p>=0&&p<n?win[i]:0; a[i]=w?l[p]*w:0; b[i]=w?r[p]*w:0; } go(a,b); };
+    for(let j=0,at=hop-h;at<outLen+h;j++,at+=hop){ load(Math.round(where(at)),re,im); see(re,im,j,load,Math.round(where(at)));
+      for(let i=0;i<size;i++) im[i]=-im[i]; go(re,im);                       // back again: the inverse is the forward one, mirrored
+      for(let i=0,p=at-h;i<size;i++,p++) if(p>=0&&p<outLen){ const w=win[i]*gain; out[0][p]+=re[i]*w; out[1][p]-=im[i]*w; } }
+    return ch.length>1?out:[out[0]]; }
+  // What rings: sound that stays the same from moment to moment. What is left over is what strikes. The two add back up exactly.
+  function ringing(ch){
+    const size=2048, hop=512, h=size/2, n=ch[0].length, frames=[], mid=17, half=8;
+    pieces(ch,size,hop,n,a=>a,(re,im)=>{ const m=new Float32Array(h+1); for(let k=0;k<=h;k++){ const j=(size-k)%size; m[k]=Math.hypot(re[k]+re[j],im[k]-im[j])+Math.hypot(im[k]+im[j],re[j]-re[k]); } frames.push(m); });
+    const run=(get,len,set)=>{ const w=[]; const add=v=>{ let i=w.length; while(i&&w[i-1]>v) i--; w.splice(i,0,v); }; for(let i=0;i<Math.min(half,len);i++) add(get(i));
+      for(let i=0;i<len;i++){ if(i+half<len) add(get(i+half)); if(i-half-1>=0) w.splice(w.indexOf(get(i-half-1)),1); set(i,w[w.length>>1]); } };
+    const long=frames.map(()=>new Float32Array(h+1)), mask=frames.map(()=>new Float32Array(h+1));
+    for(let k=0;k<=h;k++) run(f=>frames[f][k],frames.length,(f,v)=>{ long[f][k]=v; });
+    frames.forEach((m,f)=>run(k=>m[k],h+1,(k,v)=>{ const a=long[f][k]**2; mask[f][k]=a/(a+v*v+1e-12); }));
+    return pieces(ch,size,hop,n,a=>a,(re,im,j)=>{ const m=mask[j]; for(let k=0;k<size;k++){ const g=m[k<=h?k:size-k]; re[k]*=g; im[k]*=g; } }); }
+  // Ringing sound at a new speed: each piece is turned so that every tone in it carries on from where the piece before left it. A tone and
+  // the smear around it turn together, and both speakers turn by the same amount, so nothing goes hollow and nothing moves.
+  function turned(ch,ratio,outLen){
+    const size=4096, hop=1024, h=size/2, bre=new Float64Array(size), bim=new Float64Array(size), A=[0,1].map(()=>[new Float64Array(h+1),new Float64Array(h+1)]), B=[0,1].map(()=>[new Float64Array(h+1),new Float64Array(h+1)]), Y=[0,1].map(()=>[new Float64Array(h+1),new Float64Array(h+1)]), mag=new Float64Array(h+1);
+    const apart=(re,im,o)=>{ for(let k=0;k<=h;k++){ const j=(size-k)%size; o[0][0][k]=(re[k]+re[j])/2; o[0][1][k]=(im[k]-im[j])/2; o[1][0][k]=(im[k]+im[j])/2; o[1][1][k]=(re[j]-re[k])/2; } };
+    return pieces(ch,size,hop,outLen,a=>a/ratio,(re,im,j,load,at)=>{
+      apart(re,im,A); if(!j){ for(const c of [0,1]) for(const q of [0,1]) Y[c][q].set(A[c][q]); return; }
+      load(at-hop,bre,bim); apart(bre,bim,B);
+      for(let k=0;k<=h;k++) mag[k]=A[0][0][k]**2+A[0][1][k]**2+A[1][0][k]**2+A[1][1][k]**2;
+      const tops=[]; for(let k=1;k<h;k++) if(mag[k]>mag[k-1]&&mag[k]>=mag[k+1]&&(k<2||mag[k]>mag[k-2])&&(k>h-2||mag[k]>=mag[k+2])) tops.push(k); if(!tops.length) tops.push(1);
+      let k=0; tops.forEach((p,i)=>{ const next=tops[i+1]; let to=h+1; if(next){ to=p; for(let q=p;q<=next;q++) if(mag[q]<mag[to]) to=q; }
+        const c=A[0][0][p]**2+A[0][1][p]**2>=A[1][0][p]**2+A[1][1][p]**2?0:1, yr=Y[c][0][p], yi=Y[c][1][p], xr=B[c][0][p], xi=B[c][1][p]; let cr=yr*xr+yi*xi, ci=yi*xr-yr*xi; const l=Math.hypot(cr,ci); if(l>1e-20){ cr/=l; ci/=l; } else { cr=1; ci=0; }
+        for(;k<to;k++) for(const s of [0,1]){ const a=A[s][0][k], b=A[s][1][k]; A[s][0][k]=a*cr-b*ci; A[s][1][k]=a*ci+b*cr; } });
+      for(const c of [0,1]) for(const q of [0,1]) Y[c][q].set(A[c][q]);
+      for(let i=0;i<=h;i++){ const m=(size-i)%size, lr=A[0][0][i], li=i&&i<h?A[0][1][i]:0, rr=A[1][0][i], ri=i&&i<h?A[1][1][i]:0; re[i]=lr-ri; im[i]=li+rr; if(m!==i){ re[m]=lr+ri; im[m]=rr-li; } } }); }
+
+  // Struck sound at a new speed: laid down in short grains. For a moment after each strike the clock runs at its own pace, so the hit
+  // itself is copied whole, and the time is made up in what follows it. Each grain is slid a little to where it best carries on from the
+  // one before, so a drum that rings on keeps its note.
+  function grains(ch,ratio,outLen,sr){
+    const n=ch[0].length, step=Math.round(sr*.003), size=2*Math.round(sr*.01), hop=size/2, slide=Math.round(sr*.008), level=[], sum=ch[0].map((v,i)=>ch.length>1?v+ch[1][i]:v); for(let i=0;i+step<=n;i+=step){ let e=0; for(const c of ch) for(let k=i;k<i+step;k++) e+=c[k]*c[k]; level.push(Math.sqrt(e/step)); }
+    const rise=level.map((v,i)=>v-Math.max(level[i-1]||0,level[i-2]||0,level[i-3]||0)), big=.12*Math.max(...rise), hits=[]; rise.forEach((v,i)=>{ if(v>big&&(!hits.length||i-hits[hits.length-1]>13)) hits.push(i); });
+    const marks=[[0,0]], lead=2*step; hits.forEach((i,q)=>{ const a=Math.max(0,i*step-lead), b=(hits[q+1]===undefined?n:hits[q+1]*step-lead), keep=Math.min(Math.round(sr*.05),Math.floor(.7*(b-a)*Math.min(1,ratio))), o=Math.round(a*ratio); if(o>marks[marks.length-1][0]) marks.push([o,a]); marks.push([o+keep,a+keep]); }); marks.push([outLen,n]);
+    const win=hann(size), out=ch.map(()=>new Float32Array(outLen)); let m=0, was=null;
+    for(let at=0;at<outLen+hop;at+=hop){ while(m<marks.length-2&&marks[m+1][0]<=at) m++; const [o0,i0]=marks[m], [o1,i1]=marks[m+1], whole=i1-i0===o1-o0; let from=Math.round(i0+(at-o0)*(i1-i0)/Math.max(1,o1-o0))-hop;
+      if(was!==null&&!whole){ const next=was+hop; let top=-Infinity, best=from; const room=Math.min(slide,Math.max(0,i1-hop-from));      // never slid into the next hit
+        for(let d=-slide;d<=room;d+=4){ let s=0,e=1e-9; for(let i=0;i<hop;i+=4){ const a=sum[next+i]||0, b=sum[from+d+i]||0; s+=a*b; e+=b*b; } const v=s/Math.sqrt(e)-Math.abs(d)*1e-6; if(v>top){ top=v; best=from+d; } } from=best; }
+      ch.forEach((c,q)=>{ for(let i=0;i<size;i++){ const p=at-hop+i, s=from+i; if(p>=0&&p<outLen&&s>=0&&s<n) out[q][p]+=c[s]*win[i]; } }); was=from; }
+    return out; }
+
+  // Longer or shorter without changing a note. Drums on their own ('beat') are struck sound through and through. In anything else, what
+  // rings and what strikes are re-timed apart, because each is ruined by the way the other has to be done.
+  function stretch(ch,ratio,sr,kind){
+    const out=Math.round(ch[0].length*ratio); if(Math.abs(ratio-1)<1e-4) return ch.map(c=>c.slice());
+    if(kind==='beat') return grains(ch,ratio,out,sr);
+    const ring=ringing(ch), strike=ch.map((c,i)=>c.map((v,k)=>v-ring[i][k])), a=turned(ring,ratio,out), b=grains(strike,ratio,out,sr);
+    return a.map((c,i)=>{ for(let k=0;k<out;k++) c[k]+=b[i][k]; return c; }); }
+
+  // The same sound read `step` times as fast, between the samples too. Whatever would end up above what the file can hold is taken out first.
+  function readAt(c,step,outLen){
+    const cut=Math.min(1,1/step)*.97, half=Math.ceil(16/cut), fine=256, table=new Float64Array((half+1)*fine+1); for(let i=0;i<table.length;i++){ const x=i/fine, w=x<half?.5+.5*Math.cos(Math.PI*x/half):0; table[i]=(x?Math.sin(Math.PI*x*cut)/(Math.PI*x):cut)*w; }
+    const out=new Float32Array(outLen), n=c.length;
+    for(let i=0;i<outLen;i++){ const at=i*step, k0=Math.floor(at); let s=0; for(let k=Math.max(0,k0-half+1);k<=k0+half&&k<n;k++){ const d=Math.abs(at-k)*fine, j=d|0; s+=c[k]*(table[j]+(d-j)*(table[j+1]-table[j])); } out[i]=s; }
+    return out; }
+  // Higher or lower without changing the length: stretched by as much as it will then be sped up.
+  function pitch(ch,semis,sr,kind){
+    if(!semis) return ch.map(c=>c.slice()); const f=2**(semis/12);
+    return stretch(ch,f,sr,kind).map(c=>readAt(c,f,ch[0].length)); }
+
   // ---------- the name of an export ----------
   // Artist - Title (Part) | Vibe Vibe | BPM BPM. Nothing is filled in for him: a field he has not given stops the name.
   const tidy=s=>String(s||'').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+/,'').trim();
@@ -345,5 +414,5 @@
     let head=tidy(n.artist)+' - '+tidy(n.title); while(size(head+tail)>240) head=[...head].slice(0,-1).join('').trimEnd();     // a Mac's limit is 255 bytes
     return head+tail; }
 
-  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops } };
+  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch } };
 })(typeof globalThis!=='undefined'?globalThis:window);
