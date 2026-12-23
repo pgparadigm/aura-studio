@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Bump the /rc/ build's version string: rc/index.html carries it 13 times (cache-busting ?v= on every script and
-stylesheet) and rc/app.js once, in the APP_VERSION assignment (only that line is counted and changed: comments in
+"""Bump the /rc/ build's version string: rc/index.html carries it 15 times (cache-busting ?v= on every script, stylesheet
+and icon; one more for each new file it loads) and rc/app.js once, in the APP_VERSION assignment (only that line is counted and changed: comments in
 app.js may name the release being built). Refuses unless both counts are exactly right and NEW is not already in those
 places, so a wrong OLD can never half-apply.
 
@@ -8,7 +8,7 @@ usage: qa/release/bump.py OLD NEW [--check]     (--check reports the counts and 
 """
 import os, sys
 
-EXPECT = {'rc/index.html': 14, 'rc/app.js': 1}
+EXPECT = {'rc/index.html': 15, 'rc/app.js': 1}
 
 def main(argv):
     args = [a for a in argv if not a.startswith('--')]

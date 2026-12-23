@@ -12,7 +12,9 @@ examined and exits non-zero on anything unexpected.
    `node qa/run.cjs --snapshot --base-root ~/.local/share/aura-qa/base-f304607 --out <file>.json > <file>.txt`
    The bar: zero failures and zero errors in Chromium and WebKit; the only allowed NOT RUN is `e12RealRecord` in
    WebKit (no synthetic microphone). `e2ExportGraph`, `e1Saved` and `e2ExportJitter` must pass.
-4. **Version:** `qa/release/bump.py OLD NEW --check`, then without `--check`; commit; `git push origin HEAD:main`.
+   "Sample a song" has tests of its own, and they must pass too: the three commands in `docs/QA-RUNNER.md`, Brave included.
+4. **Version:** `qa/release/bump.py OLD NEW --check`, then without `--check`; commit; `git push origin HEAD:main`. It refuses when a
+   file was added to or taken from `rc/index.html`; then the number it expects is corrected first.
 5. **Live files:** `qa/release/livehash.sh <commit> <dir>` until every `rc/` file is identical (Pages takes ~30 s).
 6. **Live load:** `node qa/release/liveseen.cjs <new rc version>`, and `node qa/release/mainaddress.cjs`.
 7. **Live tests:** `node qa/run.cjs --base https://pgparadigm.github.io/aura-studio --jobs <suite> --only <stage>`;
