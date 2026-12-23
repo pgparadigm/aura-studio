@@ -13,7 +13,7 @@ const $ = id => document.getElementById(id);
 const settle = (ms = 450) => new Promise(r => setTimeout(r, ms));
 const S = () => window.__auraSuite;
 
-export const RULES = { controlGap: 8, textGap: 6 };
+export const RULES = { controlGap: 8, textGap: 6, edgeGap: 4 };
 const TRANSIENT = '#projmenu, [role=menu], #auraTour, .tourcard, .xpop, #guideSheet, #mixFindings, #welcome.on, #msheet, .msheetcard, #createSheet, #beatSheet, [role=dialog], dialog[open], .modal';
 const CAPSULE = '#xtrans, #xsong, #modeSwitch, .modeseg, .seg, [role=tablist], [role=group], [role=radiogroup], [role=menu]';
 // The Sounds and Shape panels are columns from 1400 px and sheets over the page below that: as sheets they are a layer.
@@ -231,6 +231,21 @@ export function measure(opt = RULES) {
     const w = tall.get(own) || { top: Infinity, bottom: -Infinity, txt: [] }; w.top = Math.min(w.top, L.r.top); w.bottom = Math.max(w.bottom, L.r.bottom); w.txt.push(L.txt); tall.set(own, w); }
   for (const [own, w] of tall) { const r = own.getBoundingClientRect(), out = Math.max(r.top - w.top, w.bottom - r.bottom);
     if (out > 1) faults.push({ kind: 'words spill out of their control', a: name(own), text: w.txt.join(' ').slice(0, 40), out: +out.toFixed(1), box: R(r) }); }
+  // Nothing sits against the side of the panel it is in. Philip, 2026-12-23, "Issues", with two pictures: a headline 1 px from its
+  // panel's left edge and a button 1 px from its right one, over content set in by 20 px. Every rule here passed that: the words
+  // were whole and nothing overlapped. Only an edge that is drawn counts: a line on that side, or a ground unlike the one behind
+  // it (a drum's name sits at the edge of its table cell, but the cell has the grid's own ground, so no edge is seen there).
+  // A box that slides that way ends the search: what it holds runs past its edge by design. So does the app itself: its edge is
+  // the window's, where a bar's last tile belongs.
+  const behind = a => { for (let p = a.parentElement; p; p = p.parentElement) { const c = getComputedStyle(p); if (alpha(c.backgroundColor) > 0.5 || c.backgroundImage !== 'none') return c.backgroundColor + (c.backgroundImage !== 'none' ? ' picture' : ''); } return ''; };
+  const drawnEdge = (a, k) => { const c = getComputedStyle(a); return (parseFloat(c['border' + k + 'Width']) > 0 && c['border' + k + 'Style'] !== 'none' && alpha(c['border' + k + 'Color']) > 0.05) || (alpha(c.backgroundColor) > 0.5 && c.backgroundColor !== behind(a)); };
+  // Not judged, by design: the numbers of a scale mark the very edge they stand at, and a piano's keys are its keyboard's edge.
+  const sides = (el, r, text) => { if (el.matches(TIMELINE) || el.closest(CAPSULE) || el.closest('.sa-escale, .prkeys')) return;
+    for (const [k, gapTo] of [['Left', q => r.left - q.left], ['Right', q => q.right - r.right], ['Top', q => r.top - q.top], ['Bottom', q => q.bottom - r.bottom]]) for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement && a.id !== 'app'; a = a.parentElement) {
+      const s = getComputedStyle(a), side = k === 'Left' || k === 'Right'; if (side ? /(auto|scroll)/.test(s.overflowX) && a.scrollWidth > a.clientWidth + 1 : /(auto|scroll)/.test(s.overflowY) && a.scrollHeight > a.clientHeight + 1) break; if (!drawnEdge(a, k)) continue;
+      const gap = gapTo(a.getBoundingClientRect()); if (gap > -1 && gap < opt.edgeGap) faults.push({ kind: 'against the edge of its panel', a: name(el), text, b: k.toLowerCase() + ' of ' + name(a).split(' "')[0], gap: +gap.toFixed(1), box: R(r) }); break; } };
+  for (const L of top) { const own = L.el.closest(CTRL); if ((!own || plain(own)) && !srOnly(L.el)) sides(own || L.el, L.r, L.txt); }
+  for (const c of ctrls) if (!plain(c)) sides(c, c.getBoundingClientRect(), '');
   // A space the words were written with is drawn. "▶ Play": the word is a box of its own in a flex button, and a box drops
   // a space it starts with, so the ▶ touched the P. Only a space that is in the words and drawn 0 wide counts.
   for (const n of new Set(top.map(L => L.n))) { const own = n.parentElement.closest(CTRL); if (!own || !/^\s/.test(n.nodeValue)) continue;

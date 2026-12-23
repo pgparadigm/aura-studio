@@ -15,6 +15,10 @@ module.exports = (job, V) => {
   const add = (w, vp, s) => job('l', 'spacing@' + w + ':' + s, { file: 'l', vp, steps: [{ fn: 'spacing', args: [s] }] });
   PHONES.forEach(([w, vp]) => PHONE_SCREENS.forEach(s => add(w, vp, s)));
   DESKS.forEach(([w, vp]) => DESK_SCREENS.forEach(s => add(w, vp, s)));
+  // 2026-12-23: and the windows in between, which no job had opened: half a Mac's screen (720), a tablet held upright (768).
+  // A bar with its words 1 px from the panel's edge lived there, and the mixer with a group opened covered its own names.
+  [['600', [600, 778]], ['720', [720, 778]]].forEach(([w, vp]) => ['base', 'ask', 'create'].forEach(s => add(w, vp, s)));
+  [['768', [768, 778]], ['900', [900, 778]]].forEach(([w, vp]) => ['base', 'guided', 'etab:grid', 'etab:piano', 'ask', 'create', 'group:drums'].forEach(s => add(w, vp, s)));
   job('l', 'spacing@1440:welcome', { file: 'l', vp: V.w1440, firstRun: true, steps: [{ fn: 'spacing', args: ['welcome'] }] });
   job('l', 'spacing@390:welcome', { file: 'l', vp: [390, 844], firstRun: true, steps: [{ fn: 'spacing', args: ['welcome'] }] });
   // rc.18, Dec 11 evening: Philip's Safari showed what these never did. A first visit (the demo, its tour, the Guided bar)

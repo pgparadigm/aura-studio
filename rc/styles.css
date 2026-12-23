@@ -1853,7 +1853,7 @@ body.shell .readout{background:var(--plane-well);border:var(--hair);box-shadow:v
 .bhint,.consent{font:var(--t-body);font-size:12px;line-height:17px;color:var(--ink-dim)}
 body.shell .readytxt strong{font:var(--t-lead);letter-spacing:.005em;color:var(--ink-lit)}
 body.shell .readytxt span{font:var(--t-num);font-variant-numeric:tabular-nums;color:var(--ink-far)}
-@media (max-width:767px){ body.shell .readytxt strong{font:600 20px/24px var(--font-display)} }
+@media (max-width:767px){ body.shell .readytxt strong{font:600 20px/24px var(--font-display)} body.shell .patbar, body.shell .rail{gap:8px} }
 
 /* Ratio 26 / 20 / 17 / 13 / 12. Adjacent levels never closer than 1.18x except label-to-body,
    which is separated by weight (600 vs 400) and tracking instead of size.
@@ -2913,6 +2913,8 @@ body.recording-now .cue{
    headline's cap height began exactly at the rail's bottom edge, at every width, in both
    modes. 24px (--space-6) of air, unconditionally: crowding is not a wide-screen defect. */
 body.shell .ready{margin-top:var(--space-6)}
+/* 2026-12-23, Philip's two pictures of this bar: its words and buttons sat 1 px from the panel's sides, over content set in by 20 px */
+@media (max-width:767px){ body.shell .ready{padding-inline:var(--space-5)} }
 @media (min-width:1280px){
   body.shell .ready,
   body.shell .presence,
@@ -3613,7 +3615,7 @@ body.shell:not(.guided) .sa-bar{position:sticky; left:0}
 .sa-title{margin:0 auto 0 0; font:600 15px/1.2 var(--font-ui); color:var(--silver)}
 /* rc.18: where the bar cannot hold everything on one row its last buttons take a second row, right-aligned; right-aligned
    on one row, the overflow went off the left edge and cut the "A" of "Arrangement" (768). */
-body.shell:not(.guided) #saBar{flex-wrap:wrap; row-gap:6px}
+body.shell:not(.guided) #saBar{flex-wrap:wrap; row-gap:8px}
 .sa-zoombox{display:inline-flex; align-items:center; gap:6px}
 .sa-zoombox input[type=range]{width:96px}
 .sa-zbtn{width:28px; height:28px; min-height:28px; padding:0; font-size:16px; line-height:1}
@@ -3623,7 +3625,7 @@ body.shell:not(.guided) #saBar{flex-wrap:wrap; row-gap:6px}
 /* E15 holds (the lanes keep at least their room): the head, the ruler, the sections and Energy take 26 px less than
    S9 first gave them, 32 px in all: no padding under the head, the ruler 18 px, tighter margins, the section blocks 30 px
    tall (as in the picture). */
-@media (min-width:768px){ body.shell:not(.guided) #studioArr .sa-bar{padding-bottom:0} }
+@media (min-width:768px){ body.shell:not(.guided) #studioArr .sa-bar{padding:6px 9px 0} }   /* 2026-12-23: the lanes' own 9 px at the sides, and off the top line ("Arrangement" and Fit sat 1 px from the panel's edges) */
 body.shell:not(.guided) #studioArr .sa-ruler{margin-top:0; height:18px}
 body.shell:not(.guided) #studioArr .sa-secs{margin-top:4px; min-height:30px}
 body.shell:not(.guided) #studioArr .sa-secs .sa-sec{padding:5px 0}
@@ -4025,7 +4027,7 @@ body.shell #mixer.compact.drums-open .strips > .mcol, body.shell #mixer.compact.
 }
 /* The master strip holds its meter's scale beside the clip light (they overlapped): its fader block is 72 px, so with
    Drums open (eleven strips) it keeps 76 px where the others share what is left. */
-body.shell #mixer.compact.drums-open .strip.master, body.shell #mixer.compact.vox-open .strip.master{min-width:76px}
+body.shell #mixer.compact.drums-open .strip.master, body.shell #mixer.compact.vox-open .strip.master{min-width:82px}   /* 72 px of meter, scale and fader, and room at both sides */
 /* On a phone the Lead detail wraps into rows: 8 px between them (at 6 px each slider sat 7.9 px above the next row's value
    in WebKit). */
 @media (max-width:480px){ body.shell.phonedash #mixer.compact .mixdetail{row-gap:8px} }
@@ -4097,3 +4099,11 @@ body.shell:not(.guided) #browser>.rbody{padding-bottom:24px}
 /* A first visit (Guided bar): Play says its word, so the button takes the word's width (the bar's 36 px squeezed
    "▶ Play" past both sides of its fill) and keeps 6 px between the ▶ and the word (a flex button drops the space). */
 body.beginner .xport.bar7 #play{width:auto; gap:6px}
+/* 2026-12-23: with a group opened there are 11 to 13 strips, and below 1024 px they were squeezed until names and values covered
+   each other. There they keep their size and the row slides sideways. */
+@media (min-width:768px) and (max-width:1023px){
+  body.shell .grid-wrap{overflow-x:auto}   /* at 768 the 16th step stood 24 px past the edge, with no way to reach it */
+  body.shell #mixer.compact.drums-open .strips, body.shell #mixer.compact.vox-open .strips{overflow-x:auto; justify-content:flex-start}
+  body.shell #mixer.compact.drums-open .strip, body.shell #mixer.compact.vox-open .strip,
+  body.shell #mixer.compact.drums-open .strip.master, body.shell #mixer.compact.vox-open .strip.master{flex:0 0 92px; min-width:92px; padding-inline:2px}
+}
