@@ -7,6 +7,16 @@
 (() => {
   const STEPS=16, N_PATTERNS=6, SONG_SLOTS=32;
 
+  // Brave turns a sound down by up to 1 % each time a page reads it, and for good: its guard against being recognised. Aura reads a
+  // sound at every redraw, so a song or a beat sank while the singer worked on it, and the export with it. Where a browser does that,
+  // each sound is read once, what was taken off is put back, and later readings get those same numbers. Elsewhere nothing is changed.
+  (()=>{ const P=window.AudioBuffer&&AudioBuffer.prototype; if(!P) return;
+    const one=new Float32Array([1]); try{ const t=new AudioBuffer({numberOfChannels:1,length:1,sampleRate:44100}); t.copyToChannel(one,0); t.copyFromChannel(one,0); }catch(e){ return; }
+    if(one[0]===1||!(one[0]>.9&&one[0]<1)) return;
+    const up=1/one[0], get=P.getChannelData, had=new WeakMap();
+    P.getChannelData=function(c){ let m=had.get(this); if(!m) had.set(this,m=[]); if(m[c]) return m[c];
+      const x=get.call(this,c); for(let i=0;i<x.length;i++) x[i]*=up; return m[c]=x; }; })();
+
   // ---------- music theory ----------
   const NOTE_NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
   const midiToFreq=m=>440*Math.pow(2,(m-69)/12);

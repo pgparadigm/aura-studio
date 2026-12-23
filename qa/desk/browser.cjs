@@ -408,11 +408,29 @@ test('a mono song is told that the approximate way cannot work, and splits for r
   fs.rmSync(path.join(T.tmp, 'parts/gone')); await p.locator('#dkAgain').click(); await p.locator('#dkHear').waitFor(); await p.locator('#dkVibe').fill('dark moody'); const w = wavIn((await saved(T, () => p.locator('#dkSave').click())).bytes); assert.equal(w.N, T.made.n); const d = off(w, (c, i) => band[i]); assert.ok(d < 0.0003, 'the instrumental is not the song without its voice: ' + d);
 });
 
+// ---------- in his own browser ----------
+// Brave turns a sound down by up to 1 % each time a page reads it, and for good: its guard against being recognised. Aura reads a sound at every redraw.
+// The break: a song or a beat that gets quieter while he works on it, in Brave. In a browser that does not do this, nothing may be changed.
+test('a song he brings in is as loud after many redraws as when it came in', async T => {
+  const p = T.page, bytes = fs.readFileSync(T.file).toString('base64');
+  await T.ctx.addInitScript(() => { const P = BaseAudioContext.prototype, d = P.decodeAudioData; window.__in = []; P.decodeAudioData = function (...a) { return d.apply(this, a).then(b => { window.__in.push(b); return b; }); }; });
+  await T.open(); await p.locator('#dkClose').click(); await p.getByRole('button', { name: 'Studio', exact: true }).click();
+  const drop = await p.evaluateHandle(b => { const t = new DataTransfer(); t.items.add(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], 'a song.wav', { type: 'audio/wav' })); return t; }, bytes);
+  await p.dispatchEvent('#v-smp', 'drop', { dataTransfer: drop }); await p.locator('.sa-lane[data-lane="atmosphere"] .sa-clip[title*="a song"]').waitFor({ timeout: 15000 });
+  for (let i = 0; i < 4; i++) for (const name of ['Guided', 'Studio']) { await p.getByRole('button', { name, exact: true }).click(); await p.waitForTimeout(60); }
+  // What the page's own sound engine plays of it, against the same file read in afresh and never looked at. Each is read once, so a reading's own loss cancels out.
+  const r = await p.evaluate(async b => { const old = window.__in[window.__in.length - 1], o = new OfflineAudioContext(1, 1, old.sampleRate), fresh = await o.decodeAudioData(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer);
+    const loud = async x => { const c = new OfflineAudioContext(1, 400000, x.sampleRate), s = c.createBufferSource(), d = new Float32Array(400000); s.buffer = x; s.connect(c.destination); s.start(); (await c.startRendering()).copyFromChannel(d, 0); return Math.sqrt(d.reduce((a, v) => a + v * v, 0) / d.length); };
+    return { ratio: await loud(old) / await loud(fresh), native: /native code/.test(Function.prototype.toString.call(AudioBuffer.prototype.getChannelData)) }; }, bytes);
+  assert.ok(Math.abs(r.ratio - 1) < 1e-5, 'it now plays at ' + r.ratio + ' of its level'); assert.equal(r.native, T.kind !== 'brave', 'the page\'s own way of reading a sound was changed where it need not be, or left where it must not');
+});
+
 // ---------- how it looks ----------
 // Held to the rules of the main suite's own measure (qa/dashboard-l.qa.js): no words cut off or covered, nothing on top of anything else,
 // controls 8 px apart. Every step of the desk, every page of it, at the sizes a phone and a Mac show.
 const MEASURE = '(() => {' + fs.readFileSync(path.join(ROOT, 'qa/dashboard-l.qa.js'), 'utf8').replace(/^export /gm, '') + '\nwindow.__L = { spacing, spacingPages }; })()';
 const look = async (T, where) => { const p = T.page; if (!await p.evaluate(() => !!window.__L)) await p.addScriptTag({ content: MEASURE });
+  if (process.env.PICS) { await p.waitForTimeout(350); await p.screenshot({ path: path.join(process.env.PICS, p.viewportSize().width + ' ' + (T.pic = (T.pic || 0) + 1) + ' ' + where + '.jpg'), type: 'jpeg', quality: 70 }); }      // to be looked at by a person: spacing is not reading
   const r = await p.evaluate(() => { const f = document.getElementById('dkFrame'), on = document.getElementById('sampleDesk').classList.contains('on'); return on && f.scrollHeight > f.clientHeight + 1 ? window.__L.spacingPages('base', 'dkFrame') : window.__L.spacing('base'); });
   assert.ok(r.examined && r.examined.lines > 3, where + ': nothing was measured, ' + JSON.stringify(r)); (T.bad = T.bad || []).push(...r.faults.map(f => where + ': ' + f)); };
 const neat = T => assert.equal(T.bad.length, 0, T.bad.length + ' faults\n' + T.bad.join('\n'));
