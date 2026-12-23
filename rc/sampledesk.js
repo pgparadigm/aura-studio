@@ -455,6 +455,70 @@
     const name=n=>PARTS[n].say, bars=i.bars===1?'Bar '+i.bar:'Bars '+i.bar+' to '+(i.bar+i.bars-1);
     return bars+'. '+(t=>t[0].toUpperCase()+t.slice(1))(list(i.parts.map(name)))+' '+i.how+'.'+(i.semis?' Moved '+(i.semis>0?'up ':'down ')+Math.abs(i.semis)+' to sit in your song\u2019s key.':'')+(i.without.length?' Leaves out '+list(i.without.map(name))+'.':' Leaves out nothing.'); }
 
+  // ---------- ad-libs ----------
+  // What the voice holds besides the lead, told apart by plain rules and no model: it answers in a gap, quieter than the singing around it,
+  // or it stands off to one side while the lead stands in the middle. The result is a list of clips for him to judge, never a verdict.
+  const loudness=e=>10*Math.log10(e+1e-12), share=(a,p)=>a.length?Float64Array.from(a).sort()[Math.min(a.length-1,Math.floor(p*a.length))]:null;
+  // The voice as middle and sides at half the rate, with the lead brought to the exact middle first if it stands a little off it.
+  function middleAndSides(ch){
+    const l=ch[0], r=ch[1]||ch[0], n=l.length>>1, mid=new Float32Array(n), side=new Float32Array(n), blocks=[]; for(let i=0;i+2048<=l.length;i+=2048){ let a=0,b=0; for(let k=i;k<i+2048;k+=2){ a+=l[k]*l[k]; b+=r[k]*r[k]; } blocks.push([a+b,a,b]); }
+    const loud=share(blocks.map(b=>b[0]),.95)*.1, lean=median(blocks.filter(b=>b[0]>loud&&b[2]>0).map(b=>Math.sqrt(b[1]/b[2]))), even=lean>.5&&lean<2?lean:1;
+    for(let i=0;i<n;i++){ const a=(l[2*i]+l[2*i+1])/4, b=even*(r[2*i]+r[2*i+1])/4; mid[i]=a+b; side[i]=a-b; } return {mid,side,even}; }
+  // Both at once, piece by piece: how loud each pitch is in the middle and at the sides, and whether the two move together (`both`).
+  function eachPair(x,y,size,hop,frames,see){
+    const go=fft(size), win=hann(size), re=new Float64Array(size), im=new Float64Array(size), h=size/2, X=new Float64Array(h), Y=new Float64Array(h), both=new Float64Array(h);
+    for(const f of frames){ const p=f*hop; for(let i=0;i<size;i++){ re[i]=x[p+i]*win[i]; im[i]=y[p+i]*win[i]; } go(re,im);
+      for(let k=1;k<h;k++){ const j=size-k, a=re[k]+re[j], b=im[k]-im[j], c=im[k]+im[j], d=re[j]-re[k]; X[k]=(a*a+b*b)/4; Y[k]=(c*c+d*d)/4; both[k]=(a*c+b*d)/4; } see(X,Y,f,both); } }
+  // How much of the lead comes back from the sides, as every room does: the usual share, over the moments where the voice is loud.
+  function roomOf(mid,side,size,hop){
+    const loud=[]; for(let p=0,f=0;p+size<=mid.length;p+=4*hop,f+=4){ let e=0; for(let i=p;i<p+size;i+=4) e+=mid[i]*mid[i]; loud.push([f,e]); } const past=.1*(share(loud.map(x=>x[1]),.98)||0), use=loud.filter(x=>x[1]>past), step=Math.max(1,Math.floor(use.length/500)), some=[];
+    eachPair(mid,side,size,hop,use.filter((x,i)=>i%step===0).map(x=>x[0]),(X,Y)=>{ let most=0, a=0, b=0; for(let k=4;k<X.length;k++) most=Math.max(most,X[k]); for(let k=4;k<X.length;k++) if(X[k]>.04*most){ a+=X[k]; b+=Y[k]; } if(a) some.push(b/a); });
+    return some.length?median(some):0; }
+  function findAdlibs(ch,sr){
+    const {mid,side}=middleAndSides(ch), rate=sr/2, size=1024, hop=256, fps=rate/hop, total=Math.max(0,Math.floor((mid.length-size)/hop)+1), all=new Float64Array(total), secs=s=>Math.round(s*fps), at=f=>(f*hop+size/2)/rate; if(total<8) return [];
+    for(let f=0;f<total;f++){ let e=0; for(let i=f*hop+size/2-hop,to=i+2*hop;i<to;i++) e+=mid[i]*mid[i]+side[i]*side[i]; all[f]=loudness(e/(2*hop)); }
+    const top=share(all,.99), sung=f=>all[f]>top-45, near=8; if(top<-70) return [];
+    // How loud the lead is around each moment: the quieter of what came before and what comes after, so a soft verse next to a loud chorus is still the lead.
+    const grid=secs(.25), refs=[]; for(let f=0;f<total+grid;f+=grid){ const look=(a,b)=>{ const v=[]; for(let i=Math.max(0,a);i<Math.min(total,b);i+=2) if(sung(i)) v.push(all[i]); return v.length>.2*fps?share(v,.7):Infinity; }, r=Math.min(look(f-secs(near),f),look(f,f+secs(near))); refs.push(r<Infinity?r:top-3); }
+    const lead=f=>refs[Math.round(f/grid)], wide=5, smooth=all.map((v,f)=>{ let m=v; for(let i=Math.max(0,f-wide);i<=Math.min(total-1,f+wide);i++) m=Math.max(m,all[i]); return m; });
+    const loud=f=>f>=0&&f<total&&smooth[f]>lead(f)-5, runs=(on,hole,least)=>{ const out=[]; for(let f=0;f<total;f++) if(on(f)){ const r=out[out.length-1]; if(r&&f-r[1]<=hole&&!r.shut) r[1]=f; else out.push([f,f]); } return out.filter(r=>r[1]-r[0]>=least); };
+    const clips=[], top2=(a,b,v)=>{ const s=[]; for(let f=a;f<=b;f++) s.push(v[f]); return share(s,.8); };
+    // In a gap: sung, but well under the lead. Next to a loud phrase only what rises again counts, so the lead dying away is not an answer.
+    for(let [a,b] of runs(f=>all[f]>lead(f)-30&&!loud(f),secs(.15),secs(.1))){
+      if(loud(a-1)){ let low=Math.max(0,a-wide), f=low; for(;f<=b&&all[f]<all[low]+4;f++) if(all[f]<all[low]) low=f; if(f>b) continue; a=low; }
+      if(loud(b+1)){ let low=Math.min(total-1,b+wide), f=low; for(;f>=a&&all[f]<all[low]+4;f--) if(all[f]<all[low]) low=f; if(f<a) continue; b=low; }
+      const level=top2(a,b,all), under=lead((a+b)>>1)-level; while(a<b&&all[a]<level-26) a++; while(b>a&&all[b]<level-26) b--;
+      if(b-a>=secs(.12)&&under>=5&&under<=25) clips.push({from:at(a),to:at(b),how:'gap',db:-under,conf:Math.min(1,.4+(under-5)*.05)}); }
+    // Off to one side: more at the sides, at some pitch, than the lead and the room around it would put there. A room scatters every pitch
+    // its own way; one singer off to the side leans the same way at all of them. Short of that, only far more than any room does will count.
+    if(ch.length>1){ const h=size/2, first=4, scale=2/(size*size*.375), room=roomOf(mid,side,size,hop), held=new Float64Array(h), fade=10**(-4/fps), extra=new Float64Array(total), far=new Float64Array(total), lean=new Float64Array(total), votes=new Float64Array(total);
+      eachPair(mid,side,size,hop,Array.from({length:total},(x,f)=>f),(X,Y,f,both)=>{ let e=0, g=0; for(let k=first;k<h;k++){ held[k]=Math.max(X[k],held[k]*fade); const d=Y[k]-4*room*held[k]; if(d>0){ e+=d; g+=Math.max(0,Y[k]-16*room*held[k]); const w=Math.sqrt(d); votes[f]+=w; lean[f]+=w*both[k]/Math.sqrt(X[k]*Y[k]+1e-20); } } extra[f]=loudness(e*scale); far[f]=loudness(g*scale); });
+      for(const [a,b] of runs(f=>extra[f]>lead(f)-26,secs(.15),secs(.15))){ const level=top2(a,b,extra), over=level-lead((a+b)>>1)+26; if(over<3) continue;
+        let l=0, v=0; for(let f=a;f<=b;f++){ l+=lean[f]; v+=votes[f]; } if(Math.abs(l)<.66*v&&top2(a,b,far)<level-6) continue;
+        const from=at(a), to=at(b), same=clips.filter(c=>Math.min(c.to,to)-Math.max(c.from,from)>0); if(same.some(c=>c.to-c.from>=to-from-.1)) continue; for(const c of same) clips.splice(clips.indexOf(c),1);
+        clips.push({from,to,how:'side',db:level-lead((a+b)>>1),conf:Math.min(1,.4+(over-3)*.05)}); } }
+    return clips.sort((a,b)=>a.from-b.from); }
+  // The sides without the echo of the lead: at each pitch, what the lead has just sung there leaves an echo of about its usual share, and
+  // only what stands above that is kept.
+  function withoutRoom(side,lead,room,sr){
+    const size=2048, hop=512, h=size/2, held=new Float64Array(h+1), fade=10**(-4*hop/sr);
+    return pieces([side,lead],size,hop,side.length,a=>a,(re,im)=>{ for(let k=0;k<=h;k++){ const j=(size-k)%size, a=(re[k]+re[j])/2, b=(im[k]-im[j])/2, c=(im[k]+im[j])/2, d=(re[j]-re[k])/2;
+      held[k]=Math.max(c*c+d*d,held[k]*fade); const own=a*a+b*b, g=Math.max(0,1-1.5*room*held[k]/(own+1e-20)); re[k]=a*g; im[k]=b*g; re[j]=re[k]; im[j]=-im[k]; } })[0]; }
+  // The voice in two: what is in the clips, and the rest. In a gap everything belongs to the clip. Over the lead, left minus right leaves
+  // nothing of what stands in the middle; what remains is put back where the ad-lib stood, and taken off the lead.
+  function splitAdlibs(ch,sr,clips){
+    const n=ch[0].length, ad=ch.map(()=>new Float32Array(n)), fade=Math.round(sr*.005), size=2048, hop=512, l=ch[0], r=ch[1]||ch[0]; let place=null;
+    for(const c of clips){ const a=Math.max(0,Math.round(c.from*sr)-fade), b=Math.min(n,Math.round(c.to*sr)+fade), len=b-a; if(len<2*fade) continue; const edge=i=>Math.min(1,i/fade,(len-i)/fade);
+      if(c.how!=='side'||ch.length<2){ ch.forEach((x,q)=>{ for(let i=0;i<len;i++) ad[q][a+i]=x[a+i]*edge(i); }); continue; }
+      place=place||(()=>{ const v=middleAndSides(ch); return {...v,room:roomOf(v.mid,v.side,size/2,hop/2)}; })();
+      // How far to the side it stands: the middle over the sides, at the pitches where the sides are strong.
+      const votes=[], frames=[]; for(let f=Math.ceil(a/hop);f*hop+size<=b;f++) frames.push(f); eachPair(place.mid,place.side,size/2,hop/2,frames,(X,Y,f,both)=>{ let most=0; for(let k=4;k<Y.length;k++) most=Math.max(most,Y[k]); for(let k=4;k<Y.length;k++) if(Y[k]>.02*most) votes.push([both[k]/Y[k],Y[k]]); });
+      votes.sort((x,y)=>x[0]-y[0]); let half=votes.reduce((s,x)=>s+x[1],0)/2, k=1; for(const [q,w] of votes){ k=q; half-=w; if(half<=0) break; } k=Math.max(-8,Math.min(8,k));
+      const pad=size, mid=new Float32Array(len+2*pad); let side=new Float32Array(len+2*pad); for(let i=0;i<side.length;i++){ const p=a-pad+i; if(p>=0&&p<n){ side[i]=(l[p]-place.even*r[p])/2; mid[i]=(l[p]+place.even*r[p])/2-k*side[i]; } }
+      if(place.room>1e-6) side=withoutRoom(side,mid,place.room,sr);
+      for(let i=0;i<len;i++){ const s=side[pad+i]*edge(i); ad[0][a+i]=s*(k+1); ad[1][a+i]=s*(k-1)/place.even; } }
+    return {ad,lead:ch.map((x,q)=>x.map((v,i)=>v-ad[q][i]))}; }
+
   // ---------- the name of an export ----------
   // Artist - Title (Part) | Vibe Vibe | BPM BPM. Nothing is filled in for him: a field he has not given stops the name.
   const tidy=s=>String(s||'').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+/,'').trim();
@@ -465,5 +529,5 @@
     let head=tidy(n.artist)+' - '+tidy(n.title); while(size(head+tail)>240) head=[...head].slice(0,-1).join('').trimEnd();     // a Mac's limit is 255 bytes
     return head+tail; }
 
-  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch, chopsOf, renderFlip, keyShift, ideas, sayIdea } };
+  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch, chopsOf, renderFlip, keyShift, ideas, sayIdea, findAdlibs, splitAdlibs } };
 })(typeof globalThis!=='undefined'?globalThis:window);
