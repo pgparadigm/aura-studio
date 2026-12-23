@@ -1280,6 +1280,18 @@
     </div>
   </div>
 
+  <!-- Asked before audio leaves with a Demo Only sample in it (demoOk in app.js) -->
+  <div class="modal" id="demoAsk" hidden>
+    <div class="modalcard" role="alertdialog" aria-modal="true" aria-labelledby="demoTitle" aria-describedby="demoSay">
+      <h3 id="demoTitle">A Demo Only sample is in this track</h3>
+      <p class="modalsay" id="demoSay"></p>
+      <div class="modalbtns">
+        <button class="ghost" id="demoBack" type="button">Go back</button>
+        <button id="demoGo" type="button">Export it as a demo</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Recent projects drawer — replaces the numbered window.prompt list -->
   <div class="modal" id="recentdlg" hidden>
     <div class="modalcard wide" role="dialog" aria-modal="true" aria-labelledby="recentTitle">

@@ -282,6 +282,16 @@ test('a Demo Only loop he can hear stands in the way of confirming his rights; M
   await retag(T, 'licensed'); r = await rights(T); assert.ok(r.says.includes('Needs your permission: ' + LOOP), r.says); assert.equal(r.may, true, 'a licensed loop cannot be confirmed'); await p.evaluate(() => document.getElementById('rightsConfirm').click()); assert.match((await rights(T)).says, /Confirmed\./);
   await retag(T, 'demo'); r = await rights(T); assert.equal(r.may, false); assert.doesNotMatch(r.says, /Confirmed\./, 'confirmed for a licence that is no longer claimed'); await retag(T, 'mine'); assert.equal((await rights(T)).may, true);
 });
+// The break: someone else's sample leaving in his track, by either way out, without a word.
+test('nothing leaves with a Demo Only sample in it until he says yes, and Mine is never asked about', async T => {
+  const p = T.page, files = []; p.on('download', d => files.push(d.suggestedFilename())); await placeLoop(T, true); const all = () => p.evaluate(() => document.getElementById('exportAll').click()), one = () => p.locator('#exportX').click();
+  for (const go of [one, all]) { await go(); await p.locator('#demoAsk').waitFor(); assert.ok((await T.say('#demoAsk')).includes(LOOP)); await p.locator('#demoBack').click(); await p.locator('#demoAsk').waitFor({ state: 'hidden' }); await p.waitForTimeout(700); assert.deepEqual(files, [], 'it left after he went back'); assert.doesNotMatch(await p.locator('#export').textContent(), /Saved|Rendering/); }
+  await one(); await p.keyboard.press('Escape'); assert.equal(await T.sees('#demoAsk'), false); await p.waitForTimeout(500); assert.deepEqual(files, []); assert.ok((await saved(T, async () => { await one(); await p.locator('#demoGo').click(); })).bytes.length > 1e6);
+  // The complete project says so too, in the file that goes with it.
+  const [paper] = await Promise.all([p.waitForEvent('download', { predicate: d => /RIGHTS\.json$/.test(d.suggestedFilename()), timeout: 30000 }), (async () => { await all(); await p.locator('#demoGo').click(); })()]), told = JSON.parse(fs.readFileSync(await paper.path())).assets.find(a => a.id === 'ref');
+  assert.deepEqual([told.category, told.included, told.releaseStatus], ['demo-only', true, 'blocked']); await p.waitForFunction(() => !document.getElementById('exportAll').disabled && !document.getElementById('export').classList.contains('disabled')); await retag(T, 'mine'); await saved(T, one); assert.equal(await T.sees('#demoAsk'), false); await p.waitForFunction(() => !document.getElementById('export').classList.contains('disabled'));
+  await retag(T, 'demo'); await p.evaluate(() => document.getElementById('refInclude').click()); await saved(T, one); assert.equal(await T.sees('#demoAsk'), false, 'it asks about a loop that is muted');
+});
 
 // ---------- saving ----------
 // The largest difference between a file and what it should be, sample for sample from the first: one sample late is already a large one.

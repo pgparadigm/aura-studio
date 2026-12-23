@@ -5314,7 +5314,8 @@
     });
 
     var ex = document.getElementById('exportAll');
-    if (ex) ex.addEventListener('click', function () {
+    if (ex) ex.addEventListener('click', async function () {
+      if (!await demoOk()) return;
       ex.disabled = true;
       var was = ex.textContent; ex.textContent = 'Writing the files…';
       // rc.18 (2026-12-14): this button is hidden in every layout, so its label said nothing to anyone. Writing takes a
@@ -10832,6 +10833,15 @@
     if(e.shiftKey&&document.activeElement===first){ e.preventDefault(); last.focus(); }
     else if(!e.shiftKey&&document.activeElement===last){ e.preventDefault(); first.focus(); }
   }
+  // Before the track leaves as sound with a Demo Only sample in it, the singer is told and asked. True means go on. Both ways
+  // out (Export, Export the complete project) pass here; with nothing Demo Only in the track it says yes at once.
+  let demoOpen=null;
+  function demoOk(){ const names=rightsReport().demoOnly.map(a=>a.name); if(!names.length) return Promise.resolve(true); if(demoOpen) return Promise.resolve(false);
+    return new Promise(resolve=>{ const d=document.getElementById('demoAsk'), go=document.getElementById('demoGo'), back=document.getElementById('demoBack'), prev=document.activeElement;
+      document.getElementById('demoSay').textContent='\u201c'+names.join('\u201d, \u201c')+'\u201d '+(names.length>1?'are':'is')+' tagged Demo Only: fine in a demo, not in a release. If the recording is yours, or you have a licence for it, say so in \u201cSample a song\u201d.';
+      const close=v=>{ demoOpen=null; d.hidden=true; document.removeEventListener('keydown',onKey,true); go.onclick=back.onclick=null; refocus(prev); resolve(v); };
+      const onKey=e=>{ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(false); } else if(e.key==='Tab') trapTab(d,e); };
+      demoOpen=close; go.onclick=()=>close(true); back.onclick=()=>close(false); document.addEventListener('keydown',onKey,true); d.hidden=false; back.focus(); }); }
   // Resolves with a sanitized name, or null if cancelled. Focus is trapped and restored.
   function askName(title,dflt,okLabel){
     return new Promise(resolve=>{
@@ -11049,7 +11059,7 @@
   bassStyleEl.addEventListener('change',()=>{ bassStyle=bassStyleEl.value; ensureCtx(); playBass(ac,liveBus.bass,midiToFreq(chordRootMidi(0)-24),now()+.02,.5,bassStyle); autosave(); });
   autoFillEl.addEventListener('change',autosave);
   document.getElementById('share').addEventListener('click',shareLink);
-  exportBtn.addEventListener('click',async e=>{ const b=e.currentTarget; btnText(b,'Rendering…'); b.classList.add('disabled'); try{ await exportAs(); btnText(b,'✓ Saved'); }catch(err){ btnText(b,'Export failed'); console.error(err);} setTimeout(()=>{ b.classList.remove('disabled'); updateExportLabel(); },1500); });
+  exportBtn.addEventListener('click',async e=>{ const b=e.currentTarget; if(!await demoOk()) return; btnText(b,'Rendering…'); b.classList.add('disabled'); try{ await exportAs(); btnText(b,'✓ Saved'); }catch(err){ btnText(b,'Export failed'); console.error(err);} setTimeout(()=>{ b.classList.remove('disabled'); updateExportLabel(); },1500); });
   // The play mode has one truth, `mode`, and both of its controls are drawn from it: Loop | Song and the dashboard's
   // Loop button. Loop | Song used to repaint only itself, so the Loop button kept showing the old state (rc.11).
   function paintModeControls(){

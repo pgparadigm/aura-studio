@@ -951,6 +951,7 @@
     border:1px solid rgba(201,192,209,.2);border-radius:9px;padding:10px 12px;min-height:44px;width:100%}
   .modalcard input[type=text]:focus{outline:2px solid var(--violet-400);outline-offset:1px}
   .modalerr{min-height:16px;font-size:12px;line-height:16px;color:var(--rec)}
+  .modalsay{margin:0;font:400 14px/1.5 var(--font-ui);color:var(--silver-300)}
   .modalbtns{display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-1)}
   .modalbtns button{min-height:44px;padding:0 16px}
   .modalbtns button.wide{width:100%;justify-content:center}
