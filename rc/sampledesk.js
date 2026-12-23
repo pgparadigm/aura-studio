@@ -488,7 +488,7 @@
       if(loud(a-1)){ let low=Math.max(0,a-wide), f=low; for(;f<=b&&all[f]<all[low]+4;f++) if(all[f]<all[low]) low=f; if(f>b) continue; a=low; }
       if(loud(b+1)){ let low=Math.min(total-1,b+wide), f=low; for(;f>=a&&all[f]<all[low]+4;f--) if(all[f]<all[low]) low=f; if(f<a) continue; b=low; }
       const level=top2(a,b,all), under=lead((a+b)>>1)-level; while(a<b&&all[a]<level-26) a++; while(b>a&&all[b]<level-26) b--;
-      if(b-a>=secs(.12)&&under>=5&&under<=25) clips.push({from:at(a),to:at(b),how:'gap',db:-under,conf:Math.min(1,.4+(under-5)*.05)}); }
+      if(b-a>=secs(.12)&&under>=5&&under<=25) clips.push({from:at(a),to:at(b),how:'gap',db:-under,conf:Math.max(.2,.9-Math.abs(under-9)*.06)}); }
     // Off to one side: more at the sides, at some pitch, than the lead and the room around it would put there. A room scatters every pitch
     // its own way; one singer off to the side leans the same way at all of them. Short of that, only far more than any room does will count.
     if(ch.length>1){ const h=size/2, first=4, scale=2/(size*size*.375), room=roomOf(mid,side,size,hop), held=new Float64Array(h), fade=10**(-4/fps), extra=new Float64Array(total), far=new Float64Array(total), lean=new Float64Array(total), votes=new Float64Array(total);
@@ -503,7 +503,7 @@
   function withoutRoom(side,lead,room,sr){
     const size=2048, hop=512, h=size/2, held=new Float64Array(h+1), fade=10**(-4*hop/sr);
     return pieces([side,lead],size,hop,side.length,a=>a,(re,im)=>{ for(let k=0;k<=h;k++){ const j=(size-k)%size, a=(re[k]+re[j])/2, b=(im[k]-im[j])/2, c=(im[k]+im[j])/2, d=(re[j]-re[k])/2;
-      held[k]=Math.max(c*c+d*d,held[k]*fade); const own=a*a+b*b, g=Math.max(0,1-1.5*room*held[k]/(own+1e-20)); re[k]=a*g; im[k]=b*g; re[j]=re[k]; im[j]=-im[k]; } })[0]; }
+      held[k]=Math.max(c*c+d*d,held[k]*fade); const own=a*a+b*b, g=Math.max(0,1-2.5*room*held[k]/(own+1e-20)); re[k]=a*g; im[k]=b*g; re[j]=re[k]; im[j]=-im[k]; } })[0]; }
   // The voice in two: what is in the clips, and the rest. In a gap everything belongs to the clip. Over the lead, left minus right leaves
   // nothing of what stands in the middle; what remains is put back where the ad-lib stood, and taken off the lead.
   function splitAdlibs(ch,sr,clips){

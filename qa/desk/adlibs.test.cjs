@@ -38,3 +38,8 @@ test('in a room, the echo of the lead is taken out of the ad-libs too', () => {
   const clean = [7, 3, 5].flatMap(seed => { const s = small({ seed, room: 0.06 }), { ad } = P.splitAdlibs(s.parts.vocals, s.sr, s.adlibs); return s.adlibs.filter(a => a.how === 'side').map(a => { const [x, y] = span(s, a); let t = 0, e = 0; for (const c of [0, 1]) for (let i = x + 900; i < y - 900; i++) { t += s.parts.adlibs[c][i] ** 2; e += (ad[c][i] - s.parts.adlibs[c][i]) ** 2; } return 10 * Math.log10(t / e); }); });
   assert.ok(Math.min(...clean) > 7 && clean.reduce((a, b) => a + b) / clean.length > 9, 'the ad-lib stands above the rest by ' + clean.map(x => x.toFixed(1)).join(', ') + ' dB');
 });
+// The break: an echo or a breath, far under the lead, shown to him as surely as a real answer.
+test('it is surer of an answer than of something barely there', () => {
+  const s = small(), quiet = s.parts.lead.map((c, k) => c.map((v, i) => v + 0.33 * s.parts.adlibs[k][i])), sure = P.findAdlibs(s.parts.vocals, s.sr).filter(c => c.how === 'gap').map(c => c.conf), faint = P.findAdlibs(quiet, s.sr).filter(c => c.how === 'gap').map(c => c.conf);
+  assert.ok(sure.length === 3 && sure.every(c => c >= 0.6), sure.join()); assert.ok(faint.length === 3 && faint.every(c => c < 0.5), faint.join());
+});
