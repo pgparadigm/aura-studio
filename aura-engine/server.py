@@ -47,6 +47,7 @@ import traceback
 import urllib.request
 import uuid
 
+sys.dont_write_bytecode = True          # nothing of its own is written into Aura's folder
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORKER = os.path.join(HERE, "worker.py")
 VERSION = "0.1.0"

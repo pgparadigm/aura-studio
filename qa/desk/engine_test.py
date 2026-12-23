@@ -348,6 +348,16 @@ class LeavesNothing(unittest.TestCase):
             e.p.wait(8)
             self.assertFalse(os.path.exists(e.jobs))
 
+    # The break: Python's own working files written into Aura's folder, there to be published with the app one day.
+    def test_auras_own_folder_is_left_as_it_was(self):
+        with tempfile.TemporaryDirectory() as d:
+            own = os.path.join(d, "backends")
+            shutil.copytree(STANDINS, own, ignore=shutil.ignore_patterns("__pycache__"))
+            before = sorted(os.listdir(own))
+            with Engine(backends=own, env={"PYTHONDONTWRITEBYTECODE": ""}) as e:    # a developer's shell may hide this fault
+                e.wait(e.start_job("echo")["id"])
+            self.assertEqual(sorted(os.listdir(own)), before)
+
 
 class Starts(unittest.TestCase):
     """A stand-in for macOS's `open`, first on the PATH, writes down what it was asked to open."""

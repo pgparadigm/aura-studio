@@ -20,6 +20,9 @@ import threading
 import traceback
 
 
+sys.dont_write_bytecode = True          # nothing of its own is written into Aura's folder
+
+
 class Job:
     """What a backend sees: the job's folder, and somewhere to put its progress, its words and its stems."""
 
