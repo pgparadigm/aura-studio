@@ -3545,7 +3545,8 @@
           : 'Nothing to fix that Aura can measure.'); }
     add('rights','Rights & Sources',
       !rr.canConfirm ? 'blocked' : (rr.confirmed ? 'complete' : 'needs review'),
-      !rr.canConfirm ? 'A source with an unknown origin is included. Aura cannot confirm around it.'
+      rr.demoOnly.length ? 'A Demo Only sample is in your track: ' + rr.demoOnly.map(a => a.name).join(', ') + '. It is not cleared for a release.'
+        : !rr.canConfirm ? 'A source with an unknown origin is included. Aura cannot confirm around it.'
         : rr.confirmed ? 'You have confirmed you have permission for everything included.'
         : 'Not confirmed yet.');
     add('export','Export',
@@ -3623,8 +3624,11 @@
     'licensed':      { label:'Licensed by you',       release:'declared',note:'You declared a licence for this.' },
     'public-domain': { label:'Public domain',         release:'declared',note:'You declared this as public domain.' },
     'external':      { label:'Made in another tool',  release:'declared',note:'Generated elsewhere. Its terms are that tool’s, not Aura’s.' },
+    'demo-only':     { label:'Demo Only',             release:'blocked', note:'Someone else’s recording. Fine to try out; not cleared for a release.' },
     'unknown':       { label:'Unknown',               release:'blocked', note:'Aura does not know where this came from.' },
   };
+
+  const LOOP_KIND = { mine:'user-import', licensed:'licensed', demo:'demo-only' };
 
   // Assets are recorded as they are created, not reconstructed at export time — reconstructing
   // provenance after the fact is exactly the thing that cannot be done accurately.
@@ -3679,7 +3683,8 @@
     VOX.forEach(v => { if (voxHas(v.id)) auto.push({ id: v.id === 'vocals' ? 'user-vox' : 'user-vox-' + v.id, kind:'user-recording',
       name: v.id === 'vocals' ? 'Your vocal take' : 'Your ' + v.name + ' take', included:true, transforms:[] }); });   // rc.12: each vocal track
     // The imported reference, if there is one. Its inclusion follows the actual mute state.
-    if (smp.buf) auto.push({ id:'ref', kind: sampleIncluded ? 'user-import' : 'reference',
+    // A loop from Sample a song says whose recording it is, whether it is heard or not.
+    if (smp.buf) auto.push({ id:'ref', kind: smp.loop ? LOOP_KIND[smp.loop.tag] : sampleIncluded ? 'user-import' : 'reference',
                              name: smp.name || 'Imported recording',
                              included: !(mix.sample && mix.sample.mute), transforms:[] });
 
@@ -3707,14 +3712,15 @@
     const included = all.filter(a => a.included);
     const excluded = all.filter(a => !a.included);
     const needsPermission = included.filter(a => effRelease(a) === 'declared');
-    const unknown = included.filter(a => effRelease(a) === 'blocked');
+    const isDemo = a => { for (let c = a, seen = {}; c && !seen[c.id]; c = byId[c.derivedFrom]) { seen[c.id] = 1; if (c.kind === 'demo-only') return true; } return false; };
+    const blocked = included.filter(a => effRelease(a) === 'blocked'), demoOnly = blocked.filter(isDemo), unknown = blocked.filter(a => !isDemo(a));
     return {
       assets: all, included: included, excluded: excluded,
       auraMade: included.filter(a => /^aura-/.test(a.kind)),
       userMade: included.filter(a => a.kind === 'user-recording'),
-      needsPermission: needsPermission, unknown: unknown,
-      canConfirm: unknown.length === 0,
-      confirmed: provenance.confirmed,
+      needsPermission: needsPermission, unknown: unknown, demoOnly: demoOnly,
+      canConfirm: blocked.length === 0,
+      confirmed: provenance.confirmed && blocked.length === 0,
     };
   }
 
@@ -3733,7 +3739,7 @@
       format:'aura-rights-manifest', version:1,
       projectId: projMeta.id || '', projectName: projName,
       auraVersion: APP_VERSION, generatedAt: new Date().toISOString(),
-      confirmed: provenance.confirmed, confirmedAt: provenance.confirmedAt,
+      confirmed: r.confirmed, confirmedAt: r.confirmed ? provenance.confirmedAt : '',
       statement:
         'This manifest records what went into this project, as Aura observed it. It is not legal ' +
         'advice, it is not proof of ownership, and it does not clear anything for release. Aura ' +
@@ -5237,11 +5243,14 @@
       r.needsPermission.forEach(function (a) {
         lines.push('Needs your permission: ' + a.name + (a.rightsNote ? ': ' + a.rightsNote : '')); });
       r.excluded.forEach(function (a) { lines.push('Left out of the export: ' + a.name); });
+      r.demoOnly.forEach(function (a) { lines.push('Demo Only, and in your track: ' + a.name); });
       r.unknown.forEach(function (a) { lines.push('Unknown origin, and included: ' + a.name); });
       craftList(out, lines.length ? lines : ['Nothing in this project yet.']);
-      if (!r.canConfirm) out.appendChild(craftEl('p','refhint',
+      if (r.demoOnly.length) out.appendChild(craftEl('p','refhint',
+        'A Demo Only sample is fine in a demo, not in a release. Mute it, or say whose recording it is in “Sample a song”.'));
+      if (r.unknown.length) out.appendChild(craftEl('p','refhint',
         'Aura cannot confirm around a source it does not recognise. Exclude it, or say where it came from.'));
-      else if (r.confirmed) out.appendChild(craftEl('p','refhint','Confirmed. That is your statement, not Aura’s.'));
+      if (r.confirmed) out.appendChild(craftEl('p','refhint','Confirmed. That is your statement, not Aura’s.'));
       acts.hidden = !r.canConfirm || r.confirmed;
     });
     var rc = document.getElementById('rightsConfirm');
@@ -11695,7 +11704,7 @@
   function includeSample(on){
     mix.sample.mute=on?0:1;
     sampleIncluded=!mix.sample.mute;      // the singer asked for it, in so many words
-    if(smp.loop&&sampleLoop) sampleLoop.on=on?1:0;
+    if(smp.loop&&sampleLoop){ sampleLoop.on=on?1:0; provenance.confirmed=false; }      // a source heard now that was not when he confirmed
     // Kept as the track, the song plays at its own speed; the project takes its tempo so Aura's parts line up
     // (Philip, 2026-11-03). The tempo control holds whole BPM, so it is the nearest one; the song itself is untouched.
     // A loop from Sample a song follows the project's tempo instead, so it leaves the tempo alone.

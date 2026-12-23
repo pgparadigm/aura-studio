@@ -271,6 +271,17 @@ test('every song is Demo Only until he says otherwise, and its loop carries what
   await split(T, 'the drums'); assert.deepEqual(await pressed(), ['Demo Only']); await p.locator('#dkFlipGo').click(); await p.locator('#dkIn').click(); await tag('demo'); await p.locator('#dkCard [data-tag="mine"]').click(); assert.deepEqual(await pressed(), ['Mine']); await tag('mine');
   await p.locator('#dkIn').click(); await tag('mine'); const other = path.join(T.tmp, 'Lio - Day Train.wav'); fs.copyFileSync(T.file, other); await p.locator('#dkFile').setInputFiles(other); await p.locator('#dkCard .dkname', { hasText: 'Day Train' }).waitFor(); assert.deepEqual(await pressed(), ['Demo Only']); await tag('mine');
 });
+// Rights and Sources, asked the way he asks it: what it lists, and whether it lets him confirm.
+const rights = async T => { const p = T.page; await p.evaluate(() => document.getElementById('rightsRun').click()); return p.evaluate(() => ({ says: document.getElementById('rightsOut').innerText, may: !document.getElementById('rightsActs').hidden })); };
+const LOOP = 'Mara Vell \u2013 Night Bus (Melody loop)', retag = async (T, t) => { await T.page.locator('#pathSample').evaluate(b => b.click()); await T.page.locator('#dkCard [data-tag="' + t + '"]').click(); await T.page.locator('#dkClose').click(); };
+// The break: Aura letting him confirm he may release a record that has someone else's sample in it, or still calling it confirmed.
+test('a Demo Only loop he can hear stands in the way of confirming his rights; Mine and Licensed do not', async T => {
+  const p = T.page; await placeLoop(T, false); let r = await rights(T); assert.ok(r.says.includes('Left out of the export: ' + LOOP), r.says); assert.equal(r.may, true); await p.evaluate(() => document.getElementById('rightsConfirm').click()); assert.match((await rights(T)).says, /Confirmed\./);
+  await p.evaluate(() => document.getElementById('refInclude').click()); r = await rights(T); assert.ok(r.says.includes('Demo Only, and in your track: ' + LOOP), r.says); assert.equal(r.may, false); assert.doesNotMatch(r.says, /Confirmed\./);
+  assert.match(await p.evaluate(() => { document.getElementById('finishRun').click(); return document.getElementById('finishOut').innerText; }), /A Demo Only sample is in your track/, 'Finish gives another reason');
+  await retag(T, 'licensed'); r = await rights(T); assert.ok(r.says.includes('Needs your permission: ' + LOOP), r.says); assert.equal(r.may, true, 'a licensed loop cannot be confirmed'); await p.evaluate(() => document.getElementById('rightsConfirm').click()); assert.match((await rights(T)).says, /Confirmed\./);
+  await retag(T, 'demo'); r = await rights(T); assert.equal(r.may, false); assert.doesNotMatch(r.says, /Confirmed\./, 'confirmed for a licence that is no longer claimed'); await retag(T, 'mine'); assert.equal((await rights(T)).may, true);
+});
 
 // ---------- saving ----------
 // The largest difference between a file and what it should be, sample for sample from the first: one sample late is already a large one.
