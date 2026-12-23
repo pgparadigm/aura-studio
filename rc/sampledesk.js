@@ -529,6 +529,7 @@
     let head=tidy(n.artist)+' - '+tidy(n.title); while(size(head+tail)>240) head=[...head].slice(0,-1).join('').trimEnd();     // a Mac's limit is 255 bytes
     return head+tail; }
 
+  const TAGS={mine:'Mine',licensed:'Licensed',demo:'Demo Only'};       // what he says about a recording; Demo Only until he says otherwise
   // ---------- what stays in this browser ----------
   // The loops he put in his songs, by id, and the parts he ticked of the latest song. Both in this browser's own store, sent nowhere.
   let shelf=null;
@@ -762,7 +763,7 @@
     async function into(sure){
       const there=api.holds(); show(swap,false); if(there&&!sure){ swapSay.textContent='That lane already holds '+there+'. It holds one thing at a time.'; return show(swap,true); }
       flipSay.textContent='Making the loop\u2026'; const on=song; try{ const r=await sound(flip); if(song!==on) return; flipSay.textContent=''; const drums=flip.parts.length===1&&flip.parts[0]==='drums', k=((song.key+(drums?0:flip.semis))%12+12)%12;
-        api.place({ch:r.ch,loop:r.loop,sr:song.sr,bars:r.bars,bpm:r.bpm,name:loopName(),key:k,mode:song.mode,setTempo:fit.value==='own'}); drawTable(); show(placed,true); }
+        song.made.add(api.place({tag:song.tag,ch:r.ch,loop:r.loop,sr:song.sr,bars:r.bars,bpm:r.bpm,name:loopName(),key:k,mode:song.mode,setTempo:fit.value==='own'})); drawTable(); show(placed,true); }
       catch(e){ console.error(e); flipSay.textContent='Aura could not make that loop. Your song has not changed.'; } }
 
     api.body.append(bring,card,want,without,work,hearing,flipping,saving);
@@ -781,10 +782,12 @@
         if(buf.duration>600) return say(file.name+' is longer than ten minutes. The desk takes one song at a time, up to ten minutes.');
         const ch=Array.from({length:Math.min(2,buf.numberOfChannels)},(x,i)=>buf.getChannelData(i)), n=parseFile(file.name), guess=api.guess(buf);
         await paint(); if(mine!==opening) return;
-        clear(); song={name:file.name,artist:n.artist||(named?named.artist:''),title:n.title||(named?named.title:''),buf,ch,sr:buf.sampleRate,dur:buf.duration,g:listen(ch,buf.sampleRate,guess.bpm),key:guess.key.key,mode:guess.key.mode,sure:{},alt:guess.key.alt};
+        clear(); song={name:file.name,artist:n.artist||(named?named.artist:''),title:n.title||(named?named.title:''),buf,ch,sr:buf.sampleRate,dur:buf.duration,g:listen(ch,buf.sampleRate,guess.bpm),key:guess.key.key,mode:guess.key.mode,sure:{},alt:guess.key.alt,tag:'demo',made:new Set()};
         song.sure={bpm:howSure(song.g.conf),key:guess.key.alt?'close call, could be '+KEYS[guess.key.alt.key]+' '+guess.key.alt.mode:howSure(guess.key.conf)}; say(''); drawCard(); }
       catch(e){ if(mine!==opening) return; const why=await api.whyNot(file,e).catch(()=>null); say(why&&why.message||'Aura could not read '+file.name+' in this browser. Try a WAV or an MP3 of it.'); } }
     // What was read in it, each with how sure Aura is, and each his to correct.
+    // One recording, one tag: a loop of it that is already in the song changes with it.
+    function tag(t){ song.tag=t; const l=api.loop(); if(l&&song.made.has(l.id)) api.tag(t); drawCard(); const b=card.querySelector('[data-tag="'+t+'"]'); if(b) b.focus(); }
     function drawCard(){
       const g=song.g, tempo=el('input',{id:'dkBpm',type:'number',min:'40',max:'220',step:'0.1',value:String(Math.round(g.bpm*10)/10),'aria-label':'Tempo in BPM',on:{change:()=>{ const v=+tempo.value; if(!(v>=40&&v<=220)){ tempo.value=String(Math.round(song.g.bpm*10)/10); return; } song.g=listen(song.ch,song.sr,v); song.sure.bpm='yours'; drawCard(); }}});
       const key=el('select',{id:'dkKey','aria-label':'Key',on:{change:()=>{ song.key=parseInt(key.value,10); song.mode=/m$/.test(key.value)?'minor':'major'; song.sure.key='yours'; drawCard(); }}},['major','minor'].map(m=>KEYS.map((k,i)=>el('option',{value:i+(m==='minor'?'m':''),selected:i===song.key&&m===song.mode},k+' '+m))));
@@ -792,6 +795,7 @@
       const focus=document.activeElement&&document.activeElement.id; card.replaceChildren(el('div',{class:'dkrow dkname'},el('b',null,nameOf(song)),el('span',{class:'dksoft'},clock(Math.round(song.dur)))),
         el('div',{class:'dkfacts'},el('label',null,'Tempo ',tempo,' BPM ',el('span',{class:'dksoft'},song.sure.bpm)),el('label',null,'Key ',key,' ',el('span',{class:'dksoft'},song.sure.key)),
           el('span',null,'Bar 1 at ',el('span',{id:'dkOne'},clock(g.beats[g.one]||0)),' ',button('dkOneSooner','A beat sooner',move(-1)),button('dkOneLater','A beat later',move(1)))),
+        el('div',{class:'dkrow',id:'dkTag',role:'group','aria-label':'Whose recording is it?'},el('span',{class:'dksoft'},'Whose recording is it?'),Object.keys(TAGS).map(t=>el('button',{type:'button',class:'createopt','aria-pressed':String(song.tag===t),data:{tag:t},on:{click:()=>tag(t)}},TAGS[t]))),
         waiting.length?el('div',{class:'dkrow',id:'dkLine'},el('span',{class:'dksoft'},waiting.length+' more in line: '+waiting.map(f=>nameOf(parseFile(f.name))).join(', ')),button('dkNext','Next song',next)):'');
       show(card,true); show(want,true); drawWant(); if(focus&&/^dk(Bpm|Key|One)/.test(focus)){ const again=document.getElementById(focus); if(again) again.focus(); } }
 

@@ -264,6 +264,13 @@ test('the song file keeps the loop by its name and id, never its sound; another 
   const a = path.join(T.tmp, 'plain.aura'), b = path.join(T.tmp, 'loop.aura'); fs.writeFileSync(a, plain.bytes); fs.writeFileSync(b, f.bytes); await p.locator('#auraFile').setInputFiles(a); await on(false); await p.locator('#auraFile').setInputFiles(b); assert.equal((await on(true)).muted, false);
   const c2 = await T.ctx.browser().newContext(), q = await c2.newPage(); await q.goto(T.base); await q.locator('#auraFile').setInputFiles(b); await q.locator('#toast', { hasText: 'is not in this browser' }).waitFor(); assert.match(await q.locator('#toast').innerText(), /Night Bus/); assert.equal(await q.locator('.sa-lane[data-lane="atmosphere"] .sa-clip').count(), 0); await c2.close();
 });
+// ---------- whose it is ----------
+// The break: a loop from someone else's record that calls itself his, or a second song that takes over the first one's tag.
+test('every song is Demo Only until he says otherwise, and its loop carries what he said', async T => {
+  const p = T.page, tag = async want => { for (let i = 0; i < 30; i++) { if (await p.evaluate(() => (JSON.parse(localStorage.getItem('aura-studio-v6')).lp || {}).tag) === want) return; await p.waitForTimeout(60); } assert.fail('the loop does not say ' + want); }, pressed = () => p.locator('#dkCard [data-tag][aria-pressed="true"]').allInnerTexts();
+  await split(T, 'the drums'); assert.deepEqual(await pressed(), ['Demo Only']); await p.locator('#dkFlipGo').click(); await p.locator('#dkIn').click(); await tag('demo'); await p.locator('#dkCard [data-tag="mine"]').click(); assert.deepEqual(await pressed(), ['Mine']); await tag('mine');
+  await p.locator('#dkIn').click(); await tag('mine'); const other = path.join(T.tmp, 'Lio - Day Train.wav'); fs.copyFileSync(T.file, other); await p.locator('#dkFile').setInputFiles(other); await p.locator('#dkCard .dkname', { hasText: 'Day Train' }).waitFor(); assert.deepEqual(await pressed(), ['Demo Only']); await tag('mine');
+});
 
 // ---------- saving ----------
 // The largest difference between a file and what it should be, sample for sample from the first: one sample late is already a large one.

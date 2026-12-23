@@ -5486,7 +5486,7 @@
       unload:()=>{ cancelImportJob(); if(urlFetchCtl) urlFetchCtl.abort(); },
       // the lane holds one thing; what a loop would push out is named, and he is asked. A muted reference is not in his song, so it is not asked about
       holds:()=>beat?'the beat this song is built on, '+beat.name:smp.buf&&!smp.loop&&sampleIncluded?smp.name:'',
-      place:f=>{ if(playing) stop(); placeLoop(f); }, include:()=>{ if(smp.loop){ if(playing) stop(); includeSample(true); closeSampleDesk(); } }, close:closeSampleDesk,
+      place:f=>{ if(playing) stop(); return placeLoop(f); }, loop:()=>sampleLoop, tag:tagLoop, include:()=>{ if(smp.loop){ if(playing) stop(); includeSample(true); closeSampleDesk(); } }, close:closeSampleDesk,
       bpm:()=>+bpmEl.value, key:()=>({key:keyRoot,mode:keyMode}),
       wav24:encodeWav24, mp3:mp3Ok()?b=>encodeMp3(b,320):null, zip:storedZip, download:downloadFile });
     w.classList.add('on'); setWelcomeInert(true); const card=w.querySelector('.dkcard'); card.setAttribute('tabindex','-1'); card.focus(); desk.opened(); }
@@ -11753,7 +11753,8 @@
     oneCheckpoint(()=>{ beat=null; sampleLoop=l; if(f.setTempo&&+bpmEl.value!==f.bpm){ bpmEl.value=String(f.bpm); bpmVal.textContent=String(f.bpm); } laneLoop(l,f); });
     D.loops.put(l.id,{ch:f.ch,sr:f.sr,loop:f.loop}).catch(e=>{ console.warn('Aura: the loop was not kept', e); toast('Your loop is in the song, but this browser would not keep its sound. Export before you close the page.',9000); });
     smpStatus(l.name+': a loop of '+l.bars+(l.bars===1?' bar':' bars')+' at '+l.bpm+' BPM. It is muted until you include it.'); inspectContext(); showAudioTab(true);
-    if(!classicGuided() && !(DASH_PHONE&&DASH_PHONE.matches) && document.getElementById('studioEdHost')) setStudioEditor('ref'); }      // where Studio shows an import's own card
+    if(!classicGuided() && !(DASH_PHONE&&DASH_PHONE.matches) && document.getElementById('studioEdHost')) setStudioEditor('ref');      // where Studio shows an import's own card
+    return l.id; }
   function laneLoop(l,f){
     cancelImportJob(); abExit(); refStopSrc(); refPos=0; stopSample();
     const buf=new AudioBuffer({numberOfChannels:f.ch.length,length:f.ch[0].length,sampleRate:f.sr}); f.ch.forEach((c,i)=>buf.copyToChannel(c,i));
@@ -11762,6 +11763,8 @@
     const half=document.getElementById('smpHalf'); if(half) half.checked=false;
     loopChoice(l); voc.mode='full'; voc.buf=null; voc.ready=false; clearRebuild(); vocPaint(); refSectHistReset(); renderRefCard(); sampleControls(); drawWave(); refreshSmpRate(); buildRemixPlan(); refreshImportList(); syncBalance(); paintRefTab();
     try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); } }
+  // Whose recording it is, in the singer's word. A confirmation of rights given before the word changed no longer holds.
+  function tagLoop(t){ if(!sampleLoop||sampleLoop.tag===t) return; sampleLoop.tag=loopOf({...sampleLoop,tag:t}).tag; provenance.confirmed=false; autosave(); }
   // In the track or not, as the singer left it. The loop is the song's own, so its choice is saved with the song.
   function loopChoice(l){ sampleIncluded=!!l.on; impMuteOwner=null; mix.sample.mute=l.on?0:1; applyGroupLive('sample'); syncMixerUI(); }
   // The loop a song asks for is the one on the lane: found again in this browser after a reload, an undo, or when a song is opened.
