@@ -277,6 +277,14 @@ test('after a reload the desk shows the loop in his song: he can say whose it is
   await p.locator('#dkMine [data-tag="licensed"]').click(); await now('licensed 1'); await p.locator('#dkMineOn').click(); await now('licensed 0'); assert.equal((await lane(T)).muted, true); await p.locator('#dkMineOn').click(); await now('licensed 1');
   await p.locator('#dkMineOut').click(); await now('none'); assert.equal((await lane(T)).clip, false); assert.equal(await T.sees('#dkMine'), false); await p.locator('#dkClose').click(); await p.locator('#pathSample').evaluate(b => b.click()); assert.equal(await T.sees('#dkMine'), false);
 });
+// Where in the song the loop on the lane begins: its first second, read back from where it is kept, held against the melody around `near`.
+const cameFrom = async (T, near) => { const x = await T.page.evaluate(async () => { const f = await window.AuraSampleDesk.loops.get(JSON.parse(localStorage.getItem('aura-studio-v6')).lp.id); return [...f.ch[0].subarray(0, 44100)]; }), p = T.made.parts.melody[0]; let best = { r: -1 };
+  for (let o = Math.round((near - 1) * 44100); o < (near + 1) * 44100; o += 4) { let a = 0, b = 1e-9, c = 1e-9; for (let i = 0; i < 44100; i += 16) { const v = p[o + i] || 0; a += x[i] * v; b += x[i] * x[i]; c += v * v; } const r = a / Math.sqrt(b * c); if (r > best.r) best = { r, at: o / 44100 }; } assert.ok(best.r > .9, 'the loop is not from there: ' + JSON.stringify(best)); return best.at; };
+// The break: a loop still cut on the old beat after he has corrected where bar 1 is.
+test('a corrected bar 1 moves the loop with it', async T => {
+  const p = T.page, M = T.made, beat = 60 / M.bpm, six = M.start + 20 * beat; await placeLoop(T, false); await p.locator('#pathSample').evaluate(b => b.click()); await p.locator('[data-slot="1"]').click(); await p.locator('#dkPieceDown').click(); await p.locator('[data-slot="2"]').click(); await p.locator('#dkPieceUp').click(); await p.locator('#dkIn').click(); await p.locator('#dkInclude').waitFor(); assert.ok(Math.abs(await cameFrom(T, six) - six) < .01);
+  await p.locator('#dkOneLater').click(); await p.locator('#dkIn').click(); await p.waitForTimeout(1200); const at = await cameFrom(T, six); assert.ok(Math.abs(at - six - beat) < .01, 'it still begins ' + ((at - six) / beat).toFixed(2) + ' beats after the old bar 6');
+});
 
 // ---------- whose it is ----------
 // The break: a loop from someone else's record that calls itself his, or a second song that takes over the first one's tag.

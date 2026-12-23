@@ -742,6 +742,11 @@
       else { const parts=picked.length?picked.slice():Object.keys(made()).slice(0,1), b=bestFor(parts,ask&&ask.loop&&ask.loop.bars||4); flip=fresh(parts,b.bar,b.bars,'bar'); }
       slot=0; drawTable(); }
     function change(to){ quiet(); show(placed,false); show(swap,false); Object.assign(flip,to); if('bar' in to||'bars' in to||'by' in to) flip.slots=pieces(flip).map((x,c)=>({c})); slot=Math.min(slot,flip.slots.length-1); drawTable(); }
+    // He corrected the tempo or where bar 1 is: what was worked out from the old count no longer holds, and the table is cut anew.
+    // His order stays while the pieces it names are still there.
+    function recount(){
+      ears={}; lastLoop=null; quiet(); ideaBox.replaceChildren(); if(!flip) return; const total=barCount(song.g), was=flip.bars; while(flip.bars>1&&flip.bars>total) flip.bars/=2; flip.bar=Math.max(1,Math.min(flip.bar,total-flip.bars+1));
+      const n=pieces(flip).length; if(flip.bars!==was||flip.by==='hit'||flip.slots.some(s=>s.c>=n)) flip.slots=pieces(flip).map((x,c)=>({c})); slot=Math.min(slot,flip.slots.length-1); show(placed,false); show(swap,false); if(!table.hidden) drawTable(); }
     const saySlot=s=>s.rest?'silence, '+s.rest+(s.rest===1?' beat':' beats'):'piece '+(s.c+1)+(s.rev?', backwards':'')+(s.semis?', pitch '+signed(s.semis):'');
     function drawTable(){
       const g=song.g, total=barCount(g), cut=pieces(flip), s=flip.slots[slot], n=flip.slots.length, set=to=>change({slots:flip.slots.map((x,i)=>i===slot?to:x)}), chip=(data,on,text,click)=>el('button',{type:'button',class:'createopt',data,'aria-pressed':String(on),on:{click}},text);
@@ -803,9 +808,9 @@
     // One recording, one tag: a loop of it that is already in the song changes with it, and so do pieces of it on the pads.
     function tag(t){ song.tag=t; api.tagPads(song.pads,t); const l=api.loop(); if(l&&song.made.has(l.id)) api.tag(t); drawCard(); drawMine(); }
     function drawCard(){
-      const g=song.g, tempo=el('input',{id:'dkBpm',type:'number',min:'40',max:'220',step:'0.1',value:String(Math.round(g.bpm*10)/10),'aria-label':'Tempo in BPM',on:{change:()=>{ const v=+tempo.value; if(!(v>=40&&v<=220)){ tempo.value=String(Math.round(song.g.bpm*10)/10); return; } song.g=listen(song.ch,song.sr,v); song.sure.bpm='yours'; drawCard(); }}});
-      const key=el('select',{id:'dkKey','aria-label':'Key',on:{change:()=>{ song.key=parseInt(key.value,10); song.mode=/m$/.test(key.value)?'minor':'major'; song.sure.key='yours'; drawCard(); }}},['major','minor'].map(m=>KEYS.map((k,i)=>el('option',{value:i+(m==='minor'?'m':''),selected:i===song.key&&m===song.mode},k+' '+m))));
-      const move=d=>()=>{ const to=g.one+d; if(to<0||to>=g.beats.length) return; g.one=to; song.sure.one='yours'; drawCard(); };
+      const g=song.g, tempo=el('input',{id:'dkBpm',type:'number',min:'40',max:'220',step:'0.1',value:String(Math.round(g.bpm*10)/10),'aria-label':'Tempo in BPM',on:{change:()=>{ const v=+tempo.value; if(!(v>=40&&v<=220)){ tempo.value=String(Math.round(song.g.bpm*10)/10); return; } song.g=listen(song.ch,song.sr,v); song.sure.bpm='yours'; recount(); drawCard(); }}});
+      const key=el('select',{id:'dkKey','aria-label':'Key',on:{change:()=>{ song.key=parseInt(key.value,10); song.mode=/m$/.test(key.value)?'minor':'major'; song.sure.key='yours'; ideaBox.replaceChildren(); drawCard(); }}},['major','minor'].map(m=>KEYS.map((k,i)=>el('option',{value:i+(m==='minor'?'m':''),selected:i===song.key&&m===song.mode},k+' '+m))));
+      const move=d=>()=>{ const to=g.one+d; if(to<0||to>=g.beats.length) return; g.one=to; song.sure.one='yours'; recount(); drawCard(); };
       const focus=document.activeElement&&document.activeElement.id; card.replaceChildren(el('div',{class:'dkrow dkname'},el('b',null,nameOf(song)),el('span',{class:'dksoft'},clock(Math.round(song.dur)))),
         el('div',{class:'dkfacts'},el('label',null,'Tempo ',tempo,' BPM ',el('span',{class:'dksoft'},song.sure.bpm)),el('label',null,'Key ',key,' ',el('span',{class:'dksoft'},song.sure.key)),
           el('span',null,'Bar 1 at ',el('span',{id:'dkOne'},clock(g.beats[g.one]||0)),' ',button('dkOneSooner','A beat sooner',move(-1)),button('dkOneLater','A beat later',move(1)))),
