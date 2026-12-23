@@ -728,17 +728,18 @@
     const flipSay=el('p',{class:'refhint',id:'dkFlipSay',role:'status','aria-live':'polite'}), ideaBox=el('div',{id:'dkIdeas'}), table=el('div',{id:'dkTable',hidden:true}), chips=(id,label,kids)=>el('div',{class:'createopts',id,role:'group','aria-label':label},kids);
     const small=(id,text,what,click,off)=>el('button',{type:'button',class:'refbtn ghost',id,'aria-label':what,disabled:!!off,on:{click}},text), loopBtn=button('dkLoop','Hear the loop',()=>repeat(flip,loopBtn),'primary');
     const placed=el('div',{id:'dkPlaced',hidden:true},el('p',{class:'dkheard'},'It is in your song, muted. Your export leaves it out until you include it.'),el('div',{class:'dkrow'},button('dkInclude','Include it in my track',()=>api.include(),'primary'),button('dkDone','Leave it muted',()=>api.close())));
-    const flipping=step('dkFlip',el('h3',{class:'dkq'},'Flip it'),el('p',{class:'refhint'},'Make a loop from these parts: pick the bars, cut them up, put them in your own order.'),el('div',{class:'dkrow'},button('dkFlipGo','Make a loop',()=>lay(null)),button('dkIdeasGo','Suggest three ideas',()=>suggest())),ideaBox,table,placed,flipSay);
+    const swapSay=el('p',{class:'dkheard'}), swap=el('div',{id:'dkSwap',hidden:true},swapSay,el('div',{class:'dkrow'},button('dkSwapNo','Keep it',()=>show(swap,false),'primary'),button('dkSwapYes','Put the loop there instead',()=>into(true))));
+    const flipping=step('dkFlip',el('h3',{class:'dkq'},'Flip it'),el('p',{class:'refhint'},'Make a loop from these parts: pick the bars, cut them up, put them in your own order.'),el('div',{class:'dkrow'},button('dkFlipGo','Make a loop',()=>lay(null)),button('dkIdeasGo','Suggest three ideas',()=>suggest())),ideaBox,table,swap,placed,flipSay);
     async function suggest(){
       flipSay.textContent='Listening for ideas\u2026'; const on=song, heard={}; for(const p of Object.keys(made())){ await paint(); if(song!==on) return; heard[p]=earOf([p]); }
       const three=ideas({g:song.g,heard,from:{key:song.key,mode:song.mode},to:api.key()}); flipSay.textContent=three.length?'':'Aura found nothing in this song to build an idea on.';
       ideaBox.replaceChildren(...three.map((i,n)=>{ const hearBtn=el('button',{type:'button',class:'refbtn ghost dkhear',on:{click:()=>repeat(i,hearBtn)}},'Hear it'); return el('div',{class:'dkidea',data:{idea:String(n)}},el('b',null,i.name),el('p',null,sayIdea(i)),el('div',{class:'dkrow'},hearBtn,el('button',{type:'button',class:'refbtn ghost dkuse',on:{click:()=>lay(i)}},'Use this'))); })); }
     // On the table: an idea he chose, or the best bars of what he ticked.
     function lay(i){
-      quiet(); show(placed,false); if(i) flip={parts:i.parts.slice(),bar:i.bar,bars:i.bars,by:i.by,slots:i.slots.map(s=>({...s})),semis:i.semis||0,speed:i.speed||1};
+      quiet(); show(placed,false); show(swap,false); if(i) flip={parts:i.parts.slice(),bar:i.bar,bars:i.bars,by:i.by,slots:i.slots.map(s=>({...s})),semis:i.semis||0,speed:i.speed||1};
       else { const parts=picked.length?picked.slice():Object.keys(made()).slice(0,1), b=bestFor(parts,ask&&ask.loop&&ask.loop.bars||4); flip=fresh(parts,b.bar,b.bars,'bar'); }
       slot=0; drawTable(); }
-    function change(to){ quiet(); show(placed,false); Object.assign(flip,to); if('bar' in to||'bars' in to||'by' in to) flip.slots=pieces(flip).map((x,c)=>({c})); slot=Math.min(slot,flip.slots.length-1); drawTable(); }
+    function change(to){ quiet(); show(placed,false); show(swap,false); Object.assign(flip,to); if('bar' in to||'bars' in to||'by' in to) flip.slots=pieces(flip).map((x,c)=>({c})); slot=Math.min(slot,flip.slots.length-1); drawTable(); }
     const saySlot=s=>s.rest?'silence, '+s.rest+(s.rest===1?' beat':' beats'):'piece '+(s.c+1)+(s.rev?', backwards':'')+(s.semis?', pitch '+signed(s.semis):'');
     function drawTable(){
       const g=song.g, total=barCount(g), cut=pieces(flip), s=flip.slots[slot], n=flip.slots.length, set=to=>change({slots:flip.slots.map((x,i)=>i===slot?to:x)}), chip=(data,on,text,click)=>el('button',{type:'button',class:'createopt',data,'aria-pressed':String(on),on:{click}},text);
@@ -758,7 +759,8 @@
       show(table,true); if(was){ const again=document.getElementById(was); if(again&&!again.disabled) again.focus(); } }
     fit.addEventListener('change',()=>{ quiet(); show(placed,false); drawTable(); });
     const loopName=()=>nameOf(song)+' ('+listed(flip.parts.map(partName))+' loop)';
-    async function into(){
+    async function into(sure){
+      const there=api.holds(); show(swap,false); if(there&&!sure){ swapSay.textContent='That lane already holds '+there+'. It holds one thing at a time.'; return show(swap,true); }
       flipSay.textContent='Making the loop\u2026'; const on=song; try{ const r=await sound(flip); if(song!==on) return; flipSay.textContent=''; const drums=flip.parts.length===1&&flip.parts[0]==='drums', k=((song.key+(drums?0:flip.semis))%12+12)%12;
         api.place({ch:r.ch,loop:r.loop,sr:song.sr,bars:r.bars,bpm:r.bpm,name:loopName(),key:k,mode:song.mode,setTempo:fit.value==='own'}); drawTable(); show(placed,true); }
       catch(e){ console.error(e); flipSay.textContent='Aura could not make that loop. Your song has not changed.'; } }
@@ -771,7 +773,7 @@
     let waiting=[]; const next=()=>{ const f=waiting.shift(); if(f) open(f); };
     function take(files){ try{ api.ctx(); }catch(e){} show(find,false); waiting=files.slice(1).concat(waiting); return open(files[0]); }
     // Nothing of the song before is left: not its parts, its ad-libs, what was soloed, or a split still under way.
-    function clear(){ halt(); if(job){ const j=job; job=null; erase(j); } bank=null; rough=false; clips=[]; picked=[]; solo.clear(); muted.clear(); original=false; where=0; for(const k in bufs) delete bufs[k]; quiet(); flip=null; ears={}; lastLoop=null; ideaBox.replaceChildren(); show(table,false); show(placed,false); flipSay.textContent=''; for(const s of [work,hearing,without,flipping,saving]) show(s,false); }
+    function clear(){ halt(); if(job){ const j=job; job=null; erase(j); } bank=null; rough=false; clips=[]; picked=[]; solo.clear(); muted.clear(); original=false; where=0; for(const k in bufs) delete bufs[k]; quiet(); flip=null; ears={}; lastLoop=null; ideaBox.replaceChildren(); show(table,false); show(placed,false); show(swap,false); flipSay.textContent=''; for(const s of [work,hearing,without,flipping,saving]) show(s,false); }
     // Read here, on this device. The song already on the desk stays until the new one has been read.
     async function open(file,named){
       const mine=++opening; say('Reading '+file.name+'\u2026'); await paint();

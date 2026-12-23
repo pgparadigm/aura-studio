@@ -246,6 +246,12 @@ test('undo takes the loop out again, include and all, and redo brings it back', 
   await now({ clip: true, muted: false, saved: 1, tempo: 92 }); await p.locator('#undoX').click(); await now({ clip: true, muted: true, saved: 0, tempo: 92 }); await p.locator('#undoX').click(); await now({ clip: false, muted: false, saved: null, tempo: first });
   await p.locator('#redoX').click(); await now({ clip: true, muted: true, saved: 0, tempo: 92 }); await p.locator('#redoX').click(); await now({ clip: true, muted: false, saved: 1, tempo: 92 });
 });
+// The break: his song's own beat gone from its lane because he tried a loop.
+test('a loop never takes the place of his beat without asking', async T => {
+  const p = T.page; await T.open(); const beat = await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('aura-studio-v6')); s.beat = { name: 'my own beat 92bpm.wav', dur: 90, size: 1 }; const t = JSON.stringify(s); addEventListener('pagehide', () => localStorage.setItem('aura-studio-v6', t)); return s.beat; }), song = () => p.evaluate(() => { const s = JSON.parse(localStorage.getItem('aura-studio-v6')); return { beat: s.beat || null, loop: !!s.lp }; });
+  await split(T, 'the drums'); assert.deepEqual(await song(), { beat, loop: false }); await p.locator('#dkFlipGo').click(); await p.locator('#dkIn').click(); await p.locator('#dkSwap').waitFor(); assert.match(await T.say('#dkSwap'), /my own beat 92bpm\.wav/); await p.locator('#dkSwapNo').click(); assert.equal(await T.sees('#dkSwap'), false); assert.deepEqual(await song(), { beat, loop: false });
+  await p.locator('#dkIn').click(); await p.locator('#dkSwapYes').click(); await p.locator('#dkInclude').waitFor(); assert.deepEqual(await song(), { beat: null, loop: true }); await p.locator('#dkDone').click(); await p.locator('#undoX').click(); assert.deepEqual(await song(), { beat, loop: false });
+});
 
 // ---------- saving ----------
 // The largest difference between a file and what it should be, sample for sample from the first: one sample late is already a large one.
