@@ -431,6 +431,30 @@
     for(const c of out) c.copyWithin(loop,0,tail);                       // the start again, so a player that reads a little past the end finds the right sound there
     return {ch:out,loop,bars}; }
 
+  // ---------- three ideas ----------
+  // How far to move one key into another, the short way round. A minor key counts as the major key that shares its notes.
+  const keyShift=(from,to)=>{ if(!from||!to) return 0; const home=k=>k.key+(k.mode==='minor'?3:0), d=((home(to)-home(from))%12+12)%12; return d>6?d-12:d; };
+  // Ways to use this song and nothing else, each worked out from what was heard in it: which bars come back, which part is playing where,
+  // how far its key is from his. Every one of them leaves the voice room: rests, or nothing playing where a voice sits.
+  function ideas({g,heard,from,to}){
+    const total=barCount(g), level=n=>median([...heard[n].energy].filter((v,i)=>i>=g.one)), loudest=Math.max(1e-9,...Object.keys(heard).map(level)), here=n=>heard[n]&&Math.max(...heard[n].energy)>.03*loudest, shift=keyShift(from,to);
+    const sum=names=>({notes:heard[names[0]].notes,rhythm:heard[names[0]].rhythm,energy:heard[names[0]].energy.map((v,i)=>names.reduce((a,n)=>a+heard[n].energy[i],0))});
+    const best=(names,bars)=>{ let n=bars; while(n>1&&n>total) n/=2; const b=bestLoops(g,sum(names),n)[0]||{bar:1,bars:n}; return {bar:b.bar,bars:n}; };
+    const out=[], split=here('drums')||here('bass')||here('melody'), tune=['melody','instrumental','vocals'].filter(here)[0], push=i=>{ if(out.length<3) out.push({semis:0,speed:1,...i,without:Object.keys(heard).filter(n=>!i.parts.includes(n))}); };
+    const pocket=['drums','bass'].filter(here);
+    if(split&&pocket.length){ const b=best(pocket,4); push({name:'The pocket',parts:pocket,...b,by:'whole',slots:[{c:0}],how:'as they are. The whole middle is yours'}); }
+    else if(tune){ const b=best([tune],4); if(b.bars===4) push({name:'Three and a gap',parts:[tune],...b,by:'bar',slots:[{c:0},{c:1},{c:2},{rest:4}],how:'for three bars. The fourth is yours'}); }
+    if(tune){ const b=best([tune],2), half=[]; for(let k=0;k<b.bars;k++) half.push({c:2*k},{rest:2}); push({name:'Call and answer',parts:[tune],...b,by:'half',slots:half,semis:shift,how:'for half of each bar, then silence for your answer'}); }
+    const shout=here('adlibs')&&here('drums');
+    if(shout){ const e=heard.adlibs.energy; let k=g.one; for(let i=g.one;i<g.one+total*4;i++) if(e[i]>e[k]) k=i; const bar=Math.floor((k-g.one)/4)+1, beat=(k-g.one)%4;
+      push({name:'One shout',parts:['adlibs'],bar,bars:1,by:'beat',slots:[{c:beat},{rest:1},{rest:1},{c:beat,semis:-5}],how:'on the first beat, and lower on the last. The rest of the bar is yours'}); }
+    if(tune){ const names=[tune,...(tune==='melody'&&here('bass')?['bass']:[])], b=best(names,1); push({name:'Turned around',parts:names,...b,by:'beat',slots:[{c:2},{c:0},{rest:1},{c:1,rev:true}],semis:shift,speed:.5,how:'at half speed, its beats in a new order and the last one backwards. One beat in four is yours'}); }
+    if(tune&&out.length<3){ const b=best([tune],1); push({name:'One bar on, one bar off',parts:[tune],...b,by:'whole',slots:[{c:0},{rest:4}],semis:shift,how:'for one bar, then a bar for you'}); }
+    return out; }
+  function sayIdea(i){
+    const name=n=>PARTS[n].say, bars=i.bars===1?'Bar '+i.bar:'Bars '+i.bar+' to '+(i.bar+i.bars-1);
+    return bars+'. '+(t=>t[0].toUpperCase()+t.slice(1))(list(i.parts.map(name)))+' '+i.how+'.'+(i.semis?' Moved '+(i.semis>0?'up ':'down ')+Math.abs(i.semis)+' to sit in your song\u2019s key.':'')+(i.without.length?' Leaves out '+list(i.without.map(name))+'.':' Leaves out nothing.'); }
+
   // ---------- the name of an export ----------
   // Artist - Title (Part) | Vibe Vibe | BPM BPM. Nothing is filled in for him: a field he has not given stops the name.
   const tidy=s=>String(s||'').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+/,'').trim();
@@ -441,5 +465,5 @@
     let head=tidy(n.artist)+' - '+tidy(n.title); while(size(head+tail)>240) head=[...head].slice(0,-1).join('').trimEnd();     // a Mac's limit is 255 bytes
     return head+tail; }
 
-  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch, chopsOf, renderFlip } };
+  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch, chopsOf, renderFlip, keyShift, ideas, sayIdea } };
 })(typeof globalThis!=='undefined'?globalThis:window);

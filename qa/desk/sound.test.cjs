@@ -140,3 +140,19 @@ test('at the same tempo and pitch, the loop is the recording, untouched', () => 
   const s = made(), g = P.listen(s.mix, s.sr, 92), f = { bar: 9, bars: 4, by: 'beat' }, cuts = P.chopsOf({ ...g, bpm: 92 }, f), r = P.renderFlip({ ...f, slots: cuts.map((c, i) => ({ c: i })) }, cuts, { parts: { drums: s.parts.drums, bass: s.parts.bass }, sr: s.sr, bpm: 92 });
   const a = Math.round(cuts[0].from * s.sr); let worst = 0; for (let i = 0; i < r.loop - 500; i++) worst = Math.max(worst, Math.abs(r.ch[0][i] - s.parts.drums[0][a + i] - s.parts.bass[0][a + i])); assert.ok(worst < 1e-3, 'differs by ' + worst);
 });
+
+// ---------- three ideas ----------
+const partsHeard = (s, g, names) => Object.fromEntries(names.map(k => [k, P.hear(Array.isArray(s.parts[k]) ? s.parts[k] : add(s, k === 'instrumental' ? ['drums', 'bass', 'melody'] : ['lead', 'adlibs']), s.sr, g)]));
+// The break: an idea that needs a part this song does not have, fills every gap, or says one thing and plays another.
+test('three ideas, from this song only, each leaving him room', () => {
+  const s = made(), g = P.listen(s.mix, s.sr, 92), check = (names, extra) => { const got = P.ideas({ g, heard: partsHeard(s, g, names), ...extra }); assert.equal(got.length, 3); assert.equal(new Set(got.map(i => JSON.stringify([i.parts, i.bar, i.bars, i.by, i.slots, i.semis, i.speed]))).size, 3); assert.equal(new Set(got.map(i => i.name)).size, 3);
+    for (const i of got) { assert.ok(i.parts.length && i.parts.every(p => names.includes(p)), i.name + ' uses ' + i.parts); assert.ok(i.bar >= 1 && i.bar + i.bars - 1 <= 20, i.name + ' bars');
+      const cuts = P.chopsOf(g, i), beats = i.slots.reduce((a, x) => a + (x.rest || cuts[x.c].beats), 0), rests = i.slots.reduce((a, x) => a + (x.rest || 0), 0); assert.ok(i.slots.every(x => x.rest || cuts[x.c]), i.name + ' asks for a chop that is not there'); assert.equal(beats % 4, 0, i.name + ' is not whole bars');
+      assert.ok(rests / beats >= 0.25 || i.parts.every(p => p === 'drums' || p === 'bass'), i.name + ' leaves no room');
+      const t = P.sayIdea(i); assert.match(t, new RegExp(i.bars === 1 ? 'Bar ' + i.bar + '\\b' : 'Bars ' + i.bar + ' to ' + (i.bar + i.bars - 1) + '\\b')); for (const p of i.parts) assert.ok(t.includes(P.PARTS[p].say.split(' ').pop()), t + ' does not name ' + p); assert.match(t, /[Ll]eaves out/); assert.ok(!/\u2014/.test(t)); if (i.semis) assert.match(t, new RegExp((i.semis > 0 ? 'up ' : 'down ') + Math.abs(i.semis))); }
+    return got; };
+  check(['drums', 'bass', 'melody', 'lead', 'adlibs']); check(['instrumental', 'vocals']);
+  const keyed = check(['drums', 'bass', 'melody', 'lead', 'adlibs'], { from: { key: 9, mode: 'minor' }, to: { key: 2, mode: 'major' } }); assert.ok(keyed.some(i => i.semis === 2), 'A minor into D major is two up: ' + keyed.map(i => i.semis));
+  assert.equal(P.keyShift({ key: 9, mode: 'minor' }, { key: 0, mode: 'major' }), 0); assert.equal(P.keyShift({ key: 0, mode: 'major' }, { key: 7, mode: 'major' }), -5); assert.equal(P.keyShift({ key: 0, mode: 'major' }, null), 0);
+  const quiet = partsHeard(s, g, ['drums', 'bass', 'melody', 'lead', 'adlibs']); quiet.drums = { ...quiet.drums, energy: quiet.drums.energy.map(() => 0) }; assert.ok(P.ideas({ g, heard: quiet }).every(i => !i.parts.includes('drums')), 'uses drums in a song without any');
+});
