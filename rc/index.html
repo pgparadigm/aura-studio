@@ -202,12 +202,12 @@
         <p class="bhint">WAV, MP3 or M4A, or a video with an audio track. Drop a file anywhere in this panel.</p>
         <p class="bhint">Your file stays on this device. It is never uploaded and never put in a share link.</p>
         <!-- A song to try Import with, made on this device from the app's own synth. No file ships
-             with Aura and nothing is fetched: the network law allows one request, the pasted URL. -->
+             with Aura and nothing is fetched (docs/NETWORK-RULE.md). -->
         <p class="bhint bdemo"><button type="button" class="wlink" id="importDemo">No song to hand? Load Aura's demo song</button>
           <span>30 seconds, lead voice centred, backing wide. Made on this device; nothing downloads.</span></p>
-        <!-- URL ingest (13.7). The one place Aura may ever touch the network: the exact URL
-             the singer pastes, at the moment they press Load. Nothing before that press,
-             nothing else after it, and the URL is never stored anywhere. -->
+        <!-- URL ingest (13.7). The exact URL the singer pastes, at the moment they press Load.
+             Nothing before that press, nothing else after it, and the URL is never stored
+             anywhere. The other two requests Aura can make are in docs/NETWORK-RULE.md. -->
         <div class="urlrow">
           <label class="urllab" for="urlIn">Or paste a link to audio you can use</label>
           <div class="urlfields">

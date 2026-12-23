@@ -34,7 +34,7 @@ An older build for comparison: `git archive f304607 rc | tar -x -C <dir>`.
   under half speed, the job is **NOT RUN** with that evidence, never a pass and never a failure. (A fixed
   window once misread a late WebKit start, 0.142 s of 0.4 s, as frozen; that is why it measures a rate.)
 - **Network law, live.** Every request to a host other than the local server (or the `--base` site) is
-  counted per job and printed.
+  counted per job and printed. The rule itself is in `NETWORK-RULE.md`; `node qa/desk/network.test.cjs` reads it from the code.
 - **One warm-up load per engine** before its jobs. WebKit's first navigation after launch once took over
   30 s; that is the harness's cost, not a check's.
 - **Multi-step jobs.** A `setup` step (such as loading the demo arrangement) must succeed or the job fails

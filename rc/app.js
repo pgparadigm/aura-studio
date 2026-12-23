@@ -11554,10 +11554,10 @@
   function jobLost(job){ return job!==impJob; }
 
   // ---------- URL ingest (13.7) ----------
-  // THE LAW, as amended with 13.7 and enforced by fixtures/url-ingest-qa.html and the source
-  // scan in music-knowledge-qa: Aura never phones anywhere on its own. The ONLY network
-  // request it may ever make is the exact URL the singer pasted, at the moment they press
-  // Load. This function is the single sanctioned fetch site in the runtime; the scan counts.
+  // THE LAW (docs/NETWORK-RULE.md, held by qa/desk/network.test.cjs): Aura never phones anywhere
+  // on its own. What this file may ask for is the exact URL the singer pasted, at the moment they
+  // press Load, and this function is the one place that does. Sample a song (sampledesk.js) has the
+  // two others: a YouTube title, and the splitter on this same Mac.
   // The URL is never stored — not in the project, not in the autosave, not in a recent list.
   let URL_MAX_BYTES=100*1024*1024;   // let, not const: url-ingest-qa lowers it to prove the cap
   // Streaming platforms are refused BEFORE any request leaves the machine: physics (DRM,
@@ -12317,8 +12317,8 @@
   // ---------- wiring ----------
   // ---------- demo song ----------
   // A song to try Import with when the singer has none to hand, and the fixture the vocal modes
-  // are checked against. It is SYNTHESISED here rather than shipped or fetched: the network law
-  // allows exactly one request (the pasted URL) and a bundled recording would be someone's record.
+  // are checked against. It is SYNTHESISED here rather than shipped or fetched: Aura fetches
+  // nothing the singer did not ask for, and a bundled recording would be someone's record.
   // It is laid out like the thing the modes assume: lead voice, kick, snare and bass in the centre;
   // pads, hats and backing "oohs" wide. 96 BPM, A minor, Am F C G, twelve bars, 30 seconds. Once
   // rendered it is an ordinary WAV and walks the untouched loadSampleFile() path, so it lands muted

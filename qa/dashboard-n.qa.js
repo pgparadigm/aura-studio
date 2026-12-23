@@ -350,7 +350,7 @@ export async function n5Type() { await settle(700);
   const tokens = { ui: firstFamily(getComputedStyle(document.documentElement).getPropertyValue('--font-ui')), display: firstFamily(getComputedStyle(document.documentElement).getPropertyValue('--font-display')) };
   return { pass: texts.length > 0 && !small.length && !nonSystem.length && !caps.length && SYS_FONT.test(tokens.ui) && SYS_FONT.test(tokens.display),
     examined: texts.length, tokens, small: small.slice(0, 8), smallCount: small.length, nonSystem: nonSystem.slice(0, 6), nonSystemCount: nonSystem.length, caps: caps.slice(0, 8), capsCount: caps.length }; }
-// No web font: no @font-face in any stylesheet the page loaded (the network rule: no request but the singer's link).
+// No web font: no @font-face in any stylesheet the page loaded (the network rule, docs/NETWORK-RULE.md: nothing the singer did not press for).
 export async function n5NoWebfont() { await settle(400); let faces = 0, sheets = 0;
   for (const s of document.styleSheets) { sheets++; let rules; try { rules = s.cssRules; } catch (e) { return { pass: false, why: 'a stylesheet could not be read: ' + (s.href || 'inline') }; }
     for (const r of rules) if (r.constructor && r.constructor.name === 'CSSFontFaceRule') faces++; }
