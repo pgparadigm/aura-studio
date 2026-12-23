@@ -484,14 +484,17 @@
     // How loud the lead is around each moment: the quieter of what came before and what comes after, so a soft verse next to a loud chorus is still the lead.
     const grid=secs(.25), refs=[]; for(let f=0;f<total+grid;f+=grid){ const look=(a,b)=>{ const v=[]; for(let i=Math.max(0,a);i<Math.min(total,b);i+=2) if(sung(i)) v.push(all[i]); return v.length>.2*fps?share(v,.7):Infinity; }, r=Math.min(look(f-secs(near),f),look(f,f+secs(near))); refs.push(r<Infinity?r:top-3); }
     const lead=f=>refs[Math.round(f/grid)], wide=5, smooth=all.map((v,f)=>{ let m=v; for(let i=Math.max(0,f-wide);i<=Math.min(total-1,f+wide);i++) m=Math.max(m,all[i]); return m; });
-    const loud=f=>f>=0&&f<total&&smooth[f]>lead(f)-5, runs=(on,hole,least)=>{ const out=[]; for(let f=0;f<total;f++) if(on(f)){ const r=out[out.length-1]; if(r&&f-r[1]<=hole&&!r.shut) r[1]=f; else out.push([f,f]); } return out.filter(r=>r[1]-r[0]>=least); };
+    const said=new Uint8Array(total), loud=f=>f>=0&&f<total&&!said[f]&&smooth[f]>lead(f)-5, runs=(on,hole,least)=>{ const out=[]; for(let f=0;f<total;f++) if(on(f)){ const r=out[out.length-1]; if(r&&f-r[1]<=hole&&!r.shut) r[1]=f; else out.push([f,f]); } return out.filter(r=>r[1]-r[0]>=least); };
     const clips=[], top2=(a,b,v)=>{ const s=[]; for(let f=a;f<=b;f++) s.push(v[f]); return share(s,.8); };
+    // A word that stands by itself is judged whole: one loud moment in it comes close to the lead, and all of it still stands lower than the
+    // lead's own words do.
+    for(const [a,b] of runs(f=>all[f]>lead(f)-22,secs(.25),secs(.2))) if(b-a<secs(3)&&lead((a+b)>>1)-top2(a,b,all)>=3) said.fill(1,a,b+1);
     // In a gap: sung, but well under the lead. Next to a loud phrase only what rises again counts, so the lead dying away is not an answer.
     for(let [a,b] of runs(f=>all[f]>lead(f)-30&&!loud(f),secs(.15),secs(.1))){
       if(loud(a-1)){ let low=Math.max(0,a-wide), f=low; for(;f<=b&&all[f]<all[low]+4;f++) if(all[f]<all[low]) low=f; if(f>b) continue; a=low; }
       if(loud(b+1)){ let low=Math.min(total-1,b+wide), f=low; for(;f>=a&&all[f]<all[low]+4;f--) if(all[f]<all[low]) low=f; if(f<a) continue; b=low; }
       const level=top2(a,b,all), under=lead((a+b)>>1)-level; while(a<b&&all[a]<level-26) a++; while(b>a&&all[b]<level-26) b--;
-      if(b-a>=secs(.12)&&under>=5&&under<=25) clips.push({from:at(a),to:at(b),how:'gap',db:-under,conf:Math.max(.2,.9-Math.abs(under-9)*.06)}); }
+      if(b-a>=secs(.12)&&under>=(said[(a+b)>>1]?3:5)&&under<=25) clips.push({from:at(a),to:at(b),how:'gap',db:-under,conf:Math.max(.2,.9-(under<9?(9-under)*.1:(under-9)*.06))}); }
     // Off to one side: more at the sides, at some pitch, than the lead and the room around it would put there. A room scatters every pitch
     // its own way; one singer off to the side leans the same way at all of them. Short of that, only far more than any room does will count.
     if(ch.length>1){ const h=size/2, first=4, scale=2/(size*size*.375), room=roomOf(mid,side,size,hop), held=new Float64Array(h), fade=10**(-4/fps), extra=new Float64Array(total), far=new Float64Array(total), lean=new Float64Array(total), votes=new Float64Array(total);

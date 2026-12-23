@@ -5,7 +5,7 @@ const TAU = 2 * Math.PI;
 const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const hz = midi => 440 * 2 ** ((midi - 69) / 12);
 
-function make({ sr = 44100, bpm = 92, bars = 20, start = 0.5, seed = 7, adlibs = true, tail = 0.7, sameBars = [9, 13, 4], room = 0, voiceOnly = false } = {}) {
+function make({ sr = 44100, bpm = 92, bars = 20, start = 0.5, seed = 7, adlibs = true, tail = 0.7, sameBars = [9, 13, 4], room = 0, voiceOnly = false, said = 0 } = {}) {
   const r = rng(seed), spb = 60 / bpm, dur = start + bars * 4 * spb + tail, n = Math.round(dur * sr), at = beat => start + beat * spb;
   const stereo = () => [new Float32Array(n), new Float32Array(n)], parts = { drums: stereo(), bass: stereo(), melody: stereo(), lead: stereo(), adlibs: stereo() };
   const put = (p, t0, len, fn, l = 1, rr = 1) => { const a = Math.round(t0 * sr), m = Math.min(n - a, Math.round(len * sr)); for (let i = 0; i < m; i++) { const v = fn(i / sr, i); p[0][a + i] += v * l; p[1][a + i] += v * rr; } };
@@ -36,7 +36,9 @@ function make({ sr = 44100, bpm = 92, bars = 20, start = 0.5, seed = 7, adlibs =
   [5, 7, 9, 11].forEach(b => sing(b, 5));
   const adlib = (bar, beat, len, l, rr, level, how) => { const t0 = at((bar - 1) * 4 + beat); voice(parts.adlibs, t0, len * spb, 67, level, l, rr, 900); ads.push({ from: t0, to: t0 + len * spb, how }); };
   if (adlibs) { [5, 7, 9].forEach(b => adlib(b, 6, 1.25, 1, 1, 0.12, 'gap'));                    // quiet replies, in the gaps after three phrases
-    adlib(7, 1, 1, 1, 0.22, 0.17, 'side'); adlib(11, 2, 1, 0.22, 1, 0.17, 'side'); }              // shouts off to one side, over the lead
+    adlib(7, 1, 1, 1, 0.22, 0.17, 'side'); adlib(11, 2, 1, 0.22, 1, 0.17, 'side');                // shouts off to one side, over the lead
+    // Said, not sung: the replies start at the level `said` (the lead is at 0.3) and are 15 dB down by their end, as a spoken "yeah" is.
+    if (said) for (const a of ads.filter(a => a.how === 'gap')) for (const c of parts.adlibs) for (let i = Math.round(a.from * sr), z = Math.round(a.to * sr), k = i; k < z; k++) c[k] *= said / 0.12 * 10 ** (-0.75 * (k - i) / (z - i)); }
   // A room: a short, wide, dying echo around everything sung, as every finished record has. `room` is its level next to the voice.
   if (room) { const echo = rng(seed + 9), taps = [0, 1].map(() => Array.from({ length: 60 }, () => { const t = 0.012 + echo() * 0.5; return [Math.round(t * sr), (echo() < 0.5 ? -1 : 1) * Math.exp(-t * 7) * room]; }));
     for (const k of ['lead', 'adlibs']) { const [l, rr] = parts[k], dry = l.map((v, i) => (v + rr[i]) / 2); let from = 0, to = n; while (from < n && !dry[from]) from++; while (to > from && !dry[to - 1]) to--;
