@@ -31,6 +31,10 @@ Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in pla
 - **Nothing sits against its panel's edge** (its own commit, `31d2df4`). Philip, 2026-12-23, with two pictures: "Issues". The pictures were of
   the old build, but the live one had the same bar in windows 600 to 767 px wide, and "Arrangement" and Fit 1 px from their edge at
   every desktop width. The layout check now has a rule for it and the window sizes in between.
+- **In Brave a sound no longer gets quieter as Aura reads it** (its own commit, `9d81db7`; the live version has the fault). Brave turns a
+  sound down by up to 1 % each time a page reads it, for good, so that sites cannot recognise a browser. Aura reads an imported song 16
+  times on import and again at every redraw, so the song sank while he worked, and his export with it. Each sound is now read once, the
+  loss is put back, and later readings get the same numbers. Browsers that do not do this are left as they are.
 - **Tests:** `qa/desk/` (the engine, the rules, the sound tools, and the desk itself in Chromium, Safari's engine and Brave), on songs made
   for testing. Not covered: the real model file, and how any of it sounds to a person.
 - **Found on the way, older than this, not changed:** a song's own beat is missing when its saved file is opened, though the file holds
