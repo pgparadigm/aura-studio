@@ -84,7 +84,10 @@ is two files copied unchanged from its author (`backends/scnet_model/`), read be
 
 ## What the tests do not show
 
-- The real model file has not been through it yet: only its author hands it out, and Philip downloads it himself.
+- The real model file went through it on 2026-12-23, after Philip downloaded it (SHA-256 begins `719e5abb8ed92030`). Before Aura
+  opened it, it was read as plain data: one zip of 374 entries in one folder, whose only instructions name a tensor, a float store and an
+  ordered dictionary. `weights_only=True` opened it, and all 42 million numbers fitted the network. A file that carries more has still
+  only been seen refused in tests.
 - These have passed but were never seen failing: `test_nothing_but_aura_can_be_read`, `test_only_a_page_from_this_mac_is_answered`,
   `test_no_other_device_can_reach_it`, `test_a_waiting_song_can_be_cancelled`, `test_a_job_nobody_asks_about_erases_itself`. Their controls
   were read in the code instead.

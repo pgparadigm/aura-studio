@@ -35,8 +35,15 @@ Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in pla
   sound down by up to 1 % each time a page reads it, for good, so that sites cannot recognise a browser. Aura reads an imported song 16
   times on import and again at every redraw, so the song sank while he worked, and his export with it. Each sound is now read once, the
   loss is put back, and later readings get the same numbers. Browsers that do not do this are left as they are.
+- **With the real model** (2026-12-23, in Brave, from the page): a 33 s song split in 25 s, a 3:30 one in about 2 to 3 minutes. On songs
+  made for testing, with this Mac's own spoken voices over them, each saved part against the true one: instrumental 25 to 29 dB, voice 22
+  to 24, drums 16, bass 17.5. The splitter now holds at most 2.9 GB on the graphics chip instead of 4.6, with the same parts to the last
+  digit.
+- **Ad-libs, held to real voices:** a spoken "yeah" was missed, because one loud moment made the whole word count as the lead. A word
+  that stands by itself is now judged whole, a short stop inside a phrase is not a gap, and a flick of echo is not a second singer. On 90
+  spoken songs: answers 5 dB under the lead found 37 of 54 times (was 4), wrong finds 6 (was 31). In a very wet room some are still missed.
 - **Tests:** `qa/desk/` (the engine, the rules, the sound tools, and the desk itself in Chromium, Safari's engine and Brave), on songs made
-  for testing. Not covered: the real model file, and how any of it sounds to a person.
+  for testing. Not covered: real records, sung voices into the real splitter, and how any of it sounds to a person.
 - **Found on the way, older than this, not changed:** a song's own beat is missing when its saved file is opened, though the file holds
   it; in Guided on a desktop an ordinary import cannot be included; including one after the rights were confirmed leaves them confirmed.
 
