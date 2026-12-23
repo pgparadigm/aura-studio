@@ -11,9 +11,11 @@ function make({ sr = 44100, bpm = 92, bars = 20, start = 0.5, seed = 7, adlibs =
   const put = (p, t0, len, fn, l = 1, rr = 1) => { const a = Math.round(t0 * sr), m = Math.min(n - a, Math.round(len * sr)); for (let i = 0; i < m; i++) { const v = fn(i / sr, i); p[0][a + i] += v * l; p[1][a + i] += v * rr; } };
   const edge = (t, len, up = 0.01, down = 0.03) => Math.min(1, t / up, Math.max(0, (len - t) / down));
   // Bars that play the same thing: by default 9 to 12 come back as 13 to 16, and no other bar is like another.
-  const [first, again, count] = sameBars, chords = [[57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 55, 59], [50, 53, 57], [48, 52, 55], [57, 62, 64], [53, 58, 60]], plan = [];
+  // Every other bar gets a chord of its own: the seven chords of A minor, each in three positions, none used twice.
+  const [first, again, count] = sameBars, scale = [57, 59, 60, 62, 64, 65, 67], note = i => scale[i % 7] + 12 * Math.floor(i / 7), chords = [], plan = [];
+  for (let i = 0; i < 7; i++) chords.push([note(i), note(i + 2), note(i + 4)], [note(i + 2) - 12, note(i + 4) - 12, note(i)], [note(i + 4) - 12, note(i), note(i + 2)]);
   for (let b = 1; b <= bars; b++) { const copy = b >= again && b < again + count ? plan[first + (b - again) - 1] : null;
-    plan.push(copy || { chord: chords[Math.floor(r() * chords.length)], tune: [0, 1, 2, 3, 4, 5, 6, 7].map(() => Math.floor(r() * 5)), kicks: [0, 1, 2, 3, 4, 5, 6, 7].filter(i => i === 0 || r() < 0.32) }); }
+    plan.push(copy || { chord: chords.splice(Math.floor(r() * chords.length), 1)[0], tune: [0, 1, 2, 3, 4, 5, 6, 7].map(() => Math.floor(r() * 5)), kicks: [0, 1, 2, 3, 4, 5, 6, 7].filter(i => i === 0 || r() < 0.32) }); }
   const noise = rng(seed + 1);
   plan.forEach((p, b) => {
     const t = at(b * 4);
@@ -25,9 +27,10 @@ function make({ sr = 44100, bpm = 92, bars = 20, start = 0.5, seed = 7, adlibs =
     p.tune.forEach((k, i) => put(parts.melody, t + i * spb / 2, spb / 2, x => 0.13 * edge(x, spb / 2) * Math.exp(-x * 4) * Math.sin(TAU * hz([69, 72, 74, 76, 79][k]) * x), 0.7, 1));
   });
   // A voice: a sawtooth with a little vibrato, shaped by two vowel peaks. `room` is what a real voice always has around it.
-  const voice = (p, t0, len, midi, level, l, rr, vowel = 700) => { let ph = 0; const drift = r() * 6; put(p, t0, len, x => { const f = hz(midi) * (1 + 0.006 * Math.sin(TAU * 5.3 * x + drift)); ph += f / sr; let v = 0;
-    for (let h = 1; h * f < 6000; h++) v += Math.sin(TAU * h * ph) / h * (0.25 + Math.exp(-(((h * f - vowel) / 260) ** 2)) + 0.7 * Math.exp(-(((h * f - 2600) / 500) ** 2)));
-    return level * edge(x, len, 0.02, 0.05) * v; }, l, rr); };
+  const voice = (p, t0, len, midi, level, l, rr, vowel = 700) => { let ph = 0; const drift = r() * 6, f0 = hz(midi), tone = [];
+    for (let h = 1; h * f0 < 6000; h++) tone.push(1 / h * (0.25 + Math.exp(-(((h * f0 - vowel) / 260) ** 2)) + 0.7 * Math.exp(-(((h * f0 - 2600) / 500) ** 2))));
+    const wave = Float64Array.from({ length: 4097 }, (x, i) => tone.reduce((s, a, h) => s + a * Math.sin(TAU * (h + 1) * i / 4096), 0));      // one turn of it, read round and round
+    put(p, t0, len, x => { ph += f0 * (1 + 0.006 * Math.sin(TAU * 5.3 * x + drift)) / sr; const w = (ph - Math.floor(ph)) * 4096, i = w | 0; return level * edge(x, len, 0.02, 0.05) * (wave[i] + (w - i) * (wave[i + 1] - wave[i])); }, l, rr); };
   const phrases = [], ads = [];
   const sing = (bar, beats) => { const t0 = at((bar - 1) * 4), step = spb / 2; for (let i = 0; i < beats * 2; i++) voice(parts.lead, t0 + i * step, step * 0.96, [57, 60, 62, 64][Math.floor(r() * 4)], 0.3, 1, 1); phrases.push({ from: t0, to: t0 + beats * spb - step * 0.04 }); };
   [5, 7, 9, 11].forEach(b => sing(b, 5));

@@ -286,22 +286,54 @@
     while(beats[0]-step>0) beats.unshift(beats[0]-step); while(beats[beats.length-1]+step<dur) beats.push(beats[beats.length-1]+step);
     return {bpm:60/median(beats.slice(1).map((v,i)=>v-beats[i])),beats,steady:false,conf:.6*ok.length/t.length}; }
 
-  // Everything the desk needs to know about how a song goes: its beats, which of them starts a bar, where things are struck, and
-  // for each beat what notes are sounding and how loud it is.
+  const dot=(a,b)=>{ let s=0; for(let k=0;k<a.length;k++) s+=a[k]*b[k]; return s; };
+  // What sounds in each beat, of the whole song or of any part of it.
+  function hear(ch,sr,g,p=pulse(ch,sr)){
+    const n=g.beats.length, {x,rate}=p;
+    // `notes`: how strong each of the 53 notes from A2 up is in each beat, against that beat's own average, so that two beats are alike
+    // only when the same notes sound. `rhythm`: what is struck on each quarter of the beat, the low end counted on its own.
+    const notes=Array.from({length:n},()=>new Float64Array(53)), rhythm=Array.from({length:n},()=>new Float64Array(8)), energy=new Float64Array(n), size=4096, hop=2048, key=[]; for(let k=0;k<size/2;k++) key.push(k?Math.round(12*Math.log2(k*rate/size/110)):-1);
+    let b=0; eachSpectrum(x,size,hop,(m,f)=>{ const t=(f*hop+size/2)/rate; while(b+1<n&&g.beats[b+1]<=t) b++; if(!n||t<g.beats[0]) return; for(let k=1;k<size/2;k++) if(key[k]>=0&&key[k]<53) notes[b][key[k]]+=Math.sqrt(m[k]); });
+    const even=v=>{ const a=v.reduce((s,q)=>s+q,0)/v.length; let l=0; for(let k=0;k<v.length;k++){ v[k]-=a; l+=v[k]*v[k]; } l=Math.sqrt(l)||1; for(let k=0;k<v.length;k++) v[k]/=l; };
+    for(let i=0;i<n;i++){ even(notes[i]); const t0=g.beats[i], t1=g.beats[i+1]||t0+60/g.bpm, a=Math.round(t0*rate), z=Math.min(x.length,Math.round(t1*rate)); let e=0; for(let k=a;k<z;k++) e+=x[k]*x[k]; energy[i]=Math.sqrt(e/Math.max(1,z-a));
+      for(let q=0;q<4;q++){ const f=Math.round(((t0+(t1-t0)*q/4)*rate-size/8)/p.hop); for(let k=f-3;k<=f+3;k++){ rhythm[i][q]=Math.max(rhythm[i][q],p.local[k]||0); rhythm[i][q+4]=Math.max(rhythm[i][q+4],3*(p.low[k]||0)); } } even(rhythm[i]); }
+    return {notes,rhythm,energy}; }
+
+  // Everything the desk needs to know about how a song goes: its beats, which of them starts a bar, where things are struck, and what
+  // sounds in each beat.
   function listen(ch,sr,guess){
-    const p=pulse(ch,sr), g=findBeats(ch,sr,guess,p), n=g.beats.length, {x,rate}=p;
+    const p=pulse(ch,sr), g=findBeats(ch,sr,guess,p), n=g.beats.length, {rate}=p, heard=hear(ch,sr,g,p), {notes,energy}=heard;
     const hits=[]; for(let f=1;f<p.frames-1;f++) if(p.local[f]>p.sd&&p.local[f]>=p.local[f-1]&&p.local[f]>p.local[f+1]){ const h=p.attack(p.time(f),30); if(h.at===null) continue;
       const last=hits[hits.length-1]; if(last&&h.at-last.t<.06){ if(p.local[f]>last.s){ last.t=h.at; last.s=p.local[f]; } } else hits.push({t:h.at,s:p.local[f]}); }
-    const chroma=Array.from({length:n},()=>new Float64Array(12)), energy=new Float64Array(n), size=4096, hop=2048, pc=[]; for(let k=0;k<size/2;k++){ const f=k*rate/size; pc.push(f>100&&f<2100?((Math.round(12*Math.log2(f/440))+9)%12+12)%12:-1); }
-    let b=0; eachSpectrum(x,size,hop,(m,f)=>{ const t=(f*hop+size/2)/rate; while(b+1<n&&g.beats[b+1]<=t) b++; if(!n||t<g.beats[0]) return; for(let k=1;k<size/2;k++) if(pc[k]>=0) chroma[b][pc[k]]+=Math.sqrt(m[k]); });
-    for(let i=0;i<n;i++){ const c=chroma[i], len=Math.hypot(...c)||1; for(let k=0;k<12;k++) c[k]/=len; const a=Math.round(g.beats[i]*rate), z=Math.min(x.length,Math.round((g.beats[i+1]||g.beats[i]+60/g.bpm)*rate)); let e=0; for(let k=a;k<z;k++) e+=x[k]*x[k]; energy[i]=Math.sqrt(e/Math.max(1,z-a)); }
     // A bar starts where the low end lands and where the harmony changes. Both are averaged over the whole song for each of the four choices.
-    const lowAt=i=>{ let v=0; const f=Math.round((g.beats[i]*rate-size/8)/p.hop); for(let k=f-4;k<=f+4;k++) v=Math.max(v,p.low[k]||0); return v; }, unlike=(a,c)=>1-a.reduce((s,v,k)=>s+v*c[k],0), four=[0,0,0,0].map((z,q)=>{ let l=0,h=0,c=0; for(let i=q;i<n;i+=4){ if(!i) continue; l+=lowAt(i); h+=unlike(chroma[i],chroma[i-1]); c++; } return c?[l/c,h/c]:[0,0]; });
+    const lowAt=i=>{ let v=0; const f=Math.round((g.beats[i]*rate-512)/p.hop); for(let k=f-4;k<=f+4;k++) v=Math.max(v,p.low[k]||0); return v; }, four=[0,0,0,0].map((z,q)=>{ let l=0,h=0,c=0; for(let i=q;i<n;i+=4){ if(!i) continue; l+=lowAt(i); h+=1-dot(notes[i],notes[i-1]); c++; } return c?[l/c,h/c]:[0,0]; });
     const share=k=>{ const s=four.reduce((a,v)=>a+v[k],0)||1; return four.map(v=>v[k]/s); }, lo=share(0), ha=share(1), score=lo.map((v,q)=>v+ha[q]); let one=score.indexOf(Math.max(...score));
     const quiet=.05*median([...energy]); while(one+8<n&&Math.max(energy[one],energy[one+1],energy[one+2],energy[one+3])<quiet) one+=4;      // silence before the song is not bar one
-    return {...g,one,hits,chroma,energy}; }
+    return {...g,one,hits,heard}; }
   const barTime=(g,n)=>{ const i=g.one+(n-1)*4, last=g.beats.length-1; return i<=last?g.beats[i]:g.beats[last]+(i-last)*60/g.bpm; };
   const barCount=g=>Math.max(0,Math.floor((g.beats.length-g.one)/4));
+
+  // What he said, in seconds of this song. Anything past the end stops at the end; anything wholly past it is told to him.
+  function stretchOf(range,g,dur){
+    if(!range) return {from:0,to:dur};
+    const at=p=>p.bar?barTime(g,p.bar):p.t, bars=barCount(g), bar=240/g.bpm, starts=range.from?at(range.from):0;
+    if(range.from&&range.from.bar>bars) return {problem:'The song has '+count(bars,'bar')+'.'};
+    if(starts>=dur) return {problem:'The song is '+clock(Math.round(dur))+' long.'};
+    if(range.end) return range.len.bars?{from:Math.max(0,barTime(g,bars+1-range.len.bars)),to:Math.min(dur,barTime(g,bars+1))}:{from:Math.max(0,dur-range.len.t),to:dur};
+    const to=range.to?at(range.to):range.len?(range.len.bars?(range.from.bar?barTime(g,range.from.bar+range.len.bars):starts+range.len.bars*bar):starts+range.len.t):dur;
+    return {from:starts,to:Math.min(dur,to)}; }
+
+  // The best place for a loop: bars that the song itself plays again, that are not near silence, and whose last beat leads back to the
+  // first. Bars are only compared here, to choose some. Nothing is separated by repetition.
+  function bestLoops(g,heard,bars,within,n=3){
+    const total=barCount(g), len=bars*4, loud=median([...heard.energy]), alike=(a,b)=>.6*dot(heard.notes[a],heard.notes[b])+.4*dot(heard.rhythm[a],heard.rhythm[b]);
+    const all=[];
+    for(let bar=1;bar+bars-1<=total;bar++){ const i=g.one+(bar-1)*4; if(within&&(g.beats[i]<within.from-.05||barTime(g,bar+bars)>within.to+.05)) continue;
+      let back=-1; for(let o=1;o+bars-1<=total;o++) if(Math.abs(o-bar)>=bars||(bars>total/2&&o!==bar)){ const j=g.one+(o-1)*4; let s=0; for(let k=0;k<len;k++) s+=alike(i+k,j+k); back=Math.max(back,s/len); }
+      let e=0; for(let k=0;k<len;k++) e+=heard.energy[i+k]/len; const seam=i>0?alike(i+len-1,i-1):.5;
+      all.push({bar,bars,score:(back+.1*seam)*Math.min(1,e/(.6*loud||1))}); }      // only a stretch well below the song's usual level is marked down
+    const out=[]; for(const x of all.sort((a,b)=>b.score-a.score||a.bar-b.bar)) if(out.length<n&&out.every(y=>Math.abs(y.bar-x.bar)>=bars)) out.push(x);
+    return out; }
 
   // ---------- the name of an export ----------
   // Artist - Title (Part) | Vibe Vibe | BPM BPM. Nothing is filled in for him: a field he has not given stops the name.
@@ -313,5 +345,5 @@
     let head=tidy(n.artist)+' - '+tidy(n.title); while(size(head+tail)>240) head=[...head].slice(0,-1).join('').trimEnd();     // a Mac's limit is 255 bytes
     return head+tail; }
 
-  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, barTime, barCount } };
+  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops } };
 })(typeof globalThis!=='undefined'?globalThis:window);

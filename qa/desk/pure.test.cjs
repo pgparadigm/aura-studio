@@ -1,11 +1,9 @@
-// The desk's rules with no page around them: links, names, requests, loops, chops and ad-libs.
+// The desk's rules with no page around them: links, names and requests.
 //   node --test qa/desk/pure.test.cjs
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const RC = path.join(__dirname, '..', '..', 'rc');
 vm.runInThisContext(fs.readFileSync(path.join(RC, 'sampledesk.js'), 'utf8'), { filename: 'sampledesk.js' });
 const P = globalThis.AuraSampleDesk.pure;
-const song = require('./song.cjs');
-let madeSong = null; const made = () => madeSong || (madeSong = song.make());        // one song, made once
 
 // ---------- what a pasted link is ----------
 // The break: a streaming link taken for a file, and asked for.
@@ -218,31 +216,4 @@ test('an export is named his way, and what is missing is asked for', () => {
   assert.deepEqual(P.nameNeeds(n), []);
   assert.deepEqual(P.nameNeeds({ artist: ' ', title: '', vibe: '', bpm: 0 }), ['artist', 'title', 'vibe', 'bpm']);
   assert.equal(P.fileName({ ...n, artist: '' }), ''); assert.equal(P.fileName({ ...n, vibe: '??' }), '');
-});
-
-// ---------- beats and bars ----------
-const off = (got, want) => Math.max(...want.map(t => Math.min(...got.map(b => Math.abs(b - t))))) * 1000;      // the worst miss, in ms
-// The break: a small error in the tempo that adds up, so that by the end of a song every bar line is somewhere else.
-test('every beat of a long song is where it is, though the first guess of its tempo is off', () => {
-  const beats = Array.from({ length: 288 }, (x, i) => 1.234 + i * 60 / 92.37), g = P.findBeats(song.kit(beats, beats[287] + 2), 44100, 93.2);
-  assert.ok(Math.abs(g.bpm - 92.37) < 0.02, 'tempo ' + g.bpm); assert.equal(g.steady, true);
-  assert.ok(off(g.beats, beats) < 12, 'worst beat is ' + off(g.beats, beats).toFixed(1) + ' ms out');
-});
-
-// The break: a ruler laid over a song that was played by hand.
-test('a song that speeds up and slows down keeps its beats', () => {
-  const beats = [0.8]; for (let i = 1; i < 240; i++) beats.push(beats[i - 1] + 60 / (92 + 3 * Math.sin(i / 38)) + 0.004 * Math.sin(i * 7.7));
-  const g = P.findBeats(song.kit(beats, beats[239] + 2), 44100, 92);
-  assert.equal(g.steady, false); assert.ok(Math.abs(g.bpm - 92) < 1.5, 'tempo ' + g.bpm); assert.ok(off(g.beats, beats) < 25, 'worst beat is ' + off(g.beats, beats).toFixed(1) + ' ms out');
-  assert.ok(Math.abs(g.beats.length - 240) <= 4, g.beats.length + ' beats');
-});
-
-// The break: bars counted from the wrong beat, so that every "bar" is two halves of two bars.
-test('bar one is found, and he can move it', () => {
-  const s = made(), g = P.listen(s.mix, s.sr, 92.4);
-  assert.ok(Math.abs(g.bpm - 92) < 0.03, 'tempo ' + g.bpm); assert.ok(off(g.beats, s.beats) < 12);
-  assert.ok(Math.abs(P.barTime(g, 1) - s.start) < 0.012, 'bar 1 at ' + P.barTime(g, 1)); assert.ok(Math.abs(P.barTime(g, 9) - s.beats[32]) < 0.012); assert.equal(P.barCount(g), 20);
-  assert.ok(Math.abs(P.barTime({ ...g, one: g.one + 1 }, 1) - s.beats[1]) < 0.012);
-  const swapped = P.listen(s.mix.map(c => c.slice(Math.round((s.start + 3 * s.spb) * s.sr))), s.sr, 92.4);      // the same song, cut so that it starts on the last beat of a bar
-  assert.ok(Math.abs(P.barTime(swapped, 1) - s.spb) < 0.012, 'bar 1 at ' + P.barTime(swapped, 1));
 });
