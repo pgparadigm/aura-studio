@@ -92,7 +92,9 @@ Every part has the original's length and start. Solo, mute, and one Original / P
 their confidence and can be corrected.
 
 **Ad-libs.** The voice is measured three ways: how far off centre it is, how loud it is next to the lead, and whether it sits in a gap
-between lead phrases. Each find is a clip he can keep, drop or trim. This is not ADRess and not REPET (see `MODEL-LICENSES.md`).
+between lead phrases. A word that stands by itself is judged whole, by the level it holds and not by its peak, so one loud vowel does not make it the lead.
+A stop of under 0.4 s inside a lead phrase is not a gap, and what stands off to a side has to last 0.2 s to count as a second singer.
+Each find is a clip he can keep, drop or trim. This is not ADRess and not REPET (see `MODEL-LICENSES.md`).
 
 **No engine running:** Aura's own split gives an approximate instrumental and an approximate voice. Drums, bass and melody are not
 offered, and the desk says why.

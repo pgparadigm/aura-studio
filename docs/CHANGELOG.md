@@ -36,9 +36,12 @@ Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in pla
   times on import and again at every redraw, so the song sank while he worked, and his export with it. Each sound is now read once, the
   loss is put back, and later readings get the same numbers. Browsers that do not do this are left as they are.
 - **With the real model** (2026-12-23, in Brave, from the page): a 33 s song split in 25 s, a 3:30 one in about 2 to 3 minutes. On songs
-  made for testing, with this Mac's own spoken voices over them, each saved part against the true one: instrumental 25 to 29 dB, voice 22
-  to 24, drums 16, bass 17.5. The splitter now holds at most 2.9 GB on the graphics chip instead of 4.6, with the same parts to the last
-  digit.
+  made for testing, with this Mac's own spoken voices over them, each saved part against the true one: instrumental 27 to 29 dB, melody 24
+  to 26, all vocals 23 to 24, bass 17.5, drums 16, lead vocal 14.5 to 17, ad-libs 5 to 8. So the ad-libs are the roughest part by far, and
+  the lead without them is the next. (The first of each pair is with a normal reverb on the voice, the second is dry.)
+- **What a split costs the Mac:** at most 3.9 GB of memory for a 3:30 song, instead of 5.3, with the same parts to the last digit. (The
+  2.9 GB instead of 4.6 in commit `f4efd61` is for a 6 second piece, not for a whole song.) On a Mac that is short of memory this goes to
+  its disk: free disk was down to 0.7 GB during one such split, with other programs open.
 - **Ad-libs, held to real voices:** a spoken "yeah" was missed, because one loud moment made the whole word count as the lead. A word
   that stands by itself is now judged whole, a short stop inside a phrase is not a gap, and a flick of echo is not a second singer. On 90
   spoken songs: answers 5 dB under the lead found 37 of 54 times (was 4), wrong finds 6 (was 31). In a very wet room some are still missed.

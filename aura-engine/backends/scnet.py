@@ -198,8 +198,8 @@ def network():
 
 
 def on_the_chip(net):
-    """The network on the graphics chip, giving back between its steps what the steps before have left behind. None of them needs
-    more than 2.4 GB at once; left alone, the leftovers bring it to 4.6. The parts come out the same to the last digit."""
+    """The network on the graphics chip, giving back between its steps what the steps before have left behind. Left alone it piles
+    up: the whole splitter then peaked at 5.3 GB on a 3:30 song, and at 3.9 this way. The parts are the same to the last digit."""
     import torch
     for name, step in net.named_modules():
         if name.count(".") == 2 and name.split(".")[-1].isdigit():
