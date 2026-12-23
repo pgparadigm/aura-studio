@@ -240,6 +240,13 @@ const layLoop = async T => { const p = T.page; await split(T, 'the melody'); awa
 const placeLoop = async (T, include) => { const p = T.page; await layLoop(T); await p.locator('#dkIn').click(); await p.locator(include ? '#dkInclude' : '#dkDone').click(); await p.locator('#sampleDesk.on').waitFor({ state: 'detached' }); await p.getByRole('button', { name: 'Studio', exact: true }).click(); };
 const SCHEMA = JSON.parse(fs.readFileSync(path.join(__dirname, '../../docs/aura-project.schema.json'), 'utf8')), VALIDATE = fs.readFileSync(path.join(__dirname, '../schema-validate.js'), 'utf8');
 const alone = T => T.page.locator('button[title^="Solo Atmosphere"]').click();
+// The break: the box that says "It is in your song, muted" still there after he included the loop.
+test('the desk says "muted" only while it is true', async T => {
+  const p = T.page, again = async () => { await p.locator('#pathSample').click(); await p.locator('#dkIn').waitFor(); }; await placeLoop(T, false);
+  await again(); assert.equal(await T.sees('#dkPlaced'), true, 'he left it muted, and the desk no longer says so'); await p.locator('#dkInclude').click(); await p.locator('#sampleDesk.on').waitFor({ state: 'detached' });
+  await again(); assert.equal((await lane(T)).muted, false); assert.equal(await T.sees('#dkPlaced'), false, 'the loop is in his track, and the desk still says it is muted');
+  await p.locator('#dkIn').click(); await p.locator('#dkSwapYes').click(); await p.locator('#dkInclude').waitFor(); await p.locator('#dkMineOn').click(); assert.equal(await T.sees('#dkPlaced'), false, 'he included it in the box at the top, and the one below still says it is muted');
+});
 // The break: a loop, or his choice to include it, that a reload loses.
 test('after a reload the loop is back on its lane, included as it was, and in the export', async T => {
   await placeLoop(T, true); await alone(T); await T.page.waitForTimeout(400); await T.page.reload(); await T.page.locator('.sa-lane[data-lane="atmosphere"] .sa-clip').waitFor(); const w = await exported(T, true); for (const [i, m] of matches(T, w, 'melody', [7, 6, 7, 6]).entries()) assert.ok(m.r > .9 && Math.abs(m.lag) <= 88, 'bar ' + (i + 1) + ': ' + JSON.stringify(m));

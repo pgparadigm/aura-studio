@@ -157,6 +157,12 @@ test('no, without and everything but take parts away', () => {
   assert.match(P.parseRequest('drums without drums').problem, /leaves nothing/);
 });
 
+// The break: a part he asked for by its own name thrown out, without a word, because a wider word he sent away covers it too.
+test('a part asked for by name stays when a wider word is sent away', () => {
+  each({ 'only the ad-libs and the drums, no vocals': 'adlibs+drums', 'no vocals, just the ad-libs': 'adlibs', 'lead vocal, no other vocals': 'lead', 'just the drums, no music': 'drums', 'the bass without the instrumental': 'bass' }, parts);
+  each({ 'only the ad-libs and the drums from 0:10 to 0:14, no vocals': 'Ad-libs and drums, without the lead vocal, from 0:10 to 0:14.', 'just the drums, no music': 'Only the drums, the whole song.' }, t => P.sayRequest(P.parseRequest(t)));
+});
+
 // The break: the wrong seconds cut out, or a time mistaken for a part.
 test('a stretch of the song, said in any of the usual ways', () => {
   const R = t => { const r = P.parseRequest(t); return [r.parts.join('+'), r.range]; }, sec = (a, b) => ({ from: { t: a }, to: { t: b } });

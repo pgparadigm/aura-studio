@@ -189,15 +189,16 @@
     if(later) note('Chops, pitch and speed come after this, under Flip it.');
     const missed=[...new Set(s.replace(TOKEN,' ').replace(/ (?:loop(?:s|ed|ing)?|on repeat|repeat(?:ed|ing)?|and)(?= )/g,' ').split(/[^\p{L}\p{N}':]+/u).filter(w=>w&&!FILLER.has(w)))].slice(0,4);
     if(missed.length) note('I didn\u2019t catch '+missed.map(w=>'\u201c'+w+'\u201d').join(', ')+'.');
-    const want=new Set(), not=new Set(); let away='', whole=false;
+    const want=new Map(), not=new Map(), put=(m,x,n)=>m.set(x,Math.min(n,m.get(x)||9)); let away='', whole=false;     // each part, and how narrow the word was that named it
     tokens.forEach((t,i)=>{
       if(t.k==='away') away=t.w; else if(t.k==='back'||t.k==='stop') away='';
       else if(t.k==='whole'){ if(!away) whole=true; }
       // "no vocals, drums and bass" asks for drums and bass; "no drums, bass or vocals" asks for neither. The "or" tells them apart.
       else if(t.k==='comma'){ if(away==='no'||away==='not'){ let j=i+1; while(tokens[j]&&!/^(away|back|stop|or)$/.test(tokens[j].k)) j++; if(!tokens[j]||tokens[j].k!=='or') away=''; } }
-      else if(t.of) t.of.forEach(x=>(away?not:want).add(x)); });
-    if(!want.size&&(whole||not.size)) ATOMS.forEach(x=>want.add(x));
-    const left=new Set([...want].filter(x=>!not.has(x))), out={parts:named(left),without:named(not),range,loop,notes,problem:''};
+      else if(t.of) t.of.forEach(x=>put(away?not:want,x,t.of.length)); });
+    if(!want.size&&(whole||not.size)) ATOMS.forEach(x=>put(want,x,5));
+    // "The ad-libs, no vocals": the ad-libs were asked for by name, so what goes is the rest of the voice.
+    const left=new Set([...want.keys()].filter(x=>!(not.get(x)<=want.get(x)))), out={parts:named(left),without:named(new Set([...not.keys()].filter(x=>!left.has(x)))),range,loop,notes,problem:''};
     if(section&&!range) out.problem='Aura can\u2019t tell where the '+section+' is. Say a time, like \u201cfrom 0:42 to 0:58\u201d.';
     else if(!want.size&&!range&&!loop) out.problem='I didn\u2019t catch a part of the song in that. '+TRY;
     else if(want.size&&!left.size) out.problem='That leaves nothing. Name at least one part to keep.';
@@ -803,7 +804,7 @@
 
     // ----- the loop that is in his song now, whatever is on the desk: whose it is, whether it is in the track, and the way out -----
     const mineName=el('b'), mineSay=el('span',{class:'dksoft'}), mineTags=el('div',{class:'dkrow'}), mineOn=button('dkMineOn','',()=>{ api.include(!api.loop().on); drawMine(); }), mine=step('dkMine',el('p',{class:'dkq'},'In your song now'),el('div',{class:'dkrow dkname'},mineName,mineSay),mineTags,el('div',{class:'dkrow'},mineOn,button('dkMineOut','Take it out',()=>{ api.remove(); drawMine(); })));
-    function drawMine(){ const l=api.loop(); show(mine,!!l); if(!l) return; mineName.textContent=l.name; mineSay.textContent=l.bars+(l.bars===1?' bar':' bars')+', '+l.bpm+' BPM. '+(l.on?'In your track.':'Muted: your export leaves it out.'); mineOn.textContent=l.on?'Mute it':'Include it in my track';
+    function drawMine(){ const l=api.loop(); show(mine,!!l); if(!l||l.on) show(placed,false); if(!l) return; mineName.textContent=l.name; mineSay.textContent=l.bars+(l.bars===1?' bar':' bars')+', '+l.bpm+' BPM. '+(l.on?'In your track.':'Muted: your export leaves it out.'); mineOn.textContent=l.on?'Mute it':'Include it in my track';
       mineTags.replaceChildren(tagRow(l.tag,t=>{ if(song&&song.made.has(l.id)) return tag(t); api.tag(t); drawMine(); })); }
     const tagRow=(now,set)=>el('div',{class:'dkrow dktags',role:'group','aria-label':'Whose recording is it?'},el('span',{class:'dksoft'},'Whose recording is it?'),Object.keys(TAGS).map(t=>el('button',{type:'button',class:'createopt','aria-pressed':String(now===t),data:{tag:t},on:{click:e=>{ const host=e.target.closest('.dkstep'); set(t); const b=host.querySelector('[data-tag="'+t+'"]'); if(b) b.focus(); }}},TAGS[t])));
 
