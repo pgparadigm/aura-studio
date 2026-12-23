@@ -5,7 +5,7 @@ const TAU = 2 * Math.PI;
 const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const hz = midi => 440 * 2 ** ((midi - 69) / 12);
 
-function make({ sr = 44100, bpm = 92, bars = 20, start = 0.5, seed = 7, adlibs = true, tail = 0.7, sameBars = [9, 13, 4], room = 0, voiceOnly = false, said = 0 } = {}) {
+function make({ sr = 44100, bpm = 92, bars = 20, start = 0.5, seed = 7, adlibs = true, tail = 0.7, sameBars = [9, 13, 4], room = 0, voiceOnly = false, said = 0, breath = false } = {}) {
   const r = rng(seed), spb = 60 / bpm, dur = start + bars * 4 * spb + tail, n = Math.round(dur * sr), at = beat => start + beat * spb;
   const stereo = () => [new Float32Array(n), new Float32Array(n)], parts = { drums: stereo(), bass: stereo(), melody: stereo(), lead: stereo(), adlibs: stereo() };
   const put = (p, t0, len, fn, l = 1, rr = 1) => { const a = Math.round(t0 * sr), m = Math.min(n - a, Math.round(len * sr)); for (let i = 0; i < m; i++) { const v = fn(i / sr, i); p[0][a + i] += v * l; p[1][a + i] += v * rr; } };
@@ -34,6 +34,9 @@ function make({ sr = 44100, bpm = 92, bars = 20, start = 0.5, seed = 7, adlibs =
   const phrases = [], ads = [];
   const sing = (bar, beats) => { const t0 = at((bar - 1) * 4), step = spb / 2; for (let i = 0; i < beats * 2; i++) voice(parts.lead, t0 + i * step, step * 0.96, [57, 60, 62, 64][Math.floor(r() * 4)], 0.3, 1, 1); phrases.push({ from: t0, to: t0 + beats * spb - step * 0.04 }); };
   [5, 7, 9, 11].forEach(b => sing(b, 5));
+  // The lead stops for 0.24 s in the middle of every phrase, with a quiet consonant of 0.14 s in the stop, 12 dB under it.
+  if (breath) for (const p of phrases) { const m = (p.from + p.to) / 2, z = Math.round((m - 0.12) * sr), len = Math.round(0.24 * sr), a = Math.round(p.from * sr); let e = 0; for (let i = a; i < z; i++) e += parts.lead[0][i] ** 2; const level = Math.sqrt(e / (z - a)) * 10 ** (-12 / 20) * Math.sqrt(3);
+    for (const c of parts.lead) for (let i = 0; i < len; i++) c[z + i] *= Math.max(0, 1 - i / 200, 1 - (len - i) / 200); put(parts.lead, m - 0.07, 0.14, t => level * edge(t, 0.14, 0.01, 0.01) * (r() * 2 - 1)); }
   const adlib = (bar, beat, len, l, rr, level, how) => { const t0 = at((bar - 1) * 4 + beat); voice(parts.adlibs, t0, len * spb, 67, level, l, rr, 900); ads.push({ from: t0, to: t0 + len * spb, how }); };
   if (adlibs) { [5, 7, 9].forEach(b => adlib(b, 6, 1.25, 1, 1, 0.12, 'gap'));                    // quiet replies, in the gaps after three phrases
     adlib(7, 1, 1, 1, 0.22, 0.17, 'side'); adlib(11, 2, 1, 0.22, 1, 0.17, 'side');                // shouts off to one side, over the lead

@@ -490,7 +490,10 @@
     // lead's own words do.
     for(const [a,b] of runs(f=>all[f]>lead(f)-22,secs(.25),secs(.2))) if(b-a<secs(3)&&lead((a+b)>>1)-top2(a,b,all)>=3) said.fill(1,a,b+1);
     // In a gap: sung, but well under the lead. Next to a loud phrase only what rises again counts, so the lead dying away is not an answer.
+    // A stop of under 0.4 s inside a phrase is no gap: what sounds in it is an s or a t of the lead, or its echo.
+    const pause=secs(.4), low=f=>said[f]||all[f]<=lead(f)-5;
     for(let [a,b] of runs(f=>all[f]>lead(f)-30&&!loud(f),secs(.15),secs(.1))){
+      let p=a, q=b; while(p>=0&&b-p<pause&&low(p)) p--; while(q<total&&q-a<pause&&low(q)) q++; if(p>=0&&q<total&&q-p<pause) continue;
       if(loud(a-1)){ let low=Math.max(0,a-wide), f=low; for(;f<=b&&all[f]<all[low]+4;f++) if(all[f]<all[low]) low=f; if(f>b) continue; a=low; }
       if(loud(b+1)){ let low=Math.min(total-1,b+wide), f=low; for(;f>=a&&all[f]<all[low]+4;f--) if(all[f]<all[low]) low=f; if(f<a) continue; b=low; }
       const level=top2(a,b,all), under=lead((a+b)>>1)-level; while(a<b&&all[a]<level-26) a++; while(b>a&&all[b]<level-26) b--;

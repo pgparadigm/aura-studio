@@ -20,6 +20,11 @@ test('an answer with one loud moment in it is found, and whole', () => {
   for (const o of [{}, { room: 0.06 }, { seed: 4, bpm: 120 }]) { const s = small({ ...o, said: 0.25 }), got = P.findAdlibs(s.parts.vocals, s.sr).filter(c => c.how === 'gap'), show = JSON.stringify(o) + ' ' + got.map(c => c.from.toFixed(2) + '-' + c.to.toFixed(2)).join(', '), want = s.adlibs.filter(a => a.how === 'gap');
     assert.equal(got.length, 3, show); want.forEach((a, i) => assert.ok(near(got[i].from, a.from) && got[i].to > a.to - 0.12 && got[i].to < a.to + 0.4, 'wanted ' + a.from.toFixed(2) + '-' + a.to.toFixed(2) + ', got ' + show)); }
 });
+// The break: an s or a t in a short stop inside a lead phrase, shown to him as an answer.
+test('a stop for breath inside a lead phrase is not a gap', () => {
+  for (const o of [{}, { seed: 4, bpm: 120 }]) { const s = small({ ...o, breath: true }), got = P.findAdlibs(s.parts.vocals, s.sr), show = JSON.stringify(o) + ' ' + got.map(c => c.how + ' ' + c.from.toFixed(2) + '-' + c.to.toFixed(2)).join(', ');
+    assert.equal(got.length, 5, show); s.adlibs.forEach((a, i) => assert.ok(got[i].how === a.how && near(got[i].from, a.from) && near(got[i].to, a.to), 'wanted ' + a.how + ' ' + a.from.toFixed(2) + '-' + a.to.toFixed(2) + ', got ' + show)); }
+});
 // The break: the echo of a room, which every finished record has around the voice, taken for a second singer.
 test('in a room, it still finds them all and does not mistake the echo for a voice', () => {
   for (const o of [{ room: 0.06 }, { room: 0.1 }, { room: 0.06, seed: 3, bpm: 120 }]) { const s = small(o), got = P.findAdlibs(s.parts.vocals, s.sr), show = JSON.stringify(o) + ' ' + got.map(c => c.how + ' ' + c.from.toFixed(2) + '-' + c.to.toFixed(2)).join(', ');
