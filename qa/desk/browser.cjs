@@ -375,6 +375,22 @@ test('MP3 is there too, as long as the song and starting where it starts', async
   let best = null; for (let lag = -1400; lag <= 1400; lag++) { let s = 0; for (let i = 44100; i < 44100 * 3; i += 7) s += got.ch[0][i + lag] * P.drums[0][i]; if (!best || s > best.s) best = { lag, s }; } assert.ok(Math.abs(best.lag) <= 1, 'starts ' + best.lag + ' samples off');
 });
 
+// ---------- songs that are not at 44.1 kHz, or not stereo ----------
+// Another song in the made one's place, with its own true parts for the splitter to give back.
+const instead = (T, sr, mix, parts) => { const w = (f, ch) => fs.writeFileSync(path.join(T.tmp, f), song.wav(ch, sr)); T.file = path.join(T.tmp, 'Mara Vell - Night Bus.wav'); w('Mara Vell - Night Bus.wav', mix); for (const [f, ch] of Object.entries(parts)) { fs.rmSync(path.join(T.tmp, 'parts', f + '.wav'), { force: true }); w('parts/' + f + '.wav', ch); } };
+// The break: the sound of a video, at 48 kHz, brought to another rate on the way in or out, so its parts no longer lie on the original to the sample.
+test('a song at 48 kHz keeps its own rate, its length and its start, in every part', async T => {
+  const s = song.make({ sr: 48000, bars: 6, sameBars: [1, 3, 2] }); instead(T, 48000, s.mix, { drums: s.parts.drums, bass: s.parts.bass, other: s.parts.melody, vocals: s.parts.vocals }); await split(T, 'only the instrumental'); const p = T.page; await p.locator('#dkVibe').fill('dark moody');
+  const w = wavIn((await saved(T, () => p.locator('#dkSave').click())).bytes); assert.deepEqual([w.sr, w.N], [48000, s.n]); const d = off(w, (c, i) => s.parts.drums[c][i] + s.parts.bass[c][i] + s.parts.melody[c][i]); assert.ok(d < 0.0003, 'the instrumental is not the song without its voice: ' + d);
+});
+// The break: an "instrumental" of a mono song that is silence, because the approximate way takes away whatever both sides share.
+test('a mono song is told that the approximate way cannot work, and splits for real when the splitter is there', async T => {
+  const m = Object.fromEntries(['drums', 'bass', 'melody', 'vocals'].map(k => [k, T.made.parts[k][0].map((v, i) => (v + T.made.parts[k][1][i]) / 2)])), band = m.drums.map((v, i) => v + m.bass[i] + m.melody[i]), p = T.page;
+  instead(T, 44100, [band.map((v, i) => v + m.vocals[i])], { drums: [m.drums, m.drums], bass: [m.bass, m.bass], other: [m.melody, m.melody], vocals: [m.vocals, m.vocals] }); fs.writeFileSync(path.join(T.tmp, 'parts/gone'), '');
+  await opened(T); await part(T, 'instrumental').click(); await p.locator('#dkGo').click(); await p.locator('#dkRough').click(); await p.waitForFunction(() => /same on both sides/.test(document.getElementById('dkWhy').textContent)); assert.match(await T.say('#dkWhy'), /needs the real splitter/); assert.equal(await T.sees('#dkHear'), false, 'parts were shown that are not there');
+  fs.rmSync(path.join(T.tmp, 'parts/gone')); await p.locator('#dkAgain').click(); await p.locator('#dkHear').waitFor(); await p.locator('#dkVibe').fill('dark moody'); const w = wavIn((await saved(T, () => p.locator('#dkSave').click())).bytes); assert.equal(w.N, T.made.n); const d = off(w, (c, i) => band[i]); assert.ok(d < 0.0003, 'the instrumental is not the song without its voice: ' + d);
+});
+
 // ---------- how it looks ----------
 // Held to the rules of the main suite's own measure (qa/dashboard-l.qa.js): no words cut off or covered, nothing on top of anything else,
 // controls 8 px apart. Every step of the desk, every page of it, at the sizes a phone and a Mac show.
