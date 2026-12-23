@@ -10699,7 +10699,7 @@
     const render=()=>{
       const list=recentProjects(); host.innerHTML='';
       if(!list.length){ const p=document.createElement('div'); p.className='recentempty';
-        p.textContent='No recent projects yet. Save a project and it will appear here.';
+        p.textContent='No recent projects yet. '+(FROM_START?FROM_WEB:'Save a project and it will appear here.');
         host.appendChild(p); return; }
       list.forEach((r,i)=>{
         const row=document.createElement('div'); row.className='recentrow';
@@ -13940,6 +13940,9 @@
     {key:'guidance', title:"Aura's ideas", text:'Aura suggests one change at a time. Preview it first, and Apply only if you like it.',
       at:['#phoneTabs [data-p="aura"]','#drGuideBlock','#saShape','#askOpen']},
   ];
+  // The address "Start Sample Desk" opens. A browser keeps the songs of each address apart, so it has none of the website's: said first.
+  const FROM_START=/^(127\.0\.0\.1|localhost)$/.test(location.hostname)&&location.port==='8798', FROM_WEB='Songs you made on the Aura website are not here. To bring one over, Save it there, then choose Open Project here.';
+  if(FROM_START) TOUR.unshift({key:'here', title:'Aura on your Mac', text:FROM_WEB, at:['#projMenuBtn','#projX']});
   let tourIx=-1, tourEl=null, ringEl=null;
   function tourBuild(){ if(tourEl) return;
     ringEl=document.createElement('div'); ringEl.id='auraTourRing'; ringEl.className='tourring'; ringEl.hidden=true;
