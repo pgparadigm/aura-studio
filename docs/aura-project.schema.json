@@ -9,8 +9,8 @@
   "properties": {
     "format": { "const": "aura-project" },
     "schemaVersion": {
-      "type": "integer", "minimum": 1, "maximum": 6,
-      "description": "The lowest reader version that can open the file without losing anything: 2 base, 3 with any of lowEnd, variations, performance, groove, lyrics, intention or a drawn energy curve, 4 with vocal takes inside, 5 with a section's own Warmth (project.energy.w), 6 with vocal takes stored at 24-bit (13.9.0-rc.17 on). A reader refuses a number above the one it knows."
+      "type": "integer", "minimum": 1, "maximum": 7,
+      "description": "The lowest reader version that can open the file without losing anything: 2 base, 3 with any of lowEnd, variations, performance, groove, lyrics, intention or a drawn energy curve, 4 with vocal takes inside, 5 with a section's own Warmth (project.energy.w), 6 with vocal takes stored at 24-bit (13.9.0-rc.17 on), 7 with the record of a loop from Sample a song (project.sampleLoop). A reader refuses a number above the one it knows."
     },
     "appVersion": { "type": "string", "description": "Semantic version of the Aura build that wrote the file (e.g. \"13.9.0-rc.2\"). Informational." },
     "projectId": { "type": "string", "description": "Stable identity: a UUID (crypto.randomUUID) where available, otherwise an aura_ id." },
@@ -38,7 +38,7 @@
       "properties": {
         "hasDrums": { "type": "boolean" }, "hasChords": { "type": "boolean" }, "hasBass": { "type": "boolean" },
         "hasMelody": { "type": "boolean" }, "hasArrangement": { "type": "boolean" }, "hasMixerOverrides": { "type": "boolean" },
-        "hasVocalTakes": { "type": "boolean" }, "hasImportedAudio": { "type": "boolean" },
+        "hasVocalTakes": { "type": "boolean" }, "hasImportedAudio": { "type": "boolean" }, "hasSampleLoop": { "type": "boolean" },
         "hasLowEnd": { "type": "boolean" }, "hasVariations": { "type": "boolean" }, "hasPerformance": { "type": "boolean" },
         "hasGroove": { "type": "boolean" }, "hasLyrics": { "type": "boolean" }, "hasIntention": { "type": "boolean" }
       }
@@ -133,7 +133,23 @@
         "groove": { "type": "object", "description": "The groove controls c, seed s, and source sf (schema 3 when changed from the defaults)." },
         "lyrics": { "type": "object", "description": "The singer's words: t (text per section) and n (notes per section). Text only (schema 3 when present)." },
         "intention": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The project intention: what this record is trying to be (schema 3 when any field is set)." },
-        "energy": { "$ref": "#/definitions/energy" }
+        "energy": { "$ref": "#/definitions/energy" },
+        "sampleLoop": { "$ref": "#/definitions/sampleLoop" }
+      }
+    },
+    "sampleLoop": {
+      "type": "object",
+      "description": "The loop from Sample a song that is on the Sample lane: its record, never its audio, which stays in the browser that made it under this id. Present means schemaVersion 7.",
+      "required": ["id", "name", "tag", "bars", "bpm", "on"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]{8,40}$" },
+        "name": { "type": "string" },
+        "tag": { "enum": ["mine", "licensed", "demo"], "description": "What the singer says about the recording it came from. demo is Demo Only, and a release may not use it." },
+        "bars": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "bpm": { "type": "integer", "minimum": 60, "maximum": 160 },
+        "key": { "type": "integer", "minimum": 0, "maximum": 11 },
+        "mode": { "enum": ["major", "minor"] },
+        "on": { "type": "integer", "minimum": 0, "maximum": 1, "description": "1 when the singer included it in the track; a loop starts muted." }
       }
     }
   }

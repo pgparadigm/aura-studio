@@ -598,7 +598,8 @@ export async function n6SchemaValid() { await settle(600);
   for (let i = 0; i < d.length; i++) d[i] = 0.2 * Math.sin(2 * Math.PI * 220 * i / 22050);
   S().takeInstall(buf, 0); await settle(400); files.take = S().buildFile('QA schema take', true);
   const errors = Object.fromEntries(Object.entries(files).map(([k, f]) => [k, check(f)]));
-  const BAD = { tooNew: f => { f.schemaVersion = 7; },   // rc.17: 6 is this build's own audioInside: f => { f.mediaPersistence.importedAudioEmbedded = true; },
+  // 7 is this build's own since Sample a song. (From rc.17 on a comment here had swallowed audioInside; it is back.)
+  const BAD = { tooNew: f => { f.schemaVersion = 8; }, audioInside: f => { f.mediaPersistence.importedAudioEmbedded = true; },
     warmthOut: f => { f.project.energy.w['2'] = 150; }, fiveSections: f => { f.project.patterns.pop(); } };
   const refused = Object.fromEntries(Object.entries(BAD).map(([k, fn]) => { const f = JSON.parse(JSON.stringify(files.warmth)); fn(f); return [k, check(f).length > 0]; }));
   const versions = { fresh: files.fresh.schemaVersion, warmth: files.warmth.schemaVersion, take: files.take.schemaVersion };

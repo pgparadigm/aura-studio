@@ -6410,7 +6410,7 @@
     gv:'groove', ly:'lyrics', pi:'intention',
     // Same rule again: without a readable name the drawn energy curve would be written to the file
     // and dropped on reopen.
-    en:'energy' };
+    en:'energy', lp:'sampleLoop' };
   const READ_INV=Object.fromEntries(Object.entries(READ_MAP).map(([c,r])=>[r,c]));
   READ_INV.stateVersion='v';   // accept the earlier schema-2 name on read
   function toReadable(compact){ const o={}; for(const k in compact) o[READ_MAP[k]||k]=compact[k]; return o; }
@@ -10701,7 +10701,7 @@
 
   // The highest .aura schema this build can read and write — independent of the app version.
   // v13.3 added three optional blocks: `lowEnd`, `variations` and `performance`.
-  const SCHEMA_VERSION=6;   // rc.12: 4 = the file may carry vocal takes (media.vocalTakes); 13.9.0-rc.2: 5 = per-section Warmth (energy.w); rc.17: 6 = the takes are 24-bit
+  const SCHEMA_VERSION=7;   // Sample a song: 7 = the record of a loop (sampleLoop); rc.12: 4 = the file may carry vocal takes (media.vocalTakes); 13.9.0-rc.2: 5 = per-section Warmth (energy.w); rc.17: 6 = the takes are 24-bit
   // ...but the number WRITTEN into a file is the minimum a reader must understand to open it
   // without losing anything, not simply the newest this build knows.
   //
@@ -10726,6 +10726,8 @@
     const hasIntent = !!(st.pi && Object.keys(st.pi).some(k => st.pi[k]));
     // A drawn energy curve is content a schema-2 reader would drop, so it asks for 3 as well.
     const hasEnergy = !!(st.en && Array.isArray(st.en.t));
+    // A loop from Sample a song: a reader before 7 would drop its record, and its Demo Only tag with it.
+    if(st.lp) return 7;
     // Per-section Warmth: a reader before 5 would open the file and play the song's Warmth in every section.
     if(st.en && st.en.w && Object.keys(st.en.w).length) return 5;
     return (hasLow||hasVar||hasPerf||hasGroove||hasLyrics||hasIntent||hasEnergy) ? 3 : 2;
@@ -10753,7 +10755,7 @@
     const snap=pre?pre.snap:voxSnapshot().filter(t=>t.buf);
     const takes=snap.map((t,i)=>({ track:t.id, name:voxName(t.id), sampleRate:t.buf.sampleRate,
       channels:t.buf.numberOfChannels, length:t.buf.length, head:t.head, clips:t.clips, passes:t.passes||[], seq:t.seq, wav:pre?pre.wavs[i]:b64FromBytes(takeWavBytes(t.buf)) }));
-    const content=pre?Object.assign({},pre.content):contentFlags(); if(takes.length) content.hasVocalTakes=true;
+    const content=pre?Object.assign({},pre.content):contentFlags(); if(takes.length) content.hasVocalTakes=true; if(st.lp) content.hasSampleLoop=true;
     const file={
       format:'aura-project',
       schemaVersion:Math.max(takes.length?6:0, requiredSchema(st)),   // minimum reader version — see requiredSchema(); 5 with per-section Warmth, 6 when takes are inside (rc.17: 24-bit, which rc.16 cannot read)

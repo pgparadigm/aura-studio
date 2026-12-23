@@ -6,7 +6,7 @@ machine-checkable version is [`aura-project.schema.json`](aura-project.schema.js
 `qa/dashboard-n.qa.js` (`n6SchemaValid`) checks that the files the `/rc/` build writes match it.
 
 Restored on 2026-11-03 from the July version (removed from the site root on 2026-07-30) and brought up to schema 5;
-schema 6 since 13.9.0-rc.17.
+schema 6 since 13.9.0-rc.17; schema 7 with Sample a song.
 Imported audio is **never** stored in a project file or a share link. Vocal takes are stored in a file only when the
 project has them (schema 4; at 24-bit, schema 6); share links never carry audio.
 
@@ -32,7 +32,7 @@ project has them (schema 4; at 24-bit, schema 6); share links never carry audio.
 ### Version fields, disambiguated
 
 - **`schemaVersion`**: the on-disk *format*, written as the **minimum** a reader must understand, not the newest the
-  writer knows. Aura refuses a file whose number is above the one it reads (5 in the `/rc/` build).
+  writer knows. Aura refuses a file whose number is above the one it reads (7 in the `/rc/` build).
 
   | Value | Written when the file holds |
   |---|---|
@@ -41,6 +41,7 @@ project has them (schema 4; at 24-bit, schema 6); share links never carry audio.
   | 4 | vocal takes (`media.vocalTakes`) |
   | 5 | a section's own Warmth (`project.energy.w`), since 13.9.0-rc.2 |
   | 6 | vocal takes stored at 24-bit, since 13.9.0-rc.17 (a reader before it cannot read them, so it refuses the file) |
+  | 7 | the record of a loop from Sample a song (`project.sampleLoop`); a reader before it would drop the loop's Demo Only tag, so it refuses the file |
 
 - **`appVersion`**: which Aura *build* wrote the file. Purely informational; never gates loading.
 - **`project.internalStateVersion`**: the compact-state migration counter shared with the browser autosave and share
@@ -155,6 +156,7 @@ Exactly **32** bars. Each slot is a section index `0`–`5`, or `null` for an em
 | `lyrics` | `{ t, n }` | The singer's words (`t`) and notes (`n`) per section. Text only. Schema 3 when any. |
 | `intention` | object of strings | What the record is trying to be (`feeling`, `subject`, `motif`, …). Schema 3 when any is set. |
 | `energy` | `{ t, p, s, w }` | The dashboard's energy intent, written only once the singer has used it (see below). |
+| `sampleLoop` | `{ id, name, tag, bars, bpm, key, mode, on }` | The loop from Sample a song on the Sample lane. Schema 7 when there is one (see below). |
 
 ### `energy` — `{ t, p, s, w }`
 
@@ -167,6 +169,16 @@ Exactly **32** bars. Each slot is a section index `0`–`5`, or `null` for an em
   A section without one plays the song's Warmth, which is how a file from before 13.9.0-rc.2 opens with its Warmth in
   every section. From each such section's first bar, the chords channel's high and low shelves lean away from the
   mixer's setting by 0.16 dB and 0.1 dB a point.
+
+### `sampleLoop`: `{ id, name, tag, bars, bpm, key, mode, on }`
+
+The record of the loop, **never its audio**. The sound stays in the browser that made it, under `id`. Opened in
+another browser, the lane is empty and Aura says which loop is missing, by its `name`.
+
+- **`tag`**: what the singer says about the recording it came from: `mine`, `licensed` or `demo` (Demo Only, the
+  default). A tag Aura does not know is read as `demo`.
+- **`bars`**, **`bpm`**, **`key`** (`0` to `11`, C to B), **`mode`** (`major` or `minor`): what the loop was made at.
+- **`on`**: `1` when the singer included it in the track, `0` while it is muted. A loop starts muted.
 
 ## Loading behaviour
 

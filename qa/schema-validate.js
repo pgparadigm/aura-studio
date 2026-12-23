@@ -1,6 +1,6 @@
 /* Tiny, dependency-free JSON-Schema (draft-07 subset) validator.
    Supports exactly the keywords aura-project.schema.json uses:
-   type (incl. ["x","null"]), const, enum, minimum, maximum, minItems, maxItems,
+   type (incl. ["x","null"]), const, enum, pattern, minimum, maximum, minItems, maxItems,
    items (schema OR tuple array), additionalItems:false, properties, required,
    additionalProperties (bool|schema), and $ref into #/definitions.
    Runs unchanged in the browser and in any CommonJS/JS host. */
@@ -45,6 +45,8 @@
     if (schema.enum && !schema.enum.some(function (e) { return eq(e, data); }))
       errs.push(path + ': ' + JSON.stringify(data) + ' not one of ' + JSON.stringify(schema.enum));
 
+    if (typeof data === 'string' && schema.pattern && !new RegExp(schema.pattern).test(data))
+      errs.push(path + ': ' + JSON.stringify(data) + ' does not match ' + schema.pattern);
     if (typeof data === 'number') {
       if ('minimum' in schema && data < schema.minimum) errs.push(path + ': ' + data + ' < minimum ' + schema.minimum);
       if ('maximum' in schema && data > schema.maximum) errs.push(path + ': ' + data + ' > maximum ' + schema.maximum);
