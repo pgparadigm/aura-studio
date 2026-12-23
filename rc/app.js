@@ -651,8 +651,9 @@
   // set the level there, at once (a mono song read 3 dB low live until a mix control was touched).
   function armAsIsLive(){ const g=liveBus&&liveBus.sampleAsIn&&liveBus.sampleAsIn.gain; if(!g||!ac) return; const t=ac.currentTime;
     g.cancelScheduledValues(t); g.setValueAtTime(sampleAsIsGain(),t); }
+  // A loop from Sample a song never runs once: going round is what it is.
   function sampleRunsOnce(){
-    return !!(smp.buf && smp.on && groupGain('sample')>0 && refWholeFile()); }
+    return !!(smp.buf && smp.on && !smp.loop && groupGain('sample')>0 && refWholeFile()); }
   function refBeatSec(){ return smp.bpm?60/smp.bpm:0; }
   // Aura reads the imported record's TEMPO but not where its bar one is, so the grid is counted
   // from the start of the file and the section's LENGTH is counted from wherever the start ends up.
@@ -11420,16 +11421,16 @@
     refSectHist.past.push(refSectSnap()); refSectApply(refSectHist.future.pop()); return true; }
   function refSectHistReset(){ refSectHist.past.length=0; refSectHist.future.length=0; }
   // The single writer. Everything else — drag, slider, button, fixture — goes through here, so the
-  // clamp and the minimum length are stated once.
+  // clamp and the minimum length are stated once. The bars of a loop are picked in Sample a song.
   function refSectSet(a,b){
-    const d=refDur(); if(!d) return false;
+    const d=refDur(); if(!d||smp.loop) return false;
     let s=Math.max(0,Math.min(d,+a||0)), e=Math.max(0,Math.min(d,(b==null?d:+b)));
     if(e<s){ const t=s; s=e; e=t; }
     if(e-s<REF_MIN) return false;
     smp.offset=s; smp.end=(e>=d-0.0005)?null:e;
     refSectPaint(); return true;
   }
-  function refSectWhole(){ if(!smp.buf) return false; smp.offset=0; smp.end=null; refSectPaint(); return true; }
+  function refSectWhole(){ if(!smp.buf||smp.loop) return false; smp.offset=0; smp.end=null; refSectPaint(); return true; }
   function refSectToBeats(){
     const b=refBeatSec(), r=refRegion(); if(!b||!smp.buf) return false;
     const n=Math.max(1,Math.round((r.end-r.start)/b));
@@ -11739,7 +11740,7 @@
       if(+bpmEl.value!==tb){ bpmEl.value=String(tb); bpmVal.textContent=String(tb); refreshSmpRate(); tempoNote=' Tempo set to '+tb+' BPM, your song\u2019s own.'; } }
     applyAllGroupsLive(); syncMixerUI(); autosave();
     try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); }      // the lane shows a muted clip dimmed, and says so
-    if(playing){ stopSample(); sampleSrc=scheduleSample(ac,liveBus,now()+.05,null); }
+    if(playing&&!smp.loop){ stopSample(); sampleSrc=scheduleSample(ac,liveBus,now()+.05,null); }      // a loop has been running silently, in step
     toast(mix.sample.mute?'Your recording is out of the track and out of your export'
                          :smp.loop?'Your loop is part of the track now, and will be in your export.':'Your recording is now part of the track, as it is, and will be in your export.'+tempoNote);
   }
