@@ -421,7 +421,8 @@
     const speed=flip.speed||1, runs=[]; let beat=0;
     for(const s of flip.slots){ if(s.rest){ beat+=s.rest; continue; } const c=chops[s.c], semis=(s.semis||0)+(flip.semis||0), last=runs[runs.length-1];
       if(last&&last.end===beat&&last.c+1===s.c&&last.semis===semis&&!last.rev&&!s.rev){ last.c=s.c; last.to=c.to; last.end+=c.beats; } else runs.push({c:s.c,from:c.from,to:c.to,semis,rev:!!s.rev,start:beat,end:beat+c.beats}); beat+=c.beats; }
-    const bars=Math.max(1,Math.ceil(beat/speed/4-1e-6)), at=b=>Math.round(b/speed*60/bpm*sr), loop=Math.round(bars*240/bpm*sr), fade=Math.round(sr*.005), tail=Math.round(sr*.1), out=[new Float32Array(loop+tail),new Float32Array(loop+tail)];
+    let when=0; const spots=[], bars=Math.max(1,Math.ceil(beat/speed/4-1e-6)), at=b=>Math.round(b/speed*60/bpm*sr), loop=Math.round(bars*240/bpm*sr), fade=Math.round(sr*.005), tail=Math.round(sr*.1), out=[new Float32Array(loop+tail),new Float32Array(loop+tail)];
+    for(const s of flip.slots){ const n=s.rest||chops[s.c].beats; if(!s.rest) spots.push({from:at(when),to:at(when+n)}); when+=n; }      // where each piece sits, for the pads
     for(const run of runs){ const a=at(run.start), len=at(run.end)-a, src=Math.round(run.from*sr), n=Math.round((run.to-run.from)*sr), edge=Math.ceil(sr*.06), ratio=len/n;
       for(const name in parts){ const ch=parts[name], got=[0,1].map(k=>{ const c=ch[k]||ch[0], x=new Float32Array(n+2*edge), lo=Math.max(0,src-edge); x.set(c.subarray(lo,Math.min(c.length,src+n+edge)),lo-(src-edge)); return run.rev?x.reverse():x; });
         const drums=name==='drums', semis=drums?0:run.semis, f=2**(semis/12); let y=stretch(got,ratio*f,sr,drums?'beat':'tone'); if(semis) y=y.map(c=>readAt(c,f,Math.round((n+2*edge)*ratio)));
@@ -429,7 +430,7 @@
         const lead=Math.round(edge*ratio); for(let i=-fade;i<len;i++){ const g=i<0?(i+fade)/fade:i>=len-fade?(len-i)/fade:1, p=((a+i)%loop+loop)%loop; for(const k of [0,1]) out[k][p]+=g*(y[k][lead+i]||0); } } }
     let peak=0; for(const c of out) for(let i=0;i<loop;i++) peak=Math.max(peak,Math.abs(c[i])); if(peak>.98) for(const c of out) for(let i=0;i<loop;i++) c[i]*=.98/peak;
     for(const c of out) c.copyWithin(loop,0,tail);                       // the start again, so a player that reads a little past the end finds the right sound there
-    return {ch:out,loop,bars}; }
+    return {ch:out,loop,bars,spots}; }
 
   // ---------- three ideas ----------
   // How far to move one key into another, the short way round. A minor key counts as the major key that shares its notes.
@@ -756,9 +757,16 @@
           small('dkMore','Repeat','The same again after this one',()=>{ const slots=flip.slots.slice(); slots.splice(slot+1,0,{...s}); slot++; change({slots}); },n>=32),small('dkLess','Remove','Take this place out',()=>change({slots:flip.slots.filter((x,i)=>i!==slot)}),n<2)),
         el('div',{class:'dkrow'},el('span',{id:'dkAllSay'},'Whole loop: pitch '+signed(flip.semis)),small('dkAllDown','Lower','The whole loop lower by a half step',()=>change({semis:flip.semis-1}),flip.semis<=-12),small('dkAllUp','Higher','The whole loop higher by a half step',()=>change({semis:flip.semis+1}),flip.semis>=12)),
         chips('dkSpeed','Speed',[[.5,'Half speed'],[1,'Normal speed'],[2,'Double speed']].map(([v,t])=>chip({speed:String(v)},flip.speed===v,t,()=>change({speed:v})))),
-        el('div',{class:'dkrow'},el('label',null,'Tempo ',fit)),el('div',{class:'dkrow'},loopBtn,button('dkIn','Into the song',()=>into())));
+        el('div',{class:'dkrow'},el('label',null,'Tempo ',fit)),el('div',{class:'dkrow'},loopBtn,button('dkIn','Into the song',()=>into()),button('dkPads','To the pads',()=>toPads())));
       show(table,true); if(was){ const again=document.getElementById(was); if(again&&!again.disabled) again.focus(); } }
     fit.addEventListener('change',()=>{ quiet(); show(placed,false); drawTable(); });
+    // His pieces, as he laid them out and shaped them, one pad each and no more than the sixteen pads there are. A rest gets no pad.
+    async function toPads(){
+      flipSay.textContent='Cutting the pieces\u2026'; const on=song; try{ const r=await sound(flip); if(song!==on) return; flipSay.textContent='';
+        const spots=r.spots.slice(0,Math.min(16,flip.slots.filter(s=>!s.rest).length)), one=new Float32Array(spots.reduce((a,s)=>a+s.to-s.from,0)), cuts=[]; let at=0;
+        for(const s of spots){ cuts.push({start:at/on.sr,end:(at+s.to-s.from)/on.sr}); for(let i=s.from;i<s.to;i++) one[at++]=(r.ch[0][i]+r.ch[1][i])/2; }
+        song.pads.push(api.pads({ch:one,sr:on.sr,cuts,name:loopName(),tag:on.tag})); }
+      catch(e){ console.error(e); flipSay.textContent='Aura could not cut those pieces. Your song has not changed.'; } }
     const loopName=()=>nameOf(song)+' ('+listed(flip.parts.map(partName))+' loop)';
     async function into(sure){
       const there=api.holds(); show(swap,false); if(there&&!sure){ swapSay.textContent='That lane already holds '+there+'. It holds one thing at a time.'; return show(swap,true); }
@@ -788,12 +796,12 @@
         if(buf.duration>600) return say(file.name+' is longer than ten minutes. The desk takes one song at a time, up to ten minutes.');
         const ch=Array.from({length:Math.min(2,buf.numberOfChannels)},(x,i)=>buf.getChannelData(i)), n=parseFile(file.name), guess=api.guess(buf);
         await paint(); if(mine!==opening) return;
-        clear(); song={name:file.name,artist:n.artist||(named?named.artist:''),title:n.title||(named?named.title:''),buf,ch,sr:buf.sampleRate,dur:buf.duration,g:listen(ch,buf.sampleRate,guess.bpm),key:guess.key.key,mode:guess.key.mode,sure:{},alt:guess.key.alt,tag:'demo',made:new Set()};
+        clear(); song={name:file.name,artist:n.artist||(named?named.artist:''),title:n.title||(named?named.title:''),buf,ch,sr:buf.sampleRate,dur:buf.duration,g:listen(ch,buf.sampleRate,guess.bpm),key:guess.key.key,mode:guess.key.mode,sure:{},alt:guess.key.alt,tag:'demo',made:new Set(),pads:[]};
         song.sure={bpm:howSure(song.g.conf),key:guess.key.alt?'close call, could be '+KEYS[guess.key.alt.key]+' '+guess.key.alt.mode:howSure(guess.key.conf)}; say(''); drawCard(); }
       catch(e){ if(mine!==opening) return; const why=await api.whyNot(file,e).catch(()=>null); say(why&&why.message||'Aura could not read '+file.name+' in this browser. Try a WAV or an MP3 of it.'); } }
     // What was read in it, each with how sure Aura is, and each his to correct.
-    // One recording, one tag: a loop of it that is already in the song changes with it.
-    function tag(t){ song.tag=t; const l=api.loop(); if(l&&song.made.has(l.id)) api.tag(t); drawCard(); drawMine(); }
+    // One recording, one tag: a loop of it that is already in the song changes with it, and so do pieces of it on the pads.
+    function tag(t){ song.tag=t; api.tagPads(song.pads,t); const l=api.loop(); if(l&&song.made.has(l.id)) api.tag(t); drawCard(); drawMine(); }
     function drawCard(){
       const g=song.g, tempo=el('input',{id:'dkBpm',type:'number',min:'40',max:'220',step:'0.1',value:String(Math.round(g.bpm*10)/10),'aria-label':'Tempo in BPM',on:{change:()=>{ const v=+tempo.value; if(!(v>=40&&v<=220)){ tempo.value=String(Math.round(song.g.bpm*10)/10); return; } song.g=listen(song.ch,song.sr,v); song.sure.bpm='yours'; drawCard(); }}});
       const key=el('select',{id:'dkKey','aria-label':'Key',on:{change:()=>{ song.key=parseInt(key.value,10); song.mode=/m$/.test(key.value)?'minor':'major'; song.sure.key='yours'; drawCard(); }}},['major','minor'].map(m=>KEYS.map((k,i)=>el('option',{value:i+(m==='minor'?'m':''),selected:i===song.key&&m===song.mode},k+' '+m))));
