@@ -1471,10 +1471,9 @@
 
   <!-- Sample Desk: bring in a song, say what to take from it, take only that. This is its frame; the desk is sampledesk.js. -->
   <div class="welcome" id="sampleDesk" role="dialog" aria-modal="true" aria-labelledby="dkTitle">
-    <div class="wcard createcard dkcard">
-      <button type="button" class="ghost wclose" id="dkClose" aria-label="Close Sample Desk">✕</button>
-      <h2 id="dkTitle">Sample a song</h2>
-      <p>Bring in a song, say what you want from it, and take only that. The song stays on this device.</p>
+    <div class="wcard createcard dkcard" id="dkFrame">
+      <div class="dktop"><h2 id="dkTitle">Sample a song</h2><button type="button" class="ghost wclose" id="dkClose" aria-label="Close Sample Desk">✕</button></div>
+      <p class="dkintro">Bring in a song, say what you want from it, and take only that. The song stays on this device.</p>
       <div id="dkBody"></div>
     </div>
   </div>

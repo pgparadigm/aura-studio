@@ -375,4 +375,27 @@ test('MP3 is there too, as long as the song and starting where it starts', async
   let best = null; for (let lag = -1400; lag <= 1400; lag++) { let s = 0; for (let i = 44100; i < 44100 * 3; i += 7) s += got.ch[0][i + lag] * P.drums[0][i]; if (!best || s > best.s) best = { lag, s }; } assert.ok(Math.abs(best.lag) <= 1, 'starts ' + best.lag + ' samples off');
 });
 
+// ---------- how it looks ----------
+// Held to the rules of the main suite's own measure (qa/dashboard-l.qa.js): no words cut off or covered, nothing on top of anything else,
+// controls 8 px apart. Every step of the desk, every page of it, at the sizes a phone and a Mac show.
+const MEASURE = '(() => {' + fs.readFileSync(path.join(ROOT, 'qa/dashboard-l.qa.js'), 'utf8').replace(/^export /gm, '') + '\nwindow.__L = { spacing, spacingPages }; })()';
+const look = async (T, where) => { const p = T.page; if (!await p.evaluate(() => !!window.__L)) await p.addScriptTag({ content: MEASURE });
+  const r = await p.evaluate(() => { const f = document.getElementById('dkFrame'), on = document.getElementById('sampleDesk').classList.contains('on'); return on && f.scrollHeight > f.clientHeight + 1 ? window.__L.spacingPages('base', 'dkFrame') : window.__L.spacing('base'); });
+  assert.ok(r.examined && r.examined.lines > 3, where + ': nothing was measured, ' + JSON.stringify(r)); (T.bad = T.bad || []).push(...r.faults.map(f => where + ': ' + f)); };
+const neat = T => assert.equal(T.bad.length, 0, T.bad.length + ' faults\n' + T.bad.join('\n'));
+for (const [w, h] of [[390, 844], [393, 660], [720, 778], [1440, 700]]) {
+  test('nothing is cut off, covered or crowded while he brings in a song and splits it, at ' + w + ' x ' + h, async T => {
+    const p = T.page; await T.open(); await p.setViewportSize({ width: w, height: h }); await look(T, 'empty'); await p.locator('#dkLink').fill('Mara Vell - Night Bus'); await p.locator('#dkLoad').click(); await p.locator('#dkFind').waitFor(); await look(T, 'show me your folder'); await p.locator('#dkFolderIn').setInputFiles(folderAt(T)); await p.locator('[data-match]').first().waitFor(); await look(T, 'his own copy');
+    await p.locator('#dkFile').setInputFiles(T.file); await p.locator('#dkAsk').waitFor(); await p.locator('#dkAsk').fill('only the ad-libs and the drums from 0:10 to 0:14, no vocals'); await look(T, 'what do you want'); await p.locator('#dkAsk').fill('ad-libs and drums'); T.hold(true); await p.locator('#dkGo').click(); await p.locator('#dkBar').waitFor(); await look(T, 'splitting'); T.hold(false); await p.locator('#dkHear').waitFor({ timeout: 15000 }); await p.locator('#dkClips [data-clip="2"] .dkkeep').click(); await look(T, 'the parts'); neat(T);
+  });
+  test('nothing is cut off, covered or crowded while he makes a loop, saves, and comes back later, at ' + w + ' x ' + h, async T => {
+    const p = T.page, again = () => p.locator('#pathSample').evaluate(b => b.click()); await split(T, 'the melody and the ad-libs from 0:10 to 0:14'); await p.setViewportSize({ width: w, height: h }); await p.locator('#dkIdeasGo').click(); await p.locator('[data-idea="2"]').waitFor();
+    await p.locator('#dkFlipGo').click(); await p.locator('#dkBars').waitFor(); await p.locator('#dkBy [data-by="hit"]').click(); await p.locator('#dkBack').click(); await p.locator('#dkDown').click(); await p.locator('[data-slot="2"]').click(); await p.locator('#dkRest').click(); await p.locator('#dkIn').click(); await p.locator('#dkPlaced').waitFor(); await look(T, 'the loop table'); await p.locator('#dkInclude').click();
+    await again(); await p.locator('#dkVibe').fill('dark moody'); await p.locator('#dkIn').click(); await p.locator('#dkSwap').waitFor(); await look(T, 'a loop in his song, and another to put there'); await p.locator('#dkClose').click();
+    await p.locator('#exportX').evaluate(b => b.click()); await p.locator('#demoAsk').waitFor(); await look(T, 'the question before an export'); await p.locator('#demoBack').click();
+    await again(); await p.locator('#dkPads').click(); await p.locator('#sampleDesk.on').waitFor({ state: 'detached' }); await p.waitForTimeout(500); await look(T, 'the pads'); await p.waitForTimeout(700);
+    await p.reload(); await again(); await p.locator('#dkKept').waitFor(); await look(T, 'later'); await p.locator('#dkKeptOpen').click(); await p.locator('#dkHear').waitFor(); await look(T, 'the parts from last time'); neat(T);
+  });
+}
+
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });

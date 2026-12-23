@@ -4108,3 +4108,105 @@ body.beginner .xport.bar7 #play{width:auto; gap:6px}
   body.shell #mixer.compact.drums-open .strip, body.shell #mixer.compact.vox-open .strip,
   body.shell #mixer.compact.drums-open .strip.master, body.shell #mixer.compact.vox-open .strip.master{flex:0 0 92px; min-width:92px; padding-inline:2px}
 }
+
+/* ==== SAMPLE A SONG (sampledesk.js) =====================================================
+   One card, read from top to bottom: bring in, say what, listen, flip, save. Each step is a block under a hairline, and only
+   the steps he has reached are there. The title and the way out stay at the top while the steps scroll under them. */
+.wcard.dkcard{width:min(720px,calc(100vw - 32px)); padding-top:0; padding-bottom:var(--space-5); color-scheme:dark}
+.dktop{position:sticky; top:0; z-index:3; flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; gap:var(--space-3);
+  margin:0 calc(-1 * var(--wpx)); padding:10px calc(var(--wpx) - 12px) 10px var(--wpx); background:var(--surface-2); border-bottom:var(--hair)}
+.wcard .dktop h2{margin:0; padding:0; font-size:20px; line-height:26px}
+.dktop .wclose{position:static; margin:0; align-self:center; flex:0 0 auto}
+.wcard .dkintro{margin:var(--space-3) 0}
+.dkstep{display:flex; flex-direction:column; gap:var(--space-3); padding:var(--space-4) 0; border-top:var(--hair)}
+.dkstep, #dkTable{scroll-margin-top:66px}      /* brought into view, it stops below the title that stays at the top */
+.dkstep[hidden], .dkstep [hidden]{display:none}
+.dkcard .dkstep p{margin:0}
+.wcard .dkq, .dkcard .dkstep .dkq{margin:0; font:600 15px/21px var(--font-ui); color:var(--ink-lit)}
+.dkrow{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2)}
+.dkcard .dkstep .dkheard{font:400 14px/20px var(--font-ui); color:var(--ink-near)}
+.dkrow>label{display:inline-flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); min-width:0; max-width:100%; font:400 14px/20px var(--font-ui); color:var(--ink-near)}
+.dksoft{font:400 13px/18px var(--font-ui); color:var(--ink-far)}
+.dkcard .refhint{overflow-wrap:anywhere}
+.dkcard #dkSay:empty, .dkcard #dkFlipSay:empty, .dkcard #dkSaved:empty, .dkcard #dkHeard:empty{display:none}
+/* What he types in and picks from. 16 px on a phone: below that an iPhone zooms the page when the field is touched. */
+.dkcard input[type=text], .dkcard input[type=number], .dkcard textarea, .dkcard select{box-sizing:border-box; min-height:44px; max-width:100%; padding:0 var(--space-3); border:1px solid rgba(201,192,209,.22);
+  border-radius:10px; background-color:rgba(255,255,255,.04); color:var(--ink-lit); font:400 14px/20px var(--font-ui)}
+.dkcard textarea{padding:11px var(--space-3); resize:none; overflow:hidden}
+.dkcard input::placeholder, .dkcard textarea::placeholder{color:var(--ink-dim); opacity:1}
+.dkcard textarea:focus-visible, .dkcard input[type=text]:focus-visible, .dkcard input[type=number]:focus-visible, .dkcard select:focus-visible{outline:2px solid var(--violet-400); outline-offset:1px}
+#dkLink, #dkAsk{flex:1 1 220px; min-width:0}
+#dkBpm{width:88px} #dkBarFrom{width:76px}
+.dkcard .refbtn{min-height:44px}
+/* The song, and what was read in it */
+.dkname b{font:600 16px/22px var(--font-ui); color:var(--ink-lit); overflow-wrap:anywhere}
+.dkfacts{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3) 40px; font:400 14px/20px var(--font-ui); color:var(--ink-near)}
+.dkfacts>label:not(.dkfield), .dkfacts>span{display:inline-flex; flex-wrap:wrap; align-items:center; gap:var(--space-2)}
+#dkOne{font:var(--t-num); font-variant-numeric:tabular-nums}
+/* A choice that is on looks the same whether it is one of several (aria-checked) or a switch (aria-pressed) */
+.dkcard .createopt{min-height:44px}
+.createopt[aria-pressed="true"]{background:var(--violet-600); border-color:var(--violet-400); color:#fff}
+.dkmatches{display:flex; flex-direction:column; gap:var(--space-2)}
+.dkmatches .createopt{border-radius:12px; text-align:left; overflow-wrap:anywhere}
+/* The split, on its way */
+#dkBar{appearance:none; -webkit-appearance:none; display:block; width:100%; height:8px; border:0; border-radius:999px; overflow:hidden; background:rgba(216,190,255,.12)}
+#dkBar::-webkit-progress-bar{background:rgba(216,190,255,.12); border-radius:999px}
+#dkBar::-webkit-progress-value{background:var(--violet-500); border-radius:999px; transition:width .25s linear}
+#dkBar::-moz-progress-bar{background:var(--violet-500)}
+/* The parts: a tick for what he keeps, and Solo and Mute for his ears only */
+#dkAt{flex:1 1 140px; width:auto; min-width:0; min-height:44px}
+#dkTime{font-variant-numeric:tabular-nums; white-space:nowrap}
+#dkRows{display:flex; flex-direction:column}
+.dkpart{display:flex; align-items:center; gap:var(--space-2); padding:6px 0; border-bottom:var(--hair)}
+.dkpart:last-child{border-bottom:0}
+.dkpart>label{flex:1 1 auto; min-width:0; min-height:44px; display:flex; align-items:center; gap:10px; font:500 14px/20px var(--font-ui); color:var(--ink-lit); cursor:pointer}
+.dkcard input[type=checkbox]{flex:0 0 auto; width:20px; height:20px; margin:0; accent-color:var(--violet-500)}
+.dkpart .refbtn{flex:0 0 auto; min-width:64px}
+.dksolo[aria-pressed="true"]{background:var(--violet-600); border-color:var(--violet-400); color:#fff}
+.dkmute[aria-pressed="true"]{background:rgba(255,107,154,.16); border-color:#FF6B9A; color:#FFD7E4}
+#dkClips{display:flex; flex-direction:column}
+.dkclip{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); padding:10px 0; border-bottom:var(--hair)}
+.dkclip:last-child{border-bottom:0}
+.dkclip .dksoft{flex:1 1 130px}
+.dkclip.off .dkwhen, .dkclip.off .dksoft{opacity:.55; text-decoration:line-through}
+.dkwhen{font:var(--t-num); font-variant-numeric:tabular-nums; color:var(--ink-near); white-space:nowrap}
+.dktrim{display:inline-flex; align-items:center; gap:8px; font:400 13px/18px var(--font-ui); color:var(--ink-far); white-space:pre}
+.dktrim .refbtn{min-width:44px; padding:0}
+/* The flip: three ideas as cards, then the loop as a row of places */
+#dkIdeas{display:flex; flex-direction:column; gap:var(--space-2)}
+#dkIdeas:empty{display:none}
+.dkidea, #dkPlaced, #dkSwap, #dkMine, #dkKept{padding:var(--space-3) var(--space-4); border:var(--edge); border-radius:12px; background:rgba(141,43,255,.08)}
+.dkidea, #dkPlaced, #dkSwap{display:flex; flex-direction:column; gap:var(--space-2)}
+#dkMine, #dkKept{margin:var(--space-3) 0}
+#dkPlaced[hidden], #dkSwap[hidden], #dkMine[hidden], #dkKept[hidden]{display:none}
+.dkidea b{font:600 14px/20px var(--font-ui); color:var(--ink-lit)}
+.dkcard .dkidea p{font:400 13px/19px var(--font-ui); color:var(--ink-near)}
+#dkTable{display:flex; flex-direction:column; gap:var(--space-4)}
+#dkTable[hidden]{display:none}
+#dkSlots{display:grid; grid-template-columns:repeat(auto-fill,minmax(56px,1fr)); gap:8px}
+.dkslot{min-height:48px; padding:0 4px; border:var(--edge); border-radius:10px; background:var(--surface-2); color:var(--ink-near); font:600 15px/20px var(--font-ui); font-variant-numeric:tabular-nums}
+.dkslot:hover{border-color:var(--violet-500)}
+.dkslot[aria-pressed="true"]{background:var(--violet-600); border-color:var(--violet-400); color:#fff}
+#dkSlotSay{flex:1 1 100%; font:500 14px/20px var(--font-ui); color:var(--ink-near)}
+#dkSlot .refbtn, #dkTable .refbtn.ghost{min-width:44px}
+.dkblock{display:flex; flex-direction:column; gap:var(--space-2)}
+.dkcard .dkstep .dkcap{font:600 13px/18px var(--font-ui); color:var(--ink-far)}
+.dkbars{column-gap:var(--space-4)}
+.dkpair{display:inline-flex; align-items:center; gap:8px; margin-right:var(--space-2); font:400 14px/20px var(--font-ui); color:var(--ink-near)}
+.dkpair .refbtn{padding:0}
+/* Saving */
+.dkfield{flex:1 1 180px; display:flex; flex-direction:column; gap:6px; font:600 13px/18px var(--font-ui); color:var(--ink-far)}
+.dkfield input{width:100%}
+#dkOut .dkfacts{align-items:stretch; gap:var(--space-3)}
+#dkCutLine{display:inline-flex; align-items:center; gap:10px; min-height:44px; font:400 14px/20px var(--font-ui); color:var(--ink-near)}
+#dkCutLine[hidden]{display:none}
+.dkcard .dkstep #dkName{font:500 13px/19px var(--font-ui); color:var(--ink-near); overflow-wrap:anywhere}
+@media (max-width:767px){
+  .dkcard input[type=text], .dkcard input[type=number], .dkcard textarea, .dkcard select{font-size:16px}
+  .dkfacts{gap:var(--space-3)}
+  .dkfacts:not(.dkbars)>label:not(.dkfield), .dkfacts:not(.dkbars)>span{flex:1 1 100%}
+}
+/* The pads now show in the editor pane too, where sixteen of them are narrower: a pad's length stays on one line ("1000 ms" broke in two). */
+.sndpads{grid-template-columns:repeat(auto-fill,minmax(72px,1fr))}
+.sndpad{padding:6px 4px}
+.sndpad span{white-space:nowrap}

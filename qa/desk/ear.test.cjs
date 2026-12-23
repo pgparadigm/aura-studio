@@ -63,6 +63,11 @@ test('the best bars are found in another song too', () => {
 
 // ---------- three ideas ----------
 const heardOnce = {}; const partsHeard = (s, g, names) => Object.fromEntries(names.map(k => [k, heardOnce[k] || (heardOnce[k] = P.hear(Array.isArray(s.parts[k]) ? s.parts[k] : add(s, k === 'instrumental' ? ['drums', 'bass', 'melody'] : ['lead', 'adlibs']), s.sr, g))]));
+// The break: the same thing left out three times under three names ("the full instrumental, the drums, the bass...").
+test('an idea says what it leaves out once, in the fewest words', () => {
+  const s = made(), g = P.listen(s.mix, s.sr, 92), got = P.ideas({ g, heard: partsHeard(s, g, ['instrumental', 'lead', 'vocals', 'adlibs', 'drums', 'bass', 'melody']) }), end = i => P.sayIdea(i).split('Leaves out ')[1];
+  for (const i of got) { const want = { 'drums,bass': 'the vocals and the melody.', melody: 'the vocals, the drums and the bass.', adlibs: 'the full instrumental and the lead vocal.' }[i.parts]; assert.ok(want, 'no expectation for ' + i.parts); assert.equal(end(i), want); }
+});
 // The break: an idea that needs a part this song does not have, fills every gap, or says one thing and plays another.
 test('three ideas, from this song only, each leaving him room', () => {
   const s = made(), g = P.listen(s.mix, s.sr, 92), check = (names, extra) => { const got = P.ideas({ g, heard: partsHeard(s, g, names), ...extra }); assert.equal(got.length, 3); assert.equal(new Set(got.map(i => JSON.stringify([i.parts, i.bar, i.bars, i.by, i.slots, i.semis, i.speed]))).size, 3); assert.equal(new Set(got.map(i => i.name)).size, 3);

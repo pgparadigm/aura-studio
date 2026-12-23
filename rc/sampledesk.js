@@ -441,7 +441,8 @@
     const total=barCount(g), level=n=>median([...heard[n].energy].filter((v,i)=>i>=g.one)), loudest=Math.max(1e-9,...Object.keys(heard).map(level)), here=n=>heard[n]&&Math.max(...heard[n].energy)>.03*loudest, shift=keyShift(from,to);
     const sum=names=>({notes:heard[names[0]].notes,rhythm:heard[names[0]].rhythm,energy:heard[names[0]].energy.map((v,i)=>names.reduce((a,n)=>a+heard[n].energy[i],0))});
     const best=(names,bars)=>{ let n=bars; while(n>1&&n>total) n/=2; const b=bestLoops(g,sum(names),n)[0]||{bar:1,bars:n}; return {bar:b.bar,bars:n}; };
-    const out=[], split=here('drums')||here('bass')||here('melody'), tune=['melody','instrumental','vocals'].filter(here)[0], push=i=>{ if(out.length<3) out.push({semis:0,speed:1,...i,without:Object.keys(heard).filter(n=>!i.parts.includes(n))}); };
+    const out=[], split=here('drums')||here('bass')||here('melody'), tune=['melody','instrumental','vocals'].filter(here)[0], atoms=ns=>new Set(ns.flatMap(n=>PARTS[n].of)),
+      push=i=>{ if(out.length<3){ const used=atoms(i.parts); out.push({semis:0,speed:1,...i,without:named(new Set([...atoms(Object.keys(heard))].filter(x=>!used.has(x))))}); } };
     const pocket=['drums','bass'].filter(here);
     if(split&&pocket.length){ const b=best(pocket,4); push({name:'The pocket',parts:pocket,...b,by:'whole',slots:[{c:0}],how:'as they are. The whole middle is yours'}); }
     else if(tune){ const b=best([tune],4); if(b.bars===4) push({name:'Three and a gap',parts:[tune],...b,by:'bar',slots:[{c:0},{c:1},{c:2},{rest:4}],how:'for three bars. The fourth is yours'}); }
@@ -454,7 +455,7 @@
     return out; }
   function sayIdea(i){
     const name=n=>PARTS[n].say, bars=i.bars===1?'Bar '+i.bar:'Bars '+i.bar+' to '+(i.bar+i.bars-1);
-    return bars+'. '+(t=>t[0].toUpperCase()+t.slice(1))(list(i.parts.map(name)))+' '+i.how+'.'+(i.semis?' Moved '+(i.semis>0?'up ':'down ')+Math.abs(i.semis)+' to sit in your song\u2019s key.':'')+(i.without.length?' Leaves out '+list(i.without.map(name))+'.':' Leaves out nothing.'); }
+    return bars+'. '+(t=>t[0].toUpperCase()+t.slice(1))(list(i.parts.map(name)))+' '+i.how+'.'+(i.semis?' Moved '+(i.semis>0?'up ':'down ')+Math.abs(i.semis)+' to sit in your song\u2019s key.':'')+(i.without.length?' Leaves out '+list(i.without.map(n=>'the '+NAMED[n]))+'.':' Leaves out nothing.'); }
 
   // ---------- ad-libs ----------
   // What the voice holds besides the lead, told apart by plain rules and no model: it answers in a gap, quieter than the singing around it,
@@ -592,7 +593,9 @@
     const bring=el('section',{class:'dkstep',id:'dkBring'},el('label',{for:'dkLink',class:'dkq'},'Paste a link or drop a song'),el('div',{class:'dkrow'},link,loadBtn),el('div',{class:'dkrow'},button('dkPick','Choose a file',()=>{ api.ctx(); picker.click(); }),picker),status), card=step('dkCard');
     // ----- what he wants: a line of words and a row of buttons that always say the same thing -----
     let ask=null, custom=false, chosen=[];                  // `ask` is what was understood; `chosen` is what the buttons hold
-    const heard=el('p',{class:'dkheard',id:'dkHeard',role:'status','aria-live':'polite'}), words=el('input',{id:'dkAsk',type:'text',autocomplete:'off',placeholder:'Or say it: only the ad-libs, loop the best 4 bars, the vocal from 0:42 to 0:58',on:{input:()=>{ custom=false; read(); },keydown:e=>{ if(e.key==='Enter'&&!goBtn.disabled) goBtn.click(); }}});
+    const heard=el('p',{class:'dkheard',id:'dkHeard',role:'status','aria-live':'polite'}), words=el('textarea',{id:'dkAsk',rows:2,autocomplete:'off',placeholder:'Or say it: only the ad-libs, or loop the best 4 bars',on:{input:()=>{ custom=false; read(); },keydown:e=>{ if(e.key==='Enter'){ e.preventDefault(); if(!goBtn.disabled) goBtn.click(); } }}});
+    // As tall as his words need, so none of them slide out of sight.
+    const tall=()=>{ words.style.height='auto'; if(words.scrollHeight) words.style.height=words.scrollHeight+2+'px'; };
     const partBtns=Object.keys(PARTS).concat('custom').map(p=>el('button',{type:'button',class:'createopt',data:{part:p},on:{click:()=>choose(p)}},p==='custom'?'Custom':PARTS[p].label)), goBtn=button('dkGo','Split it',()=>go(),'primary');
     const want=step('dkWant',el('label',{for:'dkAsk',class:'dkq'},'What do you want from it?'),el('div',{class:'createopts',id:'dkParts',role:'group','aria-label':'Parts of the song'},partBtns),el('div',{class:'dkrow'},words),heard,el('div',{class:'dkrow'},goBtn));
     const holds=(a,b)=>PARTS[a].of.some(x=>PARTS[b].of.includes(x));
@@ -604,7 +607,7 @@
       ask=parseRequest(words.value); if(ask.parts.length) chosen=ask.parts; drawWant(); }
     function drawWant(){
       const on=ask?ask.parts:[]; for(const b of partBtns) b.setAttribute('aria-pressed',String(b.dataset.part==='custom'?custom:on.includes(b.dataset.part)));
-      const bad=ask&&(ask.problem||(ask.range&&stretchOf(ask.range,song.g,song.dur).problem)); heard.textContent=!ask?'Pick a part, or say it in your own words.':bad||[sayRequest(ask),...ask.notes].join(' '); goBtn.disabled=!ask||!!bad; }
+      const bad=ask&&(ask.problem||(ask.range&&stretchOf(ask.range,song.g,song.dur).problem)); heard.textContent=!ask?'Pick a part, or say it in your own words.':bad||[sayRequest(ask),...ask.notes].join(' '); goBtn.disabled=!ask||!!bad; tall(); }
     // ----- the split -----
     // What a part is made of. `bank` holds the song, what the splitter gave back, and the ad-libs found in the voice; every part is one of
     // those or a difference between two, so parts always add back up to the song and always start where it starts.
@@ -686,7 +689,7 @@
     // Only what is ticked, made from the same sums he heard, at the song's own length and rate. Nothing here goes through the loudspeaker's rate.
     const labelOf=(p,r)=>r?(p==='vocals'?'Approximate Vocals':'Approximate Instrumental'):PARTS[p].label, partName=p=>labelOf(p,rough), asked=()=>ask&&ask.range?stretchOf(ask.range,song.g,song.dur):null;
     const field=(id,label,key,hint)=>{ const i=el('input',{id,type:'text',autocomplete:'off',spellcheck:'false',placeholder:hint||'',on:{input:()=>{ song[key]=i.value; drawName(); }}}); i.fill=()=>{ i.value=song[key]||''; }; i.box=el('label',{class:'dkfield'},label,i); return i; };
-    const fields=[field('dkArtist','Artist','artist'),field('dkTitleIn','Title','title'),field('dkVibe','Vibe','vibe','two words, like dark moody')], NEEDS={artist:'the artist',title:'the title',vibe:'a vibe',bpm:'the tempo'};
+    const fields=[field('dkArtist','Artist','artist'),field('dkTitleIn','Title','title'),field('dkVibe','Vibe','vibe','like dark moody')], NEEDS={artist:'the artist',title:'the title',vibe:'a vibe',bpm:'the tempo'};
     const pick=(id,label,opts)=>{ const s=el('select',{id,'aria-label':label,on:{change:()=>drawName()}},opts.map(([v,t])=>el('option',{value:v},t))); return s; }, fmt=pick('dkFmt','File type',[['wav','WAV, 24-bit'],...(api.mp3?[['mp3','MP3, 320 kbps']]:[])]), how2=pick('dkEach','Files',[['each','Each part its own file'],['mix','Mixed into one file']]);
     const cutBox=el('input',{type:'checkbox',id:'dkCut'}), cutLine=el('label',{id:'dkCutLine',hidden:true},cutBox,' Cut to the part I asked for'), nameLine=el('p',{class:'dkheard',id:'dkName'}), savedLine=el('p',{class:'refhint',id:'dkSaved',role:'status','aria-live':'polite'}), saveBtn=button('dkSave','Save',()=>save(),'primary');
     const saving=step('dkOut',el('h3',{class:'dkq'},'Save it'),el('div',{class:'dkfacts'},fields.map(f=>f.box)),el('div',{class:'dkrow'},fmt,how2,cutLine),nameLine,el('div',{class:'dkrow'},saveBtn),savedLine);
@@ -739,6 +742,7 @@
       catch(e){ console.error(e); btn.textContent=was; flipSay.textContent='Aura could not make that loop.'; } finally{ btn.disabled=false; } }
 
     const flipSay=el('p',{class:'refhint',id:'dkFlipSay',role:'status','aria-live':'polite'}), ideaBox=el('div',{id:'dkIdeas'}), table=el('div',{id:'dkTable',hidden:true}), chips=(id,label,kids)=>el('div',{class:'createopts',id,role:'group','aria-label':label},kids);
+    const block=(cap,...kids)=>el('div',{class:'dkblock'},el('p',{class:'dkcap','aria-hidden':'true'},cap),...kids), pair=(what,...kids)=>el('span',{class:'dkpair'},what,...kids);
     const small=(id,text,what,click,off)=>el('button',{type:'button',class:'refbtn ghost',id,'aria-label':what,disabled:!!off,on:{click}},text), loopBtn=button('dkLoop','Hear the loop',()=>repeat(flip,loopBtn),'primary');
     const placed=el('div',{id:'dkPlaced',hidden:true},el('p',{class:'dkheard'},'It is in your song, muted. Your export leaves it out until you include it.'),el('div',{class:'dkrow'},button('dkInclude','Include it in my track',()=>{ api.include(true); api.close(); },'primary'),button('dkDone','Leave it muted',()=>api.close())));
     const swapSay=el('p',{class:'dkheard'}), swap=el('div',{id:'dkSwap',hidden:true},swapSay,el('div',{class:'dkrow'},button('dkSwapNo','Keep it',()=>show(swap,false),'primary'),button('dkSwapYes','Put the loop there instead',()=>into(true))));
@@ -762,18 +766,18 @@
     function drawTable(){
       const g=song.g, total=barCount(g), cut=pieces(flip), s=flip.slots[slot], n=flip.slots.length, set=to=>change({slots:flip.slots.map((x,i)=>i===slot?to:x)}), chip=(data,on,text,click)=>el('button',{type:'button',class:'createopt',data,'aria-pressed':String(on),on:{click}},text);
       const from=el('input',{id:'dkBarFrom',type:'number',min:'1',max:String(total),value:String(flip.bar),on:{change:()=>change({bar:Math.max(1,Math.min(total-flip.bars+1,Math.round(+from.value)||1))})}}), many=el('select',{id:'dkBars',on:{change:()=>{ const bars=+many.value; change({bars,bar:Math.max(1,Math.min(flip.bar,total-bars+1))}); }}},[...new Set([1,2,4,8,flip.bars])].sort((a,b)=>a-b).filter(b=>b<=total).map(b=>el('option',{value:String(b),selected:b===flip.bars},String(b))));
-      fit.options[0].textContent='At my song\u2019s tempo ('+api.bpm()+')'; fit.options[1].textContent='At its own tempo ('+inRange(g.bpm)+'), and set my song to it';
+      fit.options[0].textContent='My song\u2019s ('+api.bpm()+')'; fit.options[1].textContent='Its own ('+inRange(g.bpm)+'), and my song follows';
       const was=document.activeElement&&table.contains(document.activeElement)&&document.activeElement.id; table.replaceChildren(
-        chips('dkFrom','Parts in the loop',Object.keys(made()).map(p=>chip({from:p},flip.parts.includes(p),partName(p),()=>{ const parts=flip.parts.includes(p)?flip.parts.filter(x=>x!==p):flip.parts.filter(x=>!holds(x,p)).concat(p); if(parts.length) change({parts}); }))),
-        el('div',{class:'dkfacts'},el('label',null,'From bar ',from),el('label',null,'Bars ',many),button('dkBest','Find the best bars',()=>change(bestFor(flip.parts,flip.bars)))),
-        chips('dkBy','Cut it',Object.keys(CUTS).map(b=>chip({by:b},flip.by===b,CUTS[b],()=>change({by:b})))),
-        el('div',{id:'dkSlots',role:'group','aria-label':'The order'},flip.slots.map((x,i)=>el('button',{type:'button',class:'dkslot',data:{slot:String(i+1)},'aria-pressed':String(i===slot),'aria-label':'Place '+(i+1)+': '+saySlot(x),on:{click:()=>{ slot=i; drawTable(); }}},x.rest?'\u2013':(x.c+1)+(x.rev?' \u21ba':'')+(x.semis?' '+signed(x.semis):'')))),
-        el('div',{class:'dkrow',id:'dkSlot'},el('span',{id:'dkSlotSay'},'Place '+(slot+1)+': '+saySlot(s)),s.rest?small('dkSound','Sound','Put a piece here',()=>set({c:Math.min(slot,cut.length-1)})):[small('dkPieceDown','\u2212','The piece before',()=>set({...s,c:(s.c+cut.length-1)%cut.length}),cut.length<2),small('dkPieceUp','+','The piece after',()=>set({...s,c:(s.c+1)%cut.length}),cut.length<2),
-            small('dkDown','Lower','Lower by a half step',()=>set({...s,semis:(s.semis||0)-1}),(s.semis||0)<=-12),small('dkUp','Higher','Higher by a half step',()=>set({...s,semis:(s.semis||0)+1}),(s.semis||0)>=12),small('dkBack',s.rev?'Forwards':'Backwards',s.rev?'Play it forwards':'Play it backwards',()=>set({...s,rev:!s.rev})),small('dkRest','Silence','Leave this place silent',()=>set({rest:cut[s.c].beats}))],
-          small('dkMore','Repeat','The same again after this one',()=>{ const slots=flip.slots.slice(); slots.splice(slot+1,0,{...s}); slot++; change({slots}); },n>=32),small('dkLess','Remove','Take this place out',()=>change({slots:flip.slots.filter((x,i)=>i!==slot)}),n<2)),
-        el('div',{class:'dkrow'},el('span',{id:'dkAllSay'},'Whole loop: pitch '+signed(flip.semis)),small('dkAllDown','Lower','The whole loop lower by a half step',()=>change({semis:flip.semis-1}),flip.semis<=-12),small('dkAllUp','Higher','The whole loop higher by a half step',()=>change({semis:flip.semis+1}),flip.semis>=12)),
+        block('Parts in the loop',chips('dkFrom','Parts in the loop',Object.keys(made()).map(p=>chip({from:p},flip.parts.includes(p),partName(p),()=>{ const parts=flip.parts.includes(p)?flip.parts.filter(x=>x!==p):flip.parts.filter(x=>!holds(x,p)).concat(p); if(parts.length) change({parts}); })))),
+        block('Which bars',el('div',{class:'dkfacts dkbars'},el('label',null,'From bar ',from),el('label',null,'How many ',many),button('dkBest','Find the best',()=>change(bestFor(flip.parts,flip.bars))))),
+        block('Cut it',chips('dkBy','Cut it',Object.keys(CUTS).map(b=>chip({by:b},flip.by===b,CUTS[b],()=>change({by:b}))))),
+        block('Your order. Tap a place to change it.',el('div',{id:'dkSlots',role:'group','aria-label':'The order'},flip.slots.map((x,i)=>el('button',{type:'button',class:'dkslot',data:{slot:String(i+1)},'aria-pressed':String(i===slot),'aria-label':'Place '+(i+1)+': '+saySlot(x),on:{click:()=>{ slot=i; drawTable(); }}},x.rest?'\u2013':(x.c+1)+(x.rev?' \u21ba':'')+(x.semis?' '+signed(x.semis):'')))),
+        el('div',{class:'dkrow',id:'dkSlot'},el('span',{id:'dkSlotSay'},'Place '+(slot+1)+': '+saySlot(s)),s.rest?small('dkSound','Sound','Put a piece here',()=>set({c:Math.min(slot,cut.length-1)})):[pair('Piece',small('dkPieceDown','\u2212','The piece before',()=>set({...s,c:(s.c+cut.length-1)%cut.length}),cut.length<2),small('dkPieceUp','+','The piece after',()=>set({...s,c:(s.c+1)%cut.length}),cut.length<2)),
+            pair('Pitch',small('dkDown','\u2212','Lower by a half step',()=>set({...s,semis:(s.semis||0)-1}),(s.semis||0)<=-12),small('dkUp','+','Higher by a half step',()=>set({...s,semis:(s.semis||0)+1}),(s.semis||0)>=12)),small('dkBack',s.rev?'Forwards':'Backwards',s.rev?'Play it forwards':'Play it backwards',()=>set({...s,rev:!s.rev})),small('dkRest','Silence','Leave this place silent',()=>set({rest:cut[s.c].beats}))],
+          small('dkMore','Repeat','The same again after this one',()=>{ const slots=flip.slots.slice(); slots.splice(slot+1,0,{...s}); slot++; change({slots}); },n>=32),small('dkLess','Remove','Take this place out',()=>change({slots:flip.slots.filter((x,i)=>i!==slot)}),n<2))),
+        block('The whole loop',pair(el('span',{id:'dkAllSay'},'Pitch '+signed(flip.semis)),small('dkAllDown','\u2212','The whole loop lower by a half step',()=>change({semis:flip.semis-1}),flip.semis<=-12),small('dkAllUp','+','The whole loop higher by a half step',()=>change({semis:flip.semis+1}),flip.semis>=12)),
         chips('dkSpeed','Speed',[[.5,'Half speed'],[1,'Normal speed'],[2,'Double speed']].map(([v,t])=>chip({speed:String(v)},flip.speed===v,t,()=>change({speed:v})))),
-        el('div',{class:'dkrow'},el('label',null,'Tempo ',fit)),el('div',{class:'dkrow'},loopBtn,button('dkIn','Into the song',()=>into()),button('dkPads','To the pads',()=>toPads()),button('dkLoopSave','Save the loop',()=>saveLoop())));
+        el('div',{class:'dkrow'},el('label',null,'Tempo ',fit))),el('div',{class:'dkrow'},loopBtn,button('dkIn','Into the song',()=>into()),button('dkPads','To the pads',()=>toPads()),button('dkLoopSave','Save the loop',()=>saveLoop())));
       show(table,true); if(was){ const again=document.getElementById(was); if(again&&!again.disabled) again.focus(); } }
     fit.addEventListener('change',()=>{ quiet(); show(placed,false); drawTable(); });
     // His pieces, as he laid them out and shaped them, one pad each and no more than the sixteen pads there are. A rest gets no pad.
@@ -848,7 +852,7 @@
       const move=d=>()=>{ const to=g.one+d; if(to<0||to>=g.beats.length) return; g.one=to; song.sure.one='yours'; recount(); drawCard(); };
       const focus=document.activeElement&&document.activeElement.id; card.replaceChildren(el('div',{class:'dkrow dkname'},el('b',null,nameOf(song)),el('span',{class:'dksoft'},clock(Math.round(song.dur)))),
         el('div',{class:'dkfacts'},el('label',null,'Tempo ',tempo,' BPM ',el('span',{class:'dksoft'},song.sure.bpm)),el('label',null,'Key ',key,' ',el('span',{class:'dksoft'},song.sure.key)),
-          el('span',null,'Bar 1 at ',el('span',{id:'dkOne'},clock(g.beats[g.one]||0)),' ',button('dkOneSooner','A beat sooner',move(-1)),button('dkOneLater','A beat later',move(1)))),
+          el('span',null,'Bar 1 at ',el('span',{id:'dkOne'},clock(g.beats[g.one]||0)),' ',small('dkOneSooner','\u2212 1 beat','Bar 1 one beat sooner',move(-1)),small('dkOneLater','+ 1 beat','Bar 1 one beat later',move(1)))),
         tagRow(song.tag,tag),
         waiting.length?el('div',{class:'dkrow',id:'dkLine'},el('span',{class:'dksoft'},waiting.length+' more in line: '+waiting.map(f=>nameOf(parseFile(f.name))).join(', ')),button('dkNext','Next song',next)):'');
       show(card,true); show(want,!kept); if(!kept) drawWant(); keepSoon(); if(focus&&/^dk(Bpm|Key|One)/.test(focus)){ const again=document.getElementById(focus); if(again) again.focus(); } }
