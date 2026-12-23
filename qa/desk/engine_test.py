@@ -618,11 +618,8 @@ class Scnet(unittest.TestCase):
         m, heard = scnet_module(), []
         shares = self.SHARES
 
-        class Net:
-            def to(self, device):
-                return self
-
-            def __call__(self, x):
+        class Net(torch.nn.Module):
+            def forward(self, x):
                 heard.append(x.to("cpu"))
                 return torch.stack([x * s for s in shares], dim=1)
 
