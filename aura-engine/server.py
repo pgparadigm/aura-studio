@@ -510,12 +510,20 @@ def main():
 
     ENGINE = Engine(args.root, args.backends, args.app, args.idle)
 
+    stops = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)          # Ctrl+C, a request to stop, a closed window
+
     def bye(*_):
-        sys.stderr.write("\nErasing any songs and stopping.\n")
+        # A closing window sends more than one signal, and can no longer be written to. Neither may break off the erasing.
+        for sig in stops:
+            signal.signal(sig, signal.SIG_IGN)
+        try:
+            sys.stderr.write("\nErasing any songs and stopping.\n")
+        except OSError:
+            pass
         ENGINE.shutdown()
         sys.exit(0)
 
-    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):      # Ctrl+C, a request to stop, a closed window
+    for sig in stops:
         signal.signal(sig, bye)
 
     sys.stderr.write("Aura is at %s\nIt answers this Mac only. Songs are erased once Aura has their parts.\n" % url)

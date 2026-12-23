@@ -8,6 +8,7 @@ import http.client
 import importlib.util
 import json
 import os
+import pty
 import re
 import shutil
 import signal
@@ -34,7 +35,7 @@ def free_port():
 class Engine:
     """The real engine, running. Use it in a `with`."""
 
-    def __init__(self, *extra, backends=STANDINS, env=None, jobs=None):
+    def __init__(self, *extra, backends=STANDINS, env=None, jobs=None, out=None):
         self.dir = tempfile.mkdtemp(prefix="aura-engine-test-")
         self.jobs = jobs or os.path.join(self.dir, "jobs")
         self.port = free_port()
@@ -43,7 +44,7 @@ class Engine:
         args = [sys.executable, SERVER, "--port", str(self.port), "--root", self.jobs]
         if backends:
             args += ["--backends", backends]
-        self.p = subprocess.Popen(args + list(extra), stdout=self.log, stderr=self.log,
+        self.p = subprocess.Popen(args + list(extra), stdout=out or self.log, stderr=out or self.log,
                                   env={**os.environ, **(env or {})})
 
     def __enter__(self):
@@ -358,6 +359,22 @@ class LeavesNothing(unittest.TestCase):
             e.p.send_signal(signal.SIGHUP)
             e.p.wait(8)
             self.assertFalse(os.path.exists(e.jobs))
+
+    # The break: a window closed in the middle of a split. What the engine writes to it then fails, and the second of a closing
+    # window's signals breaks off the erasing that the first one began.
+    def test_closing_its_window_during_a_split_erases_too(self):
+        for _ in range(4):
+            window, its_end = pty.openpty()
+            with Engine(out=its_end) as e:
+                os.close(its_end)
+                folder = os.path.join(e.jobs, e.start_job("stubborn", body=b"x" * 2000000)["id"])
+                self.assertTrue(until(10, lambda: os.path.exists(os.path.join(folder, "pid"))))
+                os.close(window)
+                for _ in range(2):
+                    e.p.send_signal(signal.SIGHUP)
+                    time.sleep(0.001)
+                e.p.wait(8)
+                self.assertFalse(os.path.exists(folder), "the song is still on the disk")
 
     # The break: Python's own working files written into Aura's folder, there to be published with the app one day.
     def test_auras_own_folder_is_left_as_it_was(self):
