@@ -32,6 +32,12 @@ test('in a room, it still finds them all and does not mistake the echo for a voi
   for (const o of [{}, { room: 0.06 }, { room: 0.1, seed: 4 }, { room: 0.1, seed: 9 }]) { const s = small({ ...o, adlibs: false }), got = P.findAdlibs(s.parts.vocals, s.sr); assert.equal(got.length, 0, 'none were sung: ' + JSON.stringify(o) + ' ' + got.map(c => c.how + ' ' + c.from.toFixed(2) + '-' + c.to.toFixed(2)).join(', ')); }
 });
 
+// The break: one consonant coming back from one wall, shown to him as a second singer.
+test('a flick of echo at one side is not a second singer', () => {
+  const s = small({ adlibs: false }), v = s.parts.vocals.map(c => c.slice()), r = song.rng(5), n = Math.round(0.17 * s.sr); for (const p of s.phrases) { const a = Math.round((p.from + 1.2) * s.sr); for (let i = 0; i < n; i++) v[0][a + i] += 0.2 * Math.min(1, i / 400, (n - i) / 400) * (r() * 2 - 1); }
+  const got = P.findAdlibs(v, s.sr); assert.equal(got.length, 0, got.map(c => c.how + ' ' + c.from.toFixed(2) + '-' + c.to.toFixed(2)).join(', '));
+});
+
 // ---------- taking them apart ----------
 const gain = (x, y, a, b) => dB(rms(x, a, b) / rms(y, a, b)), span = (s, c) => [Math.round(c.from * s.sr), Math.round(c.to * s.sr)];
 // The break: an ad-lib track that carries the lead along, or a lead with holes in it. The two must always add back up to the voice.

@@ -502,7 +502,7 @@
     // its own way; one singer off to the side leans the same way at all of them. Short of that, only far more than any room does will count.
     if(ch.length>1){ const h=size/2, first=4, scale=2/(size*size*.375), room=roomOf(mid,side,size,hop), held=new Float64Array(h), fade=10**(-4/fps), extra=new Float64Array(total), far=new Float64Array(total), lean=new Float64Array(total), votes=new Float64Array(total);
       eachPair(mid,side,size,hop,Array.from({length:total},(x,f)=>f),(X,Y,f,both)=>{ let e=0, g=0; for(let k=first;k<h;k++){ held[k]=Math.max(X[k],held[k]*fade); const d=Y[k]-4*room*held[k]; if(d>0){ e+=d; g+=Math.max(0,Y[k]-16*room*held[k]); const w=Math.sqrt(d); votes[f]+=w; lean[f]+=w*both[k]/Math.sqrt(X[k]*Y[k]+1e-20); } } extra[f]=loudness(e*scale); far[f]=loudness(g*scale); });
-      for(const [a,b] of runs(f=>extra[f]>lead(f)-26,secs(.15),secs(.15))){ const level=top2(a,b,extra), over=level-lead((a+b)>>1)+26; if(over<3) continue;
+      for(const [a,b] of runs(f=>extra[f]>lead(f)-26,secs(.15),secs(.2))){ const level=top2(a,b,extra), over=level-lead((a+b)>>1)+26; if(over<3) continue;
         let l=0, v=0; for(let f=a;f<=b;f++){ l+=lean[f]; v+=votes[f]; } if(Math.abs(l)<.66*v&&top2(a,b,far)<level-6) continue;
         const from=at(a), to=at(b), same=clips.filter(c=>Math.min(c.to,to)-Math.max(c.from,from)>0); if(same.some(c=>c.to-c.from>=to-from-.1)) continue; for(const c of same) clips.splice(clips.indexOf(c),1);
         clips.push({from,to,how:'side',db:level-lead((a+b)>>1),conf:Math.min(1,.4+(over-3)*.05)}); } }
