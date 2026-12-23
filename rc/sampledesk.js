@@ -600,7 +600,7 @@
     const picker=el('input',{type:'file',id:'dkFile',multiple:true,hidden:true,accept:'audio/*,video/*,.wav,.aif,.aiff,.mp3,.m4a,.flac,.ogg,.opus,.mp4,.mov',on:{change:()=>{ const f=[...picker.files]; picker.value=''; if(f.length) take(f); }}});
     const bring=el('section',{class:'dkstep',id:'dkBring'},el('label',{for:'dkLink',class:'dkq'},'Paste a link or drop a song'),el('div',{class:'dkrow'},link,loadBtn),el('div',{class:'dkrow'},button('dkPick','Choose a file',()=>{ api.ctx(); picker.click(); }),picker),status), card=step('dkCard');
     // ----- what he wants: a line of words and a row of buttons that always say the same thing -----
-    let ask=null, custom=false, chosen=[];                  // `ask` is what was understood; `chosen` is what the buttons hold
+    let ask=null, was=null, custom=false, chosen=[];        // `ask` is what was understood; `was` is the one the parts on the screen were made for; `chosen` is what the buttons hold
     const heard=el('p',{class:'dkheard',id:'dkHeard',role:'status','aria-live':'polite'}), words=el('textarea',{id:'dkAsk',rows:2,autocomplete:'off',placeholder:'Or say it: only the ad-libs, or loop the best 4 bars',on:{input:()=>{ custom=false; read(); },keydown:e=>{ if(e.key==='Enter'){ e.preventDefault(); if(!goBtn.disabled) goBtn.click(); } }}});
     // As tall as his words need, so none of them slide out of sight.
     const tall=()=>{ words.style.height='auto'; if(words.scrollHeight) words.style.height=words.scrollHeight+2+'px'; };
@@ -622,15 +622,16 @@
     let bank=null, clips=[], picked=[], job=null, kept=null;             // `kept`: these are the parts from last time, and the song itself is not here
     const MADE={instrumental:{song:1,vocals:-1},lead:{vocals:1,ads:-1},vocals:{vocals:1},adlibs:{ads:1},drums:{drums:1},bass:{bass:1},melody:{melody:1}}, STEMS={vocals:'vocals',drums:'drums',bass:'bass',melody:'other'};
     // Without the splitter: the app's own Backing, which only knows the middle of the stereo picture from its sides.
-    const ROUGH={instrumental:{music:1},vocals:{vocals:1}}; let rough=false; const made=()=>kept||(rough?ROUGH:MADE), picks=()=>{ const p=ask.parts.filter(x=>made()[x]); return p.length?p:['instrumental','vocals']; };
+    const ROUGH={instrumental:{music:1},vocals:{vocals:1}}; let rough=false; const made=()=>kept||(rough?ROUGH:MADE), picks=()=>{ const p=was.parts.filter(x=>made()[x]); return p.length?p:['instrumental','vocals']; };
     const doing=el('p',{class:'refhint',id:'dkDoing',role:'status','aria-live':'polite'}), bar=el('progress',{id:'dkBar',max:1,value:0,'aria-label':'How far the split has come'}), stopBtn=button('dkStop','Cancel',()=>cancel()), work=step('dkWork',bar,doing,el('div',{class:'dkrow'},stopBtn));
     const why=el('p',{class:'dkheard',id:'dkWhy',role:'status'}), again=button('dkAgain','Try again',()=>go(),'primary'), without=step('dkNo',why,el('div',{class:'dkrow'},button('dkRough','Use the approximate split',()=>go(true)),again));
     const tell=(t,p)=>{ doing.textContent=t; if(p!=null) bar.value=p; }, wait=ms=>new Promise(r=>setTimeout(r,ms));
     async function go(roughly){
       if(job) return; if(bank&&(roughly||!rough)) return showParts();
       const mine=job={}, on=song; halt(); show(work,true); show(want,false); show(without,false); show(hearing,false); tell(roughly?'Working through the recording\u2026':'Looking for the splitter on this Mac\u2026',0);
-      try{ const got=await (roughly?splitRough:splitHere)(mine,on); if(job!==mine||song!==on) return; bank=got; rough=!!roughly; clips=[]; if(!rough) await tellAndFind(mine); if(job!==mine) return; show(work,false); show(want,true); showParts(); }
-      catch(e){ if(job===mine){ show(work,false); show(want,true); why.textContent=e.plain||'The split stopped before it finished. Nothing has changed.'; show(without,true); show(again,atHome()); if(!e.plain) console.error(e); } }
+      // Until the new parts are all there, he keeps the ones he had: from the last look at `job` on, nothing can come in between.
+      try{ const got=await (roughly?splitRough:splitHere)(mine,on); if(job===mine&&!roughly){ tell('Finding the ad-libs\u2026',1); await paint(); } if(job!==mine||song!==on) return; bank=got; rough=!!roughly; clips=[]; if(!rough) findAds(); show(work,false); show(want,true); showParts(); }
+      catch(e){ if(job===mine){ show(work,false); show(want,true); if(bank) drawHear(); why.textContent=e.plain||'The split stopped before it finished. Nothing has changed.'; show(without,true); show(again,atHome()); if(!e.plain) console.error(e); } }
       finally{ if(job===mine) job=null; } }
     const plain=t=>Object.assign(new Error(t),{plain:t});
     async function splitRough(mine,on){
@@ -649,8 +650,8 @@
     async function erase(j){ if(!j||!j.id||j.gone) return; j.gone=true; try{ await engine('/jobs/'+j.id,{method:'DELETE'}); }catch(e){} }
     // The page is going: the song must not stay on the Mac waiting for it. `keepalive` lets this one small message out after the page has gone.
     root.addEventListener('pagehide',()=>{ if(job&&job.id&&!job.gone){ job.gone=true; engine('/jobs/'+job.id,{method:'DELETE',keepalive:true}).catch(()=>{}); } });
-    async function cancel(){ const j=job; job=null; show(work,false); show(want,true); drawWant(); await erase(j); }
-    async function tellAndFind(){ tell('Finding the ad-libs\u2026',1); await paint(); clips=findAdlibs(bank.vocals,song.sr).map((c,i)=>({...c,id:i+1,keep:true})); placeAds(); }
+    async function cancel(){ const j=job; job=null; show(work,false); show(want,true); drawWant(); if(bank) drawHear(); await erase(j); }
+    function findAds(){ clips=findAdlibs(bank.vocals,song.sr).map((c,i)=>({...c,id:i+1,keep:true})); placeAds(); }
     function placeAds(){ song.turn++; ears={}; lastLoop=null; quiet(); bank.ads=splitAdlibs(bank.vocals,song.sr,clips.filter(c=>c.keep)).ad; }     // a loop made with the old ones no longer holds
     // Dropped or trimmed: the ad-lib part is made again, and what is no longer in it is in the lead, because the lead is the voice without it.
     function changeClip(c,to){ Object.assign(c,to); placeAds(); const on=playing&&!playing.only, t=spot(); if(playing) halt(); drawHear(); if(on) play(t); }
@@ -682,10 +683,11 @@
     const rows=el('div',{id:'dkRows',role:'group','aria-label':'Parts'}), clipBox=el('div',{id:'dkClips'}), how=el('p',{class:'dkheard',id:'dkHow'}), compare=el('div',{class:'createopts',id:'dkCompare',role:'group','aria-label':'Compare'},ab), staysSay=el('span',{class:'dksoft'}), eraseBtn=button('dkErase','Erase them',()=>forget()), stays=el('div',{class:'dkrow',id:'dkStays',hidden:true},staysSay,eraseBtn),
       hearing=step('dkHear',el('h3',{class:'dkq'},'Listen, and tick what you want to keep'),how,el('div',{class:'dkrow'},playBtn,slide,time),compare,rows,clipBox,stays);
     const toggle=(set,p)=>()=>{ if(!set.delete(p)) set.add(p); if(original){ original=false; drawTime(); } relevel(); drawHear(); };
-    // The parts are there. A request for a loop goes straight on to the loop table, with those bars on it.
-    function showParts(){ picked=picks(); const r=asked(); if(r&&!playing) where=r.from; drawHear(); if(ask.loop) lay(null).then(()=>flipping.scrollIntoView({block:'start'})); }
+    // The parts are there, for this request: what he types after it counts when he presses the button again. A request for a loop
+    // goes straight on to the loop table, with those bars on it.
+    function showParts(){ was=ask; picked=picks(); const r=asked(); if(r&&!playing) where=r.from; drawHear(); drawOut(); if(was.loop) lay(null).then(()=>flipping.scrollIntoView({block:'start'})); }
     function drawHear(){
-      const lost=ask?ask.parts.filter(p=>!made()[p]).map(p=>PARTS[p].label):[]; show(how,rough||!!kept); show(compare,!kept); how.textContent=(kept?'These are the parts from last time. The song itself is not here: drop it again to compare with it, or to take another part. ':'')+(rough?'Approximate split: Aura kept, or took out, what sits in the middle of the stereo picture, and some of the kick and bass goes with the voice.'+(lost.length?' '+lost.join(', ')+': only the real splitter can give you that.':''):'');
+      const lost=was?was.parts.filter(p=>!made()[p]).map(p=>PARTS[p].label):[]; show(how,rough||!!kept); show(compare,!kept); how.textContent=(kept?'These are the parts from last time. The song itself is not here: drop it again to compare with it, or to take another part. ':'')+(rough?'Approximate split: Aura kept, or took out, what sits in the middle of the stereo picture, and some of the kick and bass goes with the voice.'+(lost.length?' '+lost.join(', ')+': only the real splitter can give you that.':''):'');
       rows.replaceChildren(...Object.keys(made()).map(p=>el('div',{class:'dkpart',data:{row:p}},el('label',null,el('input',{type:'checkbox',checked:picked.includes(p),on:{change:e=>{ picked=e.target.checked?picked.filter(x=>!holds(x,p)).concat(p):picked.filter(x=>x!==p); relevel(); drawHear(); drawOut(); }}}),' '+partName(p)),
         el('button',{type:'button',class:'refbtn ghost dksolo','aria-pressed':String(solo.has(p)),'aria-label':'Hear only '+PARTS[p].say,on:{click:toggle(solo,p)}},'Solo'),el('button',{type:'button',class:'refbtn ghost dkmute','aria-pressed':String(muted.has(p)),'aria-label':'Mute '+PARTS[p].say,on:{click:toggle(muted,p)}},'Mute'))));
       drawTime();
@@ -697,7 +699,7 @@
 
     // ----- saving -----
     // Only what is ticked, made from the same sums he heard, at the song's own length and rate. Nothing here goes through the loudspeaker's rate.
-    const labelOf=(p,r)=>r?(p==='vocals'?'Approximate Vocals':'Approximate Instrumental'):PARTS[p].label, partName=p=>labelOf(p,rough), asked=()=>ask&&ask.range?stretchOf(ask.range,song.g,song.dur):null;
+    const labelOf=(p,r)=>r?(p==='vocals'?'Approximate Vocals':'Approximate Instrumental'):PARTS[p].label, partName=p=>labelOf(p,rough), asked=()=>was&&was.range?stretchOf(was.range,song.g,song.dur):null;
     const field=(id,label,key,hint)=>{ const i=el('input',{id,type:'text',autocomplete:'off',spellcheck:'false',placeholder:hint||'',on:{input:()=>{ song[key]=i.value; drawName(); }}}); i.fill=()=>{ i.value=song[key]||''; }; i.box=el('label',{class:'dkfield'},label,i); return i; };
     const fields=[field('dkArtist','Artist','artist'),field('dkTitleIn','Title','title'),field('dkVibe','Vibe','vibe','like dark moody')], NEEDS={artist:'the artist',title:'the title',vibe:'a vibe',bpm:'the tempo'};
     const pick=(id,label,opts)=>{ const s=el('select',{id,'aria-label':label,on:{change:()=>drawName()}},opts.map(([v,t])=>el('option',{value:v},t))); return s; }, fmt=pick('dkFmt','File type',[['wav','WAV, 24-bit'],...(api.mp3?[['mp3','MP3, 320 kbps']]:[])]), how2=pick('dkEach','Files',[['each','Each part its own file'],['mix','Mixed into one file']]);
@@ -737,8 +739,8 @@
     const countOf=bpm=>2**Math.round(Math.log2(song.g.bpm/bpm)), pieces=f=>chopsOf(song.g,f), earOf=names=>{ const k=names.join(); return ears[k]||(ears[k]=hear(render(names),song.sr,song.g)); };
     const fresh=(parts,bar,bars,by)=>{ const f={parts,bar,bars,by,semis:0,speed:1}; f.slots=pieces(f).map((x,c)=>({c})); return f; };
     // "Loop bars 5 to 8" names its bars; "loop 0:10 to 0:21" means the bars nearest to those times. No loop is longer than sixteen bars.
-    const barsAsked=()=>{ const s=stretchOf(ask.range,song.g,song.dur), total=barCount(song.g), near=t=>{ let b=1; while(b<=total&&Math.abs(barTime(song.g,b+1)-t)<Math.abs(barTime(song.g,b)-t)) b++; return b; }, bar=Math.min(total,near(s.from)); return {bar,bars:Math.max(1,Math.min(16,total-bar+1,near(s.to)-bar))}; };
-    const bestFor=(parts,bars)=>{ const total=barCount(song.g); while(bars>1&&bars>total) bars>>=1; const within=ask&&ask.range?stretchOf(ask.range,song.g,song.dur):null, b=(within&&bestLoops(song.g,earOf(parts),bars,within,1)[0])||bestLoops(song.g,earOf(parts),bars,null,1)[0]; return {bar:b?b.bar:1,bars}; };
+    const barsAsked=()=>{ const s=asked(), total=barCount(song.g), near=t=>{ let b=1; while(b<=total&&Math.abs(barTime(song.g,b+1)-t)<Math.abs(barTime(song.g,b)-t)) b++; return b; }, bar=Math.min(total,near(s.from)); return {bar,bars:Math.max(1,Math.min(16,total-bar+1,near(s.to)-bar))}; };
+    const bestFor=(parts,bars)=>{ const total=barCount(song.g); while(bars>1&&bars>total) bars>>=1; const within=asked(), b=(within&&bestLoops(song.g,earOf(parts),bars,within,1)[0])||bestLoops(song.g,earOf(parts),bars,null,1)[0]; return {bar:b?b.bar:1,bars}; };
     // The loop as sound, kept until something in it changes. A loop that would end inside a bar is played twice, so it comes out whole.
     async function sound(f){
       const bpm=tempoOf(), key=JSON.stringify([f,bpm]); if(lastLoop&&lastLoop.key===key) return lastLoop; const on=song, cut=pieces(f), speed=f.speed*countOf(bpm), beats=f.slots.reduce((a,s)=>a+(s.rest||cut[s.c].beats),0);
@@ -764,7 +766,7 @@
     // On the table: an idea he chose, or the best bars of what he ticked (the very bars, where he named them).
     async function lay(i){
       quiet(); show(placed,false); show(swap,false); if(!i){ const on=song; flipSay.textContent='Finding the bars\u2026'; await paint(); if(song!==on) return; flipSay.textContent=''; } if(i) flip={parts:i.parts.slice(),bar:i.bar,bars:i.bars,by:i.by,slots:i.slots.map(s=>({...s})),semis:i.semis||0,speed:i.speed||1};
-      else { const parts=picked.length?picked.slice():Object.keys(made()).slice(0,1), l=ask&&ask.loop, b=l&&!l.best&&ask.range?barsAsked():bestFor(parts,l&&l.bars||4); flip=fresh(parts,b.bar,b.bars,'bar'); }
+      else { const parts=picked.length?picked.slice():Object.keys(made()).slice(0,1), l=was&&was.loop, b=l&&!l.best&&was.range?barsAsked():bestFor(parts,l&&l.bars||4); flip=fresh(parts,b.bar,b.bars,'bar'); }
       slot=0; drawTable(); }
     function change(to){ quiet(); show(placed,false); show(swap,false); Object.assign(flip,to); if('bar' in to||'bars' in to||'by' in to) flip.slots=pieces(flip).map((x,c)=>({c})); slot=Math.min(slot,flip.slots.length-1); drawTable(); }
     // He corrected the tempo or where bar 1 is: what was worked out from the old count no longer holds, and the table is cut anew.
@@ -832,7 +834,7 @@
     async function offer(){ if(song) return; const c=await shelved.get('latest').catch(()=>null); if(song||!c) return show(last,false); onShelf=c; shelfName.textContent=nameOf(c); shelfSay.textContent=listed(Object.keys(c.at).map(p=>labelOf(p,c.rough))); show(last,true); }
     async function reopen(){
       const c=onShelf, my=++opening, got={}; try{ api.ctx(); }catch(e){} try{ for(const p in c.at){ got[p]=await shelved.get(c.at[p]); if(!got[p]) throw new Error('gone'); } }catch(e){ if(my!==opening) return; show(last,false); return say('Those parts are no longer in this browser. Drop the song again.'); }
-      if(my!==opening) return; clear(); ask=null; bank=got; rough=c.rough; kept=Object.fromEntries(Object.keys(c.at).map(p=>[p,{[p]:1}])); song={...c,buf:null,ch:null,made:new Set(c.made),pads:[],there:new Set(Object.values(c.at)),turn:0}; picked=c.picked.slice(); say(''); drawCard(); drawHear(); }
+      if(my!==opening) return; clear(); ask=was=null; bank=got; rough=c.rough; kept=Object.fromEntries(Object.keys(c.at).map(p=>[p,{[p]:1}])); song={...c,buf:null,ch:null,made:new Set(c.made),pads:[],there:new Set(Object.values(c.at)),turn:0}; picked=c.picked.slice(); say(''); drawCard(); drawHear(); }
 
     api.body.append(mine,bring,last,card,want,without,work,hearing,flipping,saving);
     for(const kind of ['dragenter','dragover']) api.drop.addEventListener(kind,e=>{ if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){ e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect='copy'; } });
