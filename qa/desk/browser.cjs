@@ -8,7 +8,7 @@ const HOME = os.homedir(), QA = path.join(HOME, '.local/share/aura-qa'); process
 const playwright = require(path.join(QA, 'node_modules/playwright-core')), song = require('./song.cjs');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; }, ROOT = path.resolve(__dirname, '../..');
 const PY = path.join(HOME, '.local/share/aura-engine/venv/bin/python'), tests = []; const test = (name, fn) => tests.push({ name, fn });
-module.exports = { test, song, assert, fs, path, ROOT };
+module.exports = { test, main, tests, song, assert, fs, path, ROOT };
 
 // The made song, written once and kept between runs under the fingerprint of the code that makes it.
 function madeSong() {
@@ -60,7 +60,7 @@ async function main() {
         say: sel => page.locator(sel).innerText(), sees: sel => page.locator(sel).isVisible(), hold: on => on ? fs.writeFileSync(path.join(eng.tmp, 'parts/wait'), '') : fs.rmSync(path.join(eng.tmp, 'parts/wait'), { force: true }),
         async open(at) { await page.goto(at || base); await page.locator('#pathSample').click(); await page.locator('#sampleDesk.on').waitFor(); } };
       try { await t.fn(T); assert.deepEqual(errors, [], 'the page reported an error'); console.log('ok     ' + kind.padEnd(9) + t.name + '  (' + (Date.now() - t1) + ' ms)'); }
-      catch (e) { bad++; console.log('FAILED ' + kind.padEnd(9) + t.name + '\n         ' + String(e && e.message || e).split('\n').slice(0, 6).join('\n         ')); if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-' + kind + '.png' }).catch(() => {}); }
+      catch (e) { bad++; console.log('FAILED ' + kind.padEnd(9) + t.name + '\n         ' + String(e && e.message || e).split('\n').slice(0, +process.env.LINES_ || 6).join('\n         ')); if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-' + kind + '.png' }).catch(() => {}); }
       await ctx.close(); await eng.clear(); };
     try { await Promise.all([0, 1].map(async () => { while (queue.length) await one(queue.shift()); })); } finally { await browser.close(); } }));
   console.log((use.length * kinds.length - bad) + ' passed, ' + bad + ' failed, ' + (Date.now() - t0) + ' ms'); process.exitCode = bad || !use.length ? 1 : 0; }
@@ -201,11 +201,38 @@ test('a link that takes too long can be cancelled, and the song does not turn up
   await p.locator('#dkLink').fill('https://files.example.com/slow.wav'); await p.locator('#dkLoad').click(); await p.locator('#dkLoad', { hasText: 'Cancel' }).waitFor(); await p.locator('#dkLoad').click(); await p.locator('#dkLoad', { hasText: 'Load' }).waitFor(); assert.match(await T.say('#dkSay'), /Stopped/); give(); await p.waitForTimeout(700); assert.equal(await T.sees('#dkCard'), false);
 });
 
-// ---------- saving ----------
+// ---------- files ----------
 // A WAV file as numbers, read here and not with the page's own reader.
 const wavIn = b => { let p = 12, fmt = null; for (; p < b.length; p += 8 + b.readUInt32LE(p + 4) + (b.readUInt32LE(p + 4) & 1)) { const t = b.toString('latin1', p, p + 4); if (t === 'fmt ') fmt = { kind: b.readUInt16LE(p + 8), n: b.readUInt16LE(p + 10), sr: b.readUInt32LE(p + 12), bits: b.readUInt16LE(p + 22) }; if (t === 'data') break; }
   const by = fmt.bits / 8, N = b.readUInt32LE(p + 4) / by / fmt.n, ch = Array.from({ length: fmt.n }, () => new Float64Array(N)); for (let i = 0, o = p + 8; i < N; i++) for (let c = 0; c < fmt.n; c++, o += by) ch[c][i] = fmt.bits === 24 ? b.readIntLE(o, 3) / 8388608 : b.readInt16LE(o) / 32768; return { ...fmt, ch, N }; };
-const saved = async (T, go) => { const [d] = await Promise.all([T.page.waitForEvent('download'), go()]); return { name: d.suggestedFilename(), bytes: fs.readFileSync(await d.path()) }; };
+const saved = async (T, go) => { const [d] = await Promise.all([T.page.waitForEvent('download', { timeout: 30000 }), go()]); return { name: d.suggestedFilename(), bytes: fs.readFileSync(await d.path()) }; };
+
+// ---------- flipping ----------
+const loud = T => T.page.evaluate(() => { const a = window.__ear; if (!a) return 0; const d = new Float32Array(a.fftSize); a.getFloatTimeDomainData(d); return Math.sqrt(d.reduce((s, v) => s + v * v, 0) / d.length); });
+const kept = T => T.page.evaluate(() => localStorage.getItem('aura-studio-v6'));
+// The break: an idea that changes his loop, or his song, before he says so.
+test('three ideas: hearing one changes nothing, and "Use this" puts it on the table', async T => {
+  await split(T, 'drums and bass'); const p = T.page, table = () => p.locator('#dkTable').innerText(), order = () => p.locator('#dkSlots [data-slot]').allInnerTexts(); await p.locator('#dkFlipGo').click(); await p.locator('#dkTable').waitFor(); const before = await table(), was = await kept(T);
+  await p.locator('#dkIdeasGo').click(); await p.locator('[data-idea]').nth(2).waitFor(); const told = await p.locator('[data-idea]').allInnerTexts(); assert.equal(told.length, 3); for (const t of told) { assert.match(t, /Bars? \d+/); assert.match(t, /Leaves out/); } assert.equal(await loud(T), 0);
+  for (const i of [0, 1, 2]) { await p.locator('[data-idea="' + i + '"] .dkhear').click(); await p.locator('[data-idea="' + i + '"] .dkhear', { hasText: 'Stop' }).waitFor(); let l = 0; for (let k = 0; k < 20 && l < .01; k++) { await p.waitForTimeout(100); l = await loud(T); } assert.ok(l >= .01, 'idea ' + (i + 1) + ' cannot be heard'); }
+  await p.locator('[data-idea="2"] .dkhear').click(); assert.equal(await table(), before, 'hearing an idea changed the table'); assert.equal(await kept(T), was, 'hearing an idea changed the song');
+  await p.locator('[data-idea="1"] .dkuse').click(); assert.notEqual(await table(), before); assert.ok((await order()).some(x => /\u2013/.test(x)), 'the idea has a rest in it, and the table shows none: ' + (await order()).join(' ')); assert.equal(await kept(T), was, 'using an idea changed the song');
+});
+// The app's own Export button, and how well the first bars of it match pieces of the made song: `want` names a bar of the song for each of them.
+// Aura's master looks ahead twice, 6 ms each, so everything in an export is 12 ms late together; `lag` is what is left after that.
+const exported = async T => wavIn((await saved(T, () => T.page.locator('#exportX').click())).bytes);
+const matches = (T, w, part, want) => want.map((n, k) => { const M = T.made, len = 240 / M.bpm * 44100, at = Math.round(k * len), src = Math.round((M.start + (n - 1) * 240 / M.bpm) * 44100), p = M.parts[part]; let best = { r: -1 };
+  for (let lag = 229; lag <= 829; lag += 3) { let a = 0, b = 1e-9, c = 1e-9; for (let i = 2000; i < len - 2000; i += 37) { const x = w.ch[0][at + i + lag] + w.ch[1][at + i + lag], y = p[0][src + i] + p[1][src + i]; a += x * y; b += x * x; c += y * y; } const r = a / Math.sqrt(b * c); if (r > best.r) best = { r, lag: lag - 529 }; } return best; });
+// The break: a loop that is in his export before he said so, in the wrong order, or off the beat.
+test('the loop goes into the song muted; once he includes it, the export has it in his order and on the beat', async T => {
+  const p = T.page; await split(T, 'the melody'); await p.locator('#dkFlipGo').click(); await p.locator('#dkBars').selectOption('2'); await p.locator('#dkBarFrom').fill('6'); await p.locator('#dkBarFrom').press('Tab'); await p.locator('#dkPieceUp').click(); await p.locator('[data-slot="2"]').click(); await p.locator('#dkPieceDown').click(); assert.deepEqual(await p.locator('[data-slot]').allInnerTexts(), ['2', '1']);
+  await p.locator('#dkFit').selectOption('own'); await p.locator('#dkIn').click(); await p.locator('#dkInclude').waitFor(); assert.match(await T.say('#dkPlaced'), /muted/); await p.locator('#dkDone').click(); await p.locator('#sampleDesk.on').waitFor({ state: 'detached' }); assert.equal(await p.locator('#bpm').inputValue(), String(Math.round(T.made.bpm)));
+  await p.getByRole('button', { name: 'Studio', exact: true }).click(); await p.locator('button[title^="Solo Atmosphere"]').click();      // Aura starts with a groove of its own: only this lane is heard now
+  const before = await exported(T); for (const m of matches(T, before, 'melody', [7, 6])) assert.ok(m.r < .5, 'the loop is in the export before he included it: ' + m.r);
+  await p.locator('#pathSample').click(); await p.locator('#dkInclude').click(); await p.locator('#sampleDesk.on').waitFor({ state: 'detached' }); const w = await exported(T); for (const [i, m] of matches(T, w, 'melody', [7, 6, 7, 6]).entries()) { assert.ok(m.r > .9, 'bar ' + (i + 1) + ' is not the piece he put there: ' + m.r.toFixed(2)); assert.ok(Math.abs(m.lag) <= 88, 'bar ' + (i + 1) + ' is ' + m.lag + ' samples off'); }
+});
+
+// ---------- saving ----------
 // The largest difference between a file and what it should be, sample for sample from the first: one sample late is already a large one.
 const off = (w, want) => { let m = 0; for (const c of [0, 1]) for (let i = 0; i < w.N; i++) m = Math.max(m, Math.abs(w.ch[c][i] - want(c, i))); return m; };
 const bar = (T, s) => T.kind === 'webkit' ? s : s.replace(/\|/g, '_');      // Chrome and Brave write | as _ in the name of a download

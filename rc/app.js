@@ -5481,6 +5481,8 @@
       // today's own Backing control, at the settings it opens with (vocApplyMode), and its test for a recording with no middle
       rough:(buf,mode)=>separateStereo(buf,mode,vocSharpFor(mode,60),35), mono:buf=>stereoWidthOf(buf).mono,
       unload:()=>{ cancelImportJob(); if(urlFetchCtl) urlFetchCtl.abort(); },
+      place:f=>{ if(playing) stop(); placeLoop(f); }, include:()=>{ if(smp.loop){ includeSample(true); closeSampleDesk(); } }, close:closeSampleDesk,
+      bpm:()=>+bpmEl.value, key:()=>({key:keyRoot,mode:keyMode}),
       wav24:encodeWav24, mp3:mp3Ok()?b=>encodeMp3(b,320):null, zip:storedZip, download:downloadFile });
     w.classList.add('on'); setWelcomeInert(true); const card=w.querySelector('.dkcard'); card.setAttribute('tabindex','-1'); card.focus(); desk.opened(); }
   function closeSampleDesk(){ const w=document.getElementById('sampleDesk'); if(!w||!w.classList.contains('on')) return;
@@ -11675,6 +11677,53 @@
       catch(e){ console.warn('Aura: the song could not be read at its own rate, so it is read at the device\'s', e); } }
     return ac.decodeAudioData(arr.slice(0)); }
 
+  // The singer's own word for whether what is on the lane is in the track. Nothing else may say so (see guardSampleMute).
+  function includeSample(on){
+    mix.sample.mute=on?0:1;
+    sampleIncluded=!mix.sample.mute;      // the singer asked for it, in so many words
+    // Kept as the track, the song plays at its own speed; the project takes its tempo so Aura's parts line up
+    // (Philip, 2026-11-03). The tempo control holds whole BPM, so it is the nearest one; the song itself is untouched.
+    // A loop from Sample a song follows the project's tempo instead, so it leaves the tempo alone.
+    let tempoNote='';
+    if(sampleIncluded && smp.bpm && !smp.loop){ const tb=Math.max(60,Math.min(160,Math.round(smp.bpm)));
+      if(+bpmEl.value!==tb){ bpmEl.value=String(tb); bpmVal.textContent=String(tb); refreshSmpRate(); tempoNote=' Tempo set to '+tb+' BPM, your song\u2019s own.'; } }
+    applyAllGroupsLive(); syncMixerUI(); autosave();
+    if(playing){ stopSample(); sampleSrc=scheduleSample(ac,liveBus,now()+.05,null); }
+    toast(mix.sample.mute?'Your recording is out of the track and out of your export'
+                         :smp.loop?'Your loop is part of the track now, and will be in your export.':'Your recording is now part of the track, as it is, and will be in your export.'+tempoNote);
+  }
+  // The controls on the import card, set to what is now on the lane: a file that was read, or a loop from Sample a song.
+  function sampleControls(){
+      const len=smp.buf.duration, off=document.getElementById('smpOff'); off.max=Math.max(1,Math.floor(len*10)); off.value=0;
+      const end=document.getElementById('smpEnd');
+      if(end){ end.max=Math.max(1,Math.floor(len*10)); end.value=smp.end==null?end.max:Math.round(smp.end*10); }
+      const sect=document.getElementById('refSect'); if(sect) sect.hidden=false;
+      wireRefWave(); refSectPaint();
+      document.getElementById('smpCtrls').style.display='';
+      document.getElementById('smpBpm').value=smp.bpm;
+      document.getElementById('smpKey').value=String(smp.key);
+      document.getElementById('smpMode').value=smp.mode;
+      document.getElementById('smpDrop').textContent='Drop another audio or video file here to replace it';
+      smp.detBpm=smp.bpm; smp.detKey=smp.key; smp.detMode=smp.mode;   // remember for "reset to detected"
+      impMode='rebuild'; impTempo.choice=null; impTempo.custom=null;   // a new file is a new decision
+  }
+  // A loop from Sample a song: whole bars at the song's tempo, on the lane like any import, so it arrives muted and only the singer's own
+  // choice on its card puts it in the export. Its sound holds the start again after the end, for a player that reads a little past it;
+  // the chosen part marks the loop itself, and a chosen part is what repeats (sampleRunsOnce).
+  function placeLoop(f){
+    cancelImportJob(); abExit(); refStopSrc(); refPos=0; stopSample(); ensureCtx();
+    const buf=ac.createBuffer(f.ch.length,f.ch[0].length,f.sr); f.ch.forEach((c,i)=>buf.copyToChannel(c,i));
+    oneCheckpoint(()=>{
+      smp.buf=buf; smp.name=f.name; smp.loop={name:f.name,bars:f.bars,bpm:f.bpm}; smp.offset=0; smp.end=f.loop/f.sr; smp.rate=1; smp.half=false; smp.on=true; smp.file=null; smp.rms=null;
+      smp.fmt='loop, '+f.bars+(f.bars===1?' bar':' bars'); smp.sr=f.sr; smp.chans=f.ch.length; smp.bytes=0; smp.bpm=f.bpm; smp.key=f.key; smp.mode=f.mode; smp.conf=1; smp.sugBpm=0;
+      const half=document.getElementById('smpHalf'); if(half) half.checked=false;
+      if(f.setTempo&&+bpmEl.value!==f.bpm){ bpmEl.value=String(f.bpm); bpmVal.textContent=String(f.bpm); }
+      mix.sample.mute=1; impMuteOwner=null; sampleIncluded=false; applyGroupLive('sample'); syncMixerUI(); });
+    voc.mode='full'; voc.buf=null; voc.ready=false; clearRebuild(); vocPaint(); refSectHistReset(); inspectContext(); renderRefCard(); sampleControls(); drawWave(); refreshSmpRate(); buildRemixPlan(); refreshImportList(); syncBalance();
+    try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); }
+    smpStatus(f.name+': a loop of '+f.bars+(f.bars===1?' bar':' bars')+' at '+f.bpm+' BPM. It is muted until you include it.'); showAudioTab(true);
+    paintRefTab(); if(!classicGuided() && !(DASH_PHONE&&DASH_PHONE.matches) && document.getElementById('studioEdHost')) setStudioEditor('ref'); }      // where Studio shows an import's own card
+
   async function loadSampleFile(file){
     if(!file) return;
     // Any previous reference is torn down first: leave the comparison, stop the un-warped audition,
@@ -11718,7 +11767,7 @@
       // so a buffer too short to be music is a failure with its own message.
       if(buf.duration<MIN_MEDIA_SECONDS){
         const e=new Error('decoded '+buf.duration.toFixed(4)+'s'); e.auraReason='too-short'; throw e; }
-      smp.buf=buf; smp.name=file.name; smp.offset=0; smp.end=null; smp.rate=1; smp.on=true; smp.file=file;   // rc.15: kept so the card can make it the beat
+      smp.buf=buf; smp.name=file.name; smp.loop=null; smp.offset=0; smp.end=null; smp.rate=1; smp.on=true; smp.file=file;   // rc.15: kept so the card can make it the beat
       try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); }   // the Atmosphere lane shows the import now, not on the next reload
       refSectHistReset();               // a new file is a new section; the old one's undos are gone
       // A recording arrives as a REFERENCE, not as part of the track. scheduleSample() renders into
@@ -11741,18 +11790,7 @@
       if(jobLost(job)){ undoImportMute(); return; }     // cancelled after the decode, before analysis
       smp.bpm=detectBPM(buf);
       const k=detectKey(buf); smp.key=k.key; smp.mode=k.mode; smp.conf=k.conf;
-      const off=document.getElementById('smpOff'); off.max=Math.max(1,Math.floor(buf.duration*10)); off.value=0;
-      const end=document.getElementById('smpEnd');
-      if(end){ end.max=Math.max(1,Math.floor(buf.duration*10)); end.value=end.max; }
-      const sect=document.getElementById('refSect'); if(sect) sect.hidden=false;
-      wireRefWave(); refSectPaint();
-      document.getElementById('smpCtrls').style.display='';
-      document.getElementById('smpBpm').value=smp.bpm;
-      document.getElementById('smpKey').value=String(smp.key);
-      document.getElementById('smpMode').value=smp.mode;
-      document.getElementById('smpDrop').textContent='Drop another audio or video file here to replace it';
-      smp.detBpm=smp.bpm; smp.detKey=smp.key; smp.detMode=smp.mode;   // remember for "reset to detected"
-      impMode='rebuild'; impTempo.choice=null; impTempo.custom=null;   // a new file is a new decision
+      sampleControls();
       const conf = smp.conf>0.55?'good':smp.conf>0.35?'fair':'low';
       smpStatus(`${file.name} · ${buf.duration.toFixed(1)}s · estimated ${smp.bpm} BPM · estimated ${NOTE_NAMES[smp.key]}${smp.mode==='minor'?'m':''} · confidence ${conf}: check this result`);
       drawWave(); refreshSmpRate(); buildRemixPlan(); renderRefCard(); refreshImportList(); paintImpMode();
@@ -12417,19 +12455,7 @@
       const b=document.getElementById('balSimple'); if(b&&b.scrollIntoView) b.scrollIntoView({block:'start'});
     });
     const inc=$('refInclude');
-    if(inc) inc.addEventListener('click',()=>{
-      mix.sample.mute=mix.sample.mute?0:1;
-      sampleIncluded=!mix.sample.mute;      // the singer asked for it, in so many words
-      // Kept as the track, the song plays at its own speed; the project takes its tempo so Aura's parts line up
-      // (Philip, 2026-11-03). The tempo control holds whole BPM, so it is the nearest one; the song itself is untouched.
-      let tempoNote='';
-      if(sampleIncluded && smp.bpm){ const tb=Math.max(60,Math.min(160,Math.round(smp.bpm)));
-        if(+bpmEl.value!==tb){ bpmEl.value=String(tb); bpmVal.textContent=String(tb); refreshSmpRate(); tempoNote=' Tempo set to '+tb+' BPM, your song\u2019s own.'; } }
-      applyAllGroupsLive(); syncMixerUI(); autosave();
-      if(playing){ stopSample(); sampleSrc=scheduleSample(ac,liveBus,now()+.05,null); }
-      toast(mix.sample.mute?'Your recording is out of the track and out of your export'
-                           :'Your recording is now part of the track, as it is, and will be in your export.'+tempoNote);
-    });
+    if(inc) inc.addEventListener('click',()=>includeSample(!!mix.sample.mute));
     { const mb=$('refMyBeat'); if(mb) mb.addEventListener('click',()=>{ if(smp.file) singOverMyBeat(smp.file); }); }   // rc.15
     { const bt=$('beatTempo'); if(bt) bt.addEventListener('click',e=>{ const b=e.target.closest('button[data-bt]'); if(b) setBeatTempo(+b.dataset.bt); });
       const bi=$('beatTempoIn'); if(bi) bi.addEventListener('change',()=>setBeatTempo(bi.value));

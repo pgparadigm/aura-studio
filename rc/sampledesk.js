@@ -639,7 +639,7 @@
     const spot=()=>playing?Math.min(song.dur,playing.from+playing.ctx.currentTime-playing.t0):where;
     function buffer(ctx,ch){ const b=ctx.createBuffer(ch.length,ch[0].length,song.sr); ch.forEach((x,i)=>b.copyToChannel(x,i)); return b; }
     function play(from,only){
-      halt(); api.hush(); const ctx=api.ctx(), t0=ctx.currentTime+.03, g=levels(), out=ctx.createGain(), gains={}; out.connect(ctx.destination); if(from>=song.dur-.05) from=0; if(only){ for(const k in g) delete g[k]; g[only.of]=1; }
+      halt(); quiet(); api.hush(); const ctx=api.ctx(), t0=ctx.currentTime+.03, g=levels(), out=ctx.createGain(), gains={}; out.connect(ctx.destination); if(from>=song.dur-.05) from=0; if(only){ for(const k in g) delete g[k]; g[only.of]=1; }
       const srcs=Object.keys(bank).map(k=>{ const s=ctx.createBufferSource(), v=gains[k]=ctx.createGain(); s.buffer=k==='song'?song.buf:heardAs(k,ctx); v.gain.value=g[k]||0; s.connect(v); v.connect(out); s.start(t0,from); return s; });
       if(only) for(const s of srcs) s.stop(t0+only.to-from);
       playing={ctx,t0,from,srcs,gains,out,only}; srcs[0].onended=()=>{ if(playing&&playing.srcs===srcs){ halt(); if(!only) where=0; drawTime(); } }; drawTime(); tick(); }
@@ -662,7 +662,7 @@
         return el('div',{class:'dkclip'+(c.keep?'':' off'),data:{clip:String(c.id)}},el('span',{class:'dkwhen'},fine(c.from)+' to '+fine(c.to)),el('span',{class:'dksoft'},c.side+(c.conf<.5?', maybe':'')),
           el('button',{type:'button',class:'refbtn ghost dkhear',disabled:!c.keep,on:{click:()=>play(c.from,{of:'ads',to:c.to+.02})}},'Hear'),el('button',{type:'button',class:'refbtn ghost dkkeep',on:{click:()=>changeClip(c,{keep:!c.keep})}},c.keep?'Drop':'Keep'),
           el('span',{class:'dktrim'},'Start ',small('from',-.05,'\u2212','Start earlier'),small('from',.05,'+','Start later'),' End ',small('to',-.05,'\u2212','End earlier'),small('to',.05,'+','End later'))); }));
-      show(hearing,true); if(saving.hidden) drawOut(); else drawName(); }
+      show(hearing,true); show(flipping,true); if(saving.hidden) drawOut(); else drawName(); }
 
     // ----- saving -----
     // Only what is ticked, made from the same sums he heard, at the song's own length and rate. Nothing here goes through the loudspeaker's rate.
@@ -694,7 +694,67 @@
       catch(e){ console.error(e); savedLine.textContent='Aura could not write that file. Nothing was saved.'; }
       finally{ saveBtn.disabled=false; } }
 
-    api.body.append(bring,card,want,without,work,hearing,saving);
+    // ----- flipping -----
+    // The loop on the table: pieces of this song in his order, and nothing else. `flip` is {parts, bar, bars, by, slots, semis, speed}.
+    // Aura's own song is not touched here at all; it hears of the loop only when he presses "Into the song" or "To the pads".
+    let flip=null, slot=0, ears={}, looping=null, lastLoop=null;
+    const CUTS={whole:'In one piece',bar:'By bar',half:'By half bar',beat:'By beat',hit:'By hit'}, signed=n=>n>0?'+'+n:n<0?'\u2212'+(-n):'0', inRange=b=>{ while(b>160) b/=2; while(b<60) b*=2; return Math.round(b); };
+    const fit=pick('dkFit','Tempo of the loop',[['mine',''],['own','']]), tempoOf=()=>fit.value==='own'?inRange(song.g.bpm):api.bpm();
+    // A song counted twice as fast as his is played at half the count, not dragged to half its speed; and the other way round.
+    const countOf=bpm=>2**Math.round(Math.log2(song.g.bpm/bpm)), pieces=f=>chopsOf(song.g,f), earOf=names=>{ const k=names.join(); return ears[k]||(ears[k]=hear(render(names),song.sr,song.g)); };
+    const fresh=(parts,bar,bars,by)=>{ const f={parts,bar,bars,by,semis:0,speed:1}; f.slots=pieces(f).map((x,c)=>({c})); return f; };
+    const bestFor=(parts,bars)=>{ const total=barCount(song.g); while(bars>1&&bars>total) bars/=2; const within=ask&&ask.range?stretchOf(ask.range,song.g,song.dur):null, b=(within&&bestLoops(song.g,earOf(parts),bars,within,1)[0])||bestLoops(song.g,earOf(parts),bars,null,1)[0]; return {bar:b?b.bar:1,bars}; };
+    // The loop as sound, kept until something in it changes. A loop that would end inside a bar is played twice, so it comes out whole.
+    async function sound(f){
+      const bpm=tempoOf(), key=JSON.stringify([f,bpm]); if(lastLoop&&lastLoop.key===key) return lastLoop; const on=song, cut=pieces(f), speed=f.speed*countOf(bpm), beats=f.slots.reduce((a,s)=>a+(s.rest||cut[s.c].beats),0);
+      let slots=f.slots; for(let k=0;k<3&&beats%4===0&&(beats*slots.length/f.slots.length/speed)%4;k++) slots=slots.concat(slots);
+      const a=Math.max(0,cut[0].from-.1), b=Math.min(on.dur,cut[cut.length-1].to+.1), parts={}; for(const p of f.parts){ await paint(); parts[p]=render([p]).map(c=>c.slice(Math.round(a*on.sr),Math.round(b*on.sr))); } await paint(); const shift=Math.round(a*on.sr)/on.sr;
+      const r=renderFlip({slots,semis:f.semis,speed},cut.map(c=>({...c,from:c.from-shift,to:c.to-shift})),{parts,sr:on.sr,bpm}); return lastLoop={...r,key,bpm}; }
+    function quiet(){ if(!looping) return; const l=looping; looping=null; try{ l.src.stop(); }catch(e){} l.src.disconnect(); l.btn.textContent=l.was; }
+    async function repeat(f,btn){
+      const mine=looping&&looping.btn===btn, on=song; quiet(); if(mine) return; halt(); api.hush(); const ctx=api.ctx(), was=btn.textContent; btn.disabled=true; btn.textContent='Making it\u2026';
+      try{ const r=await sound(f); btn.textContent=was; if(song!==on) return; quiet(); const src=ctx.createBufferSource(); src.buffer=buffer(ctx,r.ch); src.loop=true; src.loopStart=0; src.loopEnd=r.loop/song.sr; src.connect(ctx.destination); src.start(); looping={src,btn,was}; btn.textContent='Stop'; }
+      catch(e){ console.error(e); btn.textContent=was; flipSay.textContent='Aura could not make that loop.'; } finally{ btn.disabled=false; } }
+
+    const flipSay=el('p',{class:'refhint',id:'dkFlipSay',role:'status','aria-live':'polite'}), ideaBox=el('div',{id:'dkIdeas'}), table=el('div',{id:'dkTable',hidden:true}), chips=(id,label,kids)=>el('div',{class:'createopts',id,role:'group','aria-label':label},kids);
+    const small=(id,text,what,click,off)=>el('button',{type:'button',class:'refbtn ghost',id,'aria-label':what,disabled:!!off,on:{click}},text), loopBtn=button('dkLoop','Hear the loop',()=>repeat(flip,loopBtn),'primary');
+    const placed=el('div',{id:'dkPlaced',hidden:true},el('p',{class:'dkheard'},'It is in your song, muted. Your export leaves it out until you include it.'),el('div',{class:'dkrow'},button('dkInclude','Include it in my track',()=>api.include(),'primary'),button('dkDone','Leave it muted',()=>api.close())));
+    const flipping=step('dkFlip',el('h3',{class:'dkq'},'Flip it'),el('p',{class:'refhint'},'Make a loop from these parts: pick the bars, cut them up, put them in your own order.'),el('div',{class:'dkrow'},button('dkFlipGo','Make a loop',()=>lay(null)),button('dkIdeasGo','Suggest three ideas',()=>suggest())),ideaBox,table,placed,flipSay);
+    async function suggest(){
+      flipSay.textContent='Listening for ideas\u2026'; const on=song, heard={}; for(const p of Object.keys(made())){ await paint(); if(song!==on) return; heard[p]=earOf([p]); }
+      const three=ideas({g:song.g,heard,from:{key:song.key,mode:song.mode},to:api.key()}); flipSay.textContent=three.length?'':'Aura found nothing in this song to build an idea on.';
+      ideaBox.replaceChildren(...three.map((i,n)=>{ const hearBtn=el('button',{type:'button',class:'refbtn ghost dkhear',on:{click:()=>repeat(i,hearBtn)}},'Hear it'); return el('div',{class:'dkidea',data:{idea:String(n)}},el('b',null,i.name),el('p',null,sayIdea(i)),el('div',{class:'dkrow'},hearBtn,el('button',{type:'button',class:'refbtn ghost dkuse',on:{click:()=>lay(i)}},'Use this'))); })); }
+    // On the table: an idea he chose, or the best bars of what he ticked.
+    function lay(i){
+      quiet(); show(placed,false); if(i) flip={parts:i.parts.slice(),bar:i.bar,bars:i.bars,by:i.by,slots:i.slots.map(s=>({...s})),semis:i.semis||0,speed:i.speed||1};
+      else { const parts=picked.length?picked.slice():Object.keys(made()).slice(0,1), b=bestFor(parts,ask&&ask.loop&&ask.loop.bars||4); flip=fresh(parts,b.bar,b.bars,'bar'); }
+      slot=0; drawTable(); }
+    function change(to){ quiet(); show(placed,false); Object.assign(flip,to); if('bar' in to||'bars' in to||'by' in to) flip.slots=pieces(flip).map((x,c)=>({c})); slot=Math.min(slot,flip.slots.length-1); drawTable(); }
+    const saySlot=s=>s.rest?'silence, '+s.rest+(s.rest===1?' beat':' beats'):'piece '+(s.c+1)+(s.rev?', backwards':'')+(s.semis?', pitch '+signed(s.semis):'');
+    function drawTable(){
+      const g=song.g, total=barCount(g), cut=pieces(flip), s=flip.slots[slot], n=flip.slots.length, set=to=>change({slots:flip.slots.map((x,i)=>i===slot?to:x)}), chip=(data,on,text,click)=>el('button',{type:'button',class:'createopt',data,'aria-pressed':String(on),on:{click}},text);
+      const from=el('input',{id:'dkBarFrom',type:'number',min:'1',max:String(total),value:String(flip.bar),on:{change:()=>change({bar:Math.max(1,Math.min(total-flip.bars+1,Math.round(+from.value)||1))})}}), many=el('select',{id:'dkBars',on:{change:()=>{ const bars=+many.value; change({bars,bar:Math.max(1,Math.min(flip.bar,total-bars+1))}); }}},[1,2,4,8].filter(b=>b<=total).map(b=>el('option',{value:String(b),selected:b===flip.bars},String(b))));
+      fit.options[0].textContent='At my song\u2019s tempo ('+api.bpm()+')'; fit.options[1].textContent='At its own tempo ('+inRange(g.bpm)+'), and set my song to it';
+      const was=document.activeElement&&table.contains(document.activeElement)&&document.activeElement.id; table.replaceChildren(
+        chips('dkFrom','Parts in the loop',Object.keys(made()).map(p=>chip({from:p},flip.parts.includes(p),partName(p),()=>{ const parts=flip.parts.includes(p)?flip.parts.filter(x=>x!==p):flip.parts.filter(x=>!holds(x,p)).concat(p); if(parts.length) change({parts}); }))),
+        el('div',{class:'dkfacts'},el('label',null,'From bar ',from),el('label',null,'Bars ',many),button('dkBest','Find the best bars',()=>change(bestFor(flip.parts,flip.bars)))),
+        chips('dkBy','Cut it',Object.keys(CUTS).map(b=>chip({by:b},flip.by===b,CUTS[b],()=>change({by:b})))),
+        el('div',{id:'dkSlots',role:'group','aria-label':'The order'},flip.slots.map((x,i)=>el('button',{type:'button',class:'dkslot',data:{slot:String(i+1)},'aria-pressed':String(i===slot),'aria-label':'Place '+(i+1)+': '+saySlot(x),on:{click:()=>{ slot=i; drawTable(); }}},x.rest?'\u2013':(x.c+1)+(x.rev?' \u21ba':'')+(x.semis?' '+signed(x.semis):'')))),
+        el('div',{class:'dkrow',id:'dkSlot'},el('span',{id:'dkSlotSay'},'Place '+(slot+1)+': '+saySlot(s)),s.rest?small('dkSound','Sound','Put a piece here',()=>set({c:Math.min(slot,cut.length-1)})):[small('dkPieceDown','\u2212','The piece before',()=>set({...s,c:(s.c+cut.length-1)%cut.length}),cut.length<2),small('dkPieceUp','+','The piece after',()=>set({...s,c:(s.c+1)%cut.length}),cut.length<2),
+            small('dkDown','Lower','Lower by a half step',()=>set({...s,semis:(s.semis||0)-1}),(s.semis||0)<=-12),small('dkUp','Higher','Higher by a half step',()=>set({...s,semis:(s.semis||0)+1}),(s.semis||0)>=12),small('dkBack',s.rev?'Forwards':'Backwards',s.rev?'Play it forwards':'Play it backwards',()=>set({...s,rev:!s.rev})),small('dkRest','Silence','Leave this place silent',()=>set({rest:cut[s.c].beats}))],
+          small('dkMore','Repeat','The same again after this one',()=>{ const slots=flip.slots.slice(); slots.splice(slot+1,0,{...s}); slot++; change({slots}); },n>=32),small('dkLess','Remove','Take this place out',()=>change({slots:flip.slots.filter((x,i)=>i!==slot)}),n<2)),
+        el('div',{class:'dkrow'},el('span',{id:'dkAllSay'},'Whole loop: pitch '+signed(flip.semis)),small('dkAllDown','Lower','The whole loop lower by a half step',()=>change({semis:flip.semis-1}),flip.semis<=-12),small('dkAllUp','Higher','The whole loop higher by a half step',()=>change({semis:flip.semis+1}),flip.semis>=12)),
+        chips('dkSpeed','Speed',[[.5,'Half speed'],[1,'Normal speed'],[2,'Double speed']].map(([v,t])=>chip({speed:String(v)},flip.speed===v,t,()=>change({speed:v})))),
+        el('div',{class:'dkrow'},el('label',null,'Tempo ',fit)),el('div',{class:'dkrow'},loopBtn,button('dkIn','Into the song',()=>into())));
+      show(table,true); if(was){ const again=document.getElementById(was); if(again&&!again.disabled) again.focus(); } }
+    fit.addEventListener('change',()=>{ quiet(); show(placed,false); drawTable(); });
+    const loopName=()=>nameOf(song)+' ('+listed(flip.parts.map(partName))+' loop)';
+    async function into(){
+      flipSay.textContent='Making the loop\u2026'; const on=song; try{ const r=await sound(flip); if(song!==on) return; flipSay.textContent=''; const drums=flip.parts.length===1&&flip.parts[0]==='drums', k=((song.key+(drums?0:flip.semis))%12+12)%12;
+        api.place({ch:r.ch,loop:r.loop,sr:song.sr,bars:r.bars,bpm:r.bpm,name:loopName(),key:k,mode:song.mode,setTempo:fit.value==='own'}); drawTable(); show(placed,true); }
+      catch(e){ console.error(e); flipSay.textContent='Aura could not make that loop. Your song has not changed.'; } }
+
+    api.body.append(bring,card,want,without,work,hearing,flipping,saving);
     for(const kind of ['dragenter','dragover']) api.drop.addEventListener(kind,e=>{ if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){ e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect='copy'; } });
     api.drop.addEventListener('drop',e=>{ const f=e.dataTransfer?[...e.dataTransfer.files]:[]; if(!f.length) return; e.preventDefault(); e.stopPropagation(); take(f); });
 
@@ -702,7 +762,7 @@
     let waiting=[]; const next=()=>{ const f=waiting.shift(); if(f) open(f); };
     function take(files){ try{ api.ctx(); }catch(e){} show(find,false); waiting=files.slice(1).concat(waiting); return open(files[0]); }
     // Nothing of the song before is left: not its parts, its ad-libs, what was soloed, or a split still under way.
-    function clear(){ halt(); if(job){ const j=job; job=null; erase(j); } bank=null; rough=false; clips=[]; picked=[]; solo.clear(); muted.clear(); original=false; where=0; for(const k in bufs) delete bufs[k]; for(const s of [work,hearing,without,saving]) show(s,false); }
+    function clear(){ halt(); if(job){ const j=job; job=null; erase(j); } bank=null; rough=false; clips=[]; picked=[]; solo.clear(); muted.clear(); original=false; where=0; for(const k in bufs) delete bufs[k]; quiet(); flip=null; ears={}; lastLoop=null; ideaBox.replaceChildren(); show(table,false); show(placed,false); flipSay.textContent=''; for(const s of [work,hearing,without,flipping,saving]) show(s,false); }
     // Read here, on this device. The song already on the desk stays until the new one has been read.
     async function open(file,named){
       const mine=++opening; say('Reading '+file.name+'\u2026'); await paint();
@@ -755,7 +815,7 @@
         else { try{ api.ctx(); }catch(e){} mine.signal.addEventListener('abort',api.unload); await api.load(l.url,{file:f=>{ if(busy===mine) return open(f,l.name?parseFile(l.name):null); }, say:t=>{ if(busy===mine) say(t.replace(/download the file, then use import\. the result is identical\./i,'Download the file, then drop it here.')); }}); } }
       finally{ if(busy===mine||!busy){ busy=null; loadBtn.textContent='Load'; } } }
 
-    return { opened(){}, closed(){ halt(); if(busy) busy.abort(); busy=null; } }; }
+    return { opened(){}, closed(){ halt(); quiet(); if(busy) busy.abort(); busy=null; } }; }
 
   root.AuraSampleDesk={ mount, pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch, chopsOf, renderFlip, keyShift, ideas, sayIdea, findAdlibs, splitAdlibs } };
 })(typeof globalThis!=='undefined'?globalThis:window);
