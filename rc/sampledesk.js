@@ -618,7 +618,8 @@
       const bad=ask&&(ask.problem||(ask.range&&stretchOf(ask.range,song.g,song.dur).problem)); heard.textContent=!ask?'Pick a part, or say it in your own words.':bad||[sayRequest(ask),...ask.notes].join(' '); goBtn.disabled=!ask||!!bad; tall(); }
     // ----- the split -----
     // What a part is made of. `bank` holds the song, what the splitter gave back, and the ad-libs found in the voice; every part is one of
-    // those or a difference between two, so parts always add back up to the song and always start where it starts.
+    // those or a difference between two, so they always start where it starts. The instrumental and the voice add back up to the song
+    // exactly, and so do the lead and the ad-libs to the voice; drums, bass and melody are the splitter's own, and together only nearly.
     let bank=null, clips=[], picked=[], job=null, kept=null;             // `kept`: these are the parts from last time, and the song itself is not here
     const MADE={instrumental:{song:1,vocals:-1},lead:{vocals:1,ads:-1},vocals:{vocals:1},adlibs:{ads:1},drums:{drums:1},bass:{bass:1},melody:{melody:1}}, STEMS={vocals:'vocals',drums:'drums',bass:'bass',melody:'other'};
     // Without the splitter: the app's own Backing, which only knows the middle of the stereo picture from its sides.

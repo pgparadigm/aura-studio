@@ -16,7 +16,8 @@ Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in pla
   4 bars". Local rules, no cloud. It says back what it understood before anything runs.
 - **Real parts, on this Mac.** `aura-engine/` splits with SCNet-large, whose model file he downloads himself. Aura opened with `Start
   Sample Desk.command` uses it; the website and the phone keep the approximate split, and say so. The instrumental is the song minus
-  its voice, so parts add back up to the original, at its own rate, length and start.
+  its voice, so those two add back up to the original exactly, at its own rate, length and start. Drums, bass and melody are the
+  splitter's own: with the voice they came within 41 dB of the song on one made for testing.
 - **Ad-libs** are found in the voice by their place, their level and the gaps between lead phrases, each one a clip to keep, drop or
   trim. Always called approximate.
 - **Listen, then flip.** Solo, mute and the original at the same moment of the song. Then bars, chops, order, rests, reverse, pitch and
