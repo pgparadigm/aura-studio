@@ -5476,7 +5476,7 @@
     if(!w||!D||!D.mount){ toast('Sample Desk did not load in this browser. Reload the page to try again.'); return; }
     dkPrevFocus=(opener&&opener.nodeType===1)?opener:document.activeElement;
     if(!desk) desk=D.mount({ body:document.getElementById('dkBody'), drop:w, load:loadSampleUrl,
-      ctx:()=>{ ensureCtx(); return ac; }, decode:decodeOwnRate, whyNot:describeMediaFailure, floatWav:encodeWavFloat,
+      ctx:()=>{ ensureCtx(); return ac; }, hush:()=>{ if(playing) stop(); }, decode:decodeOwnRate, whyNot:describeMediaFailure, floatWav:encodeWavFloat,
       guess:buf=>({bpm:detectBPM(buf), key:detectKey(buf)}) });
     w.classList.add('on'); setWelcomeInert(true); const card=w.querySelector('.dkcard'); card.setAttribute('tabindex','-1'); card.focus(); desk.opened(); }
   function closeSampleDesk(){ const w=document.getElementById('sampleDesk'); if(!w||!w.classList.contains('on')) return;

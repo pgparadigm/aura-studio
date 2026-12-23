@@ -9,28 +9,51 @@ const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ?
 const PY = path.join(HOME, '.local/share/aura-engine/venv/bin/python'), tests = []; const test = (name, fn) => tests.push({ name, fn });
 module.exports = { test, song, assert, fs, path, ROOT };
 
+// The made song, written once and kept between runs under the fingerprint of the code that makes it.
+function madeSong() {
+  const how = { bars: 12, sameBars: [1, 5, 4] }, mark = require('crypto').createHash('sha1').update(fs.readFileSync(path.join(__dirname, 'song.cjs'))).update(JSON.stringify(how)).digest('hex').slice(0, 12), dir = path.join(os.tmpdir(), 'aura-desk-made-' + mark), names = ['drums', 'bass', 'melody', 'lead', 'adlibs'];
+  if (!fs.existsSync(dir)) { const s = song.make(how), t = fs.mkdtempSync(dir + '-'), w = (f, ch) => fs.writeFileSync(path.join(t, f), song.wav(ch, s.sr)); fs.mkdirSync(path.join(t, 'parts')); w('mix.wav', s.mix); for (const [f, p] of [['drums', 'drums'], ['bass', 'bass'], ['other', 'melody'], ['vocals', 'vocals']]) w('parts/' + f + '.wav', s.parts[p]);
+    for (const p of names) for (const c of [0, 1]) fs.writeFileSync(path.join(t, p + c), Buffer.from(s.parts[p][c].buffer)); const { parts, mix, ...facts } = s; fs.writeFileSync(path.join(t, 'facts.json'), JSON.stringify(facts)); try { fs.renameSync(t, dir); } catch (e) { fs.rmSync(t, { recursive: true, force: true }); } }
+  const read = f => { const b = fs.readFileSync(path.join(dir, f)); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); }, parts = Object.fromEntries(names.map(p => [p, [read(p + 0), read(p + 1)]])); parts.vocals = [0, 1].map(c => parts.lead[c].map((v, i) => v + parts.adlibs[c][i]));
+  return { ...JSON.parse(fs.readFileSync(path.join(dir, 'facts.json'))), dir, parts }; }
+
+// What is really coming out of the page's loudspeaker: a third of a second of it, held against the made song's own parts, as the
+// level of each one in it. `rest` is the share that none of them explains.
+async function hears(T) {
+  const x = Float32Array.from(await T.page.evaluate(() => { const a = window.__ear; if (!a) return []; const d = new Float32Array(a.fftSize); a.getFloatTimeDomainData(d); return [...d]; })), N = x.length, names = ['drums', 'bass', 'melody', 'lead', 'adlibs'], out = Object.fromEntries(names.map(n => [n, 0])); let e = 0; for (const v of x) e += v * v; if (!N || e / N < 1e-9) return { ...out, rest: 0, at: null };
+  T.mono = T.mono || names.map(p => T.made.parts[p][0].map((v, i) => (v + T.made.parts[p][1][i]) / 2)); const down = (a, k) => { const o = new Float32Array(Math.floor(a.length / k)); for (let i = 0; i < o.length; i++) { let s = 0; for (let j = 0; j < k; j++) s += a[i * k + j]; o[i] = s / k; } return o; }; T.low = T.low || T.mono.map(m => down(m, 16));
+  const lx = down(x, 16), n = lx.length, about = await T.page.locator('#dkAt').inputValue().then(Number).catch(() => 0), from = Math.max(0, Math.round((about - 1.6) * 44100 / 16)), to = Math.min(T.low[0].length - n, Math.round((about + 0.3) * 44100 / 16)); const near = [];
+  for (let o = from; o < to; o++) { let s = 0; for (const p of T.low) { let a = 0, b = 1e-9; for (let i = 0; i < n; i += 2) { a += lx[i] * p[o + i]; b += p[o + i] ** 2; } s += a * a / b; } near.push([s, o * 16]); }
+  const fit = (o, step) => { const A = T.mono.map((p, i) => T.mono.map((q, j) => { let s = i === j ? 1e-6 : 0; for (let k = 0; k < N; k += step) s += p[o + k] * q[o + k]; return s; })), b = T.mono.map(p => { let s = 0; for (let k = 0; k < N; k += step) s += p[o + k] * x[k]; return s; }), g = b.slice();
+    for (let i = 0; i < 5; i++) for (let r = 0; r < 5; r++) if (r !== i) { const f = A[r][i] / A[i][i]; for (let c = 0; c < 5; c++) A[r][c] -= f * A[i][c]; g[r] -= f * g[i]; } const w = g.map((v, i) => v / A[i][i]); let rest = 0, all = 0; for (let k = 0; k < N; k += step) { let s = x[k]; for (let p = 0; p < 5; p++) s -= w[p] * T.mono[p][o + k]; rest += s * s; all += x[k] * x[k]; } return { w, rest: rest / all }; };
+  // A sung note looks almost the same a few cycles on, so every place that nearly fits is tried closely and the one that fits best is it.
+  near.sort((a, b) => b[0] - a[0]); let top = null; for (const [, c] of near.slice(0, 40)) for (let o = Math.max(0, c - 8); o < c + 8; o++) { const f = fit(o, 64); if (!top || f.rest < top.rest) top = { ...f, o }; }
+  const f = fit(top.o, 1); names.forEach((p, i) => { out[p] = Math.round(f.w[i] * 100) / 100; }); return { ...out, rest: Math.round(f.rest * 1e4) / 1e4, at: top.o / 44100 }; }
+
 async function main() {
   const only = arg('only', ''), kinds = arg('engines', 'chromium,webkit').split(','), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aura-desk-')), port = await new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
-  const made = song.make({ bars: 12, sameBars: [1, 5, 4] }), w = (dir, f, ch) => fs.writeFileSync(path.join(tmp, dir, f), song.wav(ch, made.sr));
-  for (const d of ['parts', 'jobs', 'music']) fs.mkdirSync(path.join(tmp, d)); w('.', 'Mara Vell - Night Bus.wav', made.mix); for (const [f, p] of [['drums', 'drums'], ['bass', 'bass'], ['other', 'melody'], ['vocals', 'vocals']]) w('parts', f + '.wav', made.parts[p]);
+for (const d of ['jobs', 'music']) fs.mkdirSync(path.join(tmp, d)); const made = madeSong(); fs.cpSync(path.join(made.dir, 'parts'), path.join(tmp, 'parts'), { recursive: true }); fs.copyFileSync(path.join(made.dir, 'mix.wav'), path.join(tmp, 'Mara Vell - Night Bus.wav'));
   const engine = spawn(PY, [path.join(ROOT, 'aura-engine/server.py'), '--port', port, '--root', path.join(tmp, 'jobs'), '--backends', path.join(__dirname, 'truth'), '--app', path.join(ROOT, 'rc')], { env: { ...process.env, AURA_TEST_PARTS: path.join(tmp, 'parts') }, stdio: ['ignore', 'pipe', 'pipe'] });
   let words = ''; engine.stderr.on('data', d => { words += d; }); engine.stdout.on('data', d => { words += d; }); const base = 'http://127.0.0.1:' + port + '/';
   for (let i = 0; ; i++) { try { if ((await fetch(base + 'health')).ok) break; } catch (e) {} if (i > 100) throw new Error('the engine did not start: ' + words); await new Promise(r => setTimeout(r, 50)); }
   let bad = 0; const t0 = Date.now(), use = tests.filter(t => t.name.toLowerCase().includes(only.toLowerCase()));
   try { await Promise.all(kinds.map(async kind => {
     const browser = await playwright[kind].launch({ headless: true, args: kind === 'chromium' ? ['--autoplay-policy=no-user-gesture-required'] : [] });
-    for (const t of use) { const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true }), asked = [], errors = [], answers = {}, t1 = Date.now();
+    const queue = use.slice(), one = async t => { const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true }), asked = [], errors = [], answers = {}, t1 = Date.now();
       await ctx.route('**/*', r => { const u = r.request().url(); if (u.startsWith(base) || /^(blob|data):/.test(u)) { asked.push({ url: u.slice(base.length - 1), method: r.request().method(), own: true }); return r.continue(); }
         asked.push({ url: u, method: r.request().method(), own: false }); const a = Object.keys(answers).find(k => u.startsWith(k)); return a ? r.fulfill(answers[a](u)) : r.abort(); });
-      await ctx.addInitScript(() => { try { for (const k of ['aura-seen', 'aura-tour-done']) if (localStorage.getItem(k) === null) localStorage.setItem(k, '1'); } catch (e) {} });      // not his first visit
-      const page = await ctx.newPage(); page.on('pageerror', e => errors.push(String(e))); page.setDefaultTimeout(4000);
+      await ctx.addInitScript(() => { try { for (const k of ['aura-seen', 'aura-tour-done']) if (localStorage.getItem(k) === null) localStorage.setItem(k, '1'); } catch (e) {}      // not his first visit
+        // The page's loudspeaker, listened to: everything sent to it goes to a meter as well. The sound card runs at the song's own rate.
+        for (const k of ['AudioContext', 'webkitAudioContext']) if (window[k]) { const O = window[k]; window[k] = class extends O { constructor(o) { super({ ...o, sampleRate: 44100 }); } }; }
+        const connect = AudioNode.prototype.connect; AudioNode.prototype.connect = function (to, ...r) { if (to instanceof AudioDestinationNode && !(to.context instanceof OfflineAudioContext)) { if (!to.context.ear) { const a = to.context.ear = window.__ear = to.context.createAnalyser(); a.fftSize = 16384; } connect.call(this, to.context.ear); } return connect.call(this, to, ...r); }; });
+      const page = await ctx.newPage(); page.on('pageerror', e => errors.push(String(e))); page.setDefaultTimeout(process.env.RED ? 2500 : 9000);
       const T = { page, ctx, base, made, tmp, kind, asked, answers, errors, out: () => asked.filter(a => !a.own).map(a => a.method + ' ' + a.url), file: path.join(tmp, 'Mara Vell - Night Bus.wav'),
         say: sel => page.locator(sel).innerText(), sees: sel => page.locator(sel).isVisible(),
         async open() { await page.goto(base); await page.locator('#pathSample').click(); await page.locator('#sampleDesk.on').waitFor(); } };
       try { await t.fn(T); assert.deepEqual(errors, [], 'the page reported an error'); console.log('ok     ' + kind.padEnd(9) + t.name + '  (' + (Date.now() - t1) + ' ms)'); }
       catch (e) { bad++; console.log('FAILED ' + kind.padEnd(9) + t.name + '\n         ' + String(e && e.message || e).split('\n').slice(0, 6).join('\n         ')); if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-' + kind + '.png' }).catch(() => {}); }
-      await ctx.close(); }
-    await browser.close(); })); }
+      await ctx.close(); };
+    await Promise.all([0, 1].map(async () => { while (queue.length) await one(queue.shift()); })); await browser.close(); })); }
   finally { engine.kill('SIGTERM'); await new Promise(r => { engine.on('exit', r); setTimeout(r, 3000); }); fs.rmSync(tmp, { recursive: true, force: true }); }
   console.log((use.length * kinds.length - bad) + ' passed, ' + bad + ' failed, ' + (Date.now() - t0) + ' ms'); process.exitCode = bad || !use.length ? 1 : 0; }
 
@@ -80,6 +103,15 @@ test('it splits on this Mac, ticks only the part he asked for, and leaves nothin
   await opened(T); await T.page.locator('#dkAsk').fill('only the ad-libs'); T.asked.length = 0; await T.page.locator('#dkGo').click(); await T.page.locator('#dkStop').waitFor(); await T.page.waitForFunction(() => /piece \d of 4/.test(document.getElementById('dkDoing').textContent));
   await T.page.locator('#dkHear').waitFor({ timeout: 15000 }); assert.deepEqual(await ticked(T), ['adlibs']); assert.equal(await T.page.locator('#dkClips [data-clip]').count(), 5); assert.match(await T.say('#dkClips'), /Approximate/);
   assert.deepEqual(T.out(), []); const sent = T.asked.map(a => a.method + ' ' + a.url.replace(/[0-9a-f]{32}/, 'ID')); assert.equal(sent.filter(x => x === 'POST /jobs').length, 1); assert.equal(sent[sent.length - 1], 'DELETE /jobs/ID'); assert.equal(left(T), 0, 'the song is still on the Mac');
+});
+// ---------- listening ----------
+// The break: a solo that lets something else through, a muted part still sounding, or an "Original" that is not the original.
+test('he hears exactly what he chose: a part alone, a mix, solo, mute, and the original', async T => {
+  await split(T); const p = T.page, all = { drums: 1, bass: 1, melody: 1, lead: 1, adlibs: 1 }, none = { drums: 0, bass: 0, melody: 0, lead: 0, adlibs: 0 }, row = (r, b) => p.locator('#dkRows [data-row="' + r + '"] ' + b);
+  const now = async (want, what) => { await p.locator('#dkAt').evaluate(e => { e.value = '16.7'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(460); const h = await hears(T); for (const k in want) assert.ok(Math.abs(h[k] - want[k]) < 0.05, what + ': ' + JSON.stringify(h)); assert.ok(h.rest < 0.02, what + ': something else sounds, ' + JSON.stringify(h)); };
+  await p.locator('#dkPlay').click(); await now({ ...none, adlibs: 1 }, 'only the ad-libs'); await p.locator('[data-ab="original"]').click(); await now(all, 'the original'); await p.locator('[data-ab="parts"]').click(); await now({ ...none, adlibs: 1 }, 'back to the parts');
+  await row('drums', '.dksolo').click(); await now({ ...none, drums: 1 }, 'drums alone'); await row('drums', '.dksolo').click(); await row('instrumental', 'input').check(); await now({ ...all, lead: 0 }, 'instrumental and ad-libs'); await row('adlibs', '.dkmute').click(); await now({ ...all, lead: 0, adlibs: 0 }, 'the ad-libs muted');
+  await p.locator('#dkPlay').click(); await p.waitForTimeout(900); assert.equal((await hears(T)).at, null, 'still sounding after Stop');
 });
 
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });

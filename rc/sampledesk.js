@@ -619,9 +619,30 @@
     function placeAds(){ bank.ads=splitAdlibs(bank.vocals,song.sr,clips.filter(c=>c.keep)).ad; }
 
     // ----- listening -----
-    const rows=el('div',{id:'dkRows',role:'group','aria-label':'Parts'}), clipBox=el('div',{id:'dkClips'}), hearing=step('dkHear',el('h3',{class:'dkq'},'Listen, and tick what you want to keep'),rows,clipBox);
+    // Everything plays at once, in step, and only the levels change: so a solo, a mute or the original is heard at the same moment of the
+    // song. `where` is that moment. This has its own way to the loudspeaker and never touches the song Aura is working on.
+    let playing=null, where=0, original=false; const solo=new Set(), muted=new Set();
+    const levels=()=>{ const g={}, on=original?null:solo.size?[...solo]:picked.filter(p=>!muted.has(p)); if(!on) g.song=1; else for(const p of on) for(const k in MADE[p]) g[k]=(g[k]||0)+MADE[p][k]; return g; };
+    const spot=()=>playing?Math.min(song.dur,playing.from+playing.ctx.currentTime-playing.t0):where;
+    function buffer(ctx,ch){ const b=ctx.createBuffer(ch.length,ch[0].length,song.sr); ch.forEach((x,i)=>b.copyToChannel(x,i)); return b; }
+    function play(from){
+      halt(); api.hush(); const ctx=api.ctx(), t0=ctx.currentTime+.03, g=levels(), out=ctx.createGain(), gains={}; out.connect(ctx.destination); if(from>=song.dur-.05) from=0;
+      const srcs=Object.keys(bank).map(k=>{ const s=ctx.createBufferSource(), v=gains[k]=ctx.createGain(); s.buffer=k==='song'?song.buf:heardAs(k,ctx); v.gain.value=g[k]||0; s.connect(v); v.connect(out); s.start(t0,from); return s; });
+      playing={ctx,t0,from,srcs,gains,out}; srcs[0].onended=()=>{ if(playing&&playing.srcs===srcs){ halt(); where=0; drawTime(); } }; drawTime(); tick(); }
+    function halt(){ if(!playing) return; where=spot(); const p=playing; playing=null; p.srcs[0].onended=null; for(const s of p.srcs) try{ s.stop(); }catch(e){} p.out.disconnect(); drawTime(); }
+    function relevel(){ if(!playing) return; const g=levels(); for(const k in playing.gains) playing.gains[k].gain.setTargetAtTime(g[k]||0,playing.ctx.currentTime,.006); }
+    const bufs={}; function heardAs(k,ctx){ if(!bufs[k]||bufs[k].of!==bank[k]) bufs[k]={of:bank[k],b:buffer(ctx,bank[k])}; return bufs[k].b; }
+    const playBtn=button('dkPlay','Play',()=>playing?halt():play(where),'primary'), slide=el('input',{type:'range',id:'dkAt',min:'0',step:'0.01',value:'0','aria-label':'Where in the song',on:{change:()=>{ if(playing) play(+slide.value); else where=+slide.value; drawTime(); }}}), time=el('span',{id:'dkTime',class:'dksoft'});
+    const ab=['parts','original'].map(k=>el('button',{type:'button',class:'createopt',data:{ab:k},on:{click:()=>{ original=k==='original'; relevel(); drawTime(); }}},k==='parts'?'What I picked':'The original'));
+    function drawTime(){ if(!song) return; const t=spot(); slide.max=String(song.dur); if(document.activeElement!==slide||playing) slide.value=String(t); time.textContent=clock(Math.floor(t))+' of '+clock(Math.round(song.dur)); playBtn.textContent=playing?'Stop':'Play'; for(const b of ab) b.setAttribute('aria-pressed',String((b.dataset.ab==='original')===original)); }
+    function tick(){ if(!playing) return; drawTime(); setTimeout(tick,120); }
+
+    const rows=el('div',{id:'dkRows',role:'group','aria-label':'Parts'}), clipBox=el('div',{id:'dkClips'}), hearing=step('dkHear',el('h3',{class:'dkq'},'Listen, and tick what you want to keep'),el('div',{class:'dkrow'},playBtn,slide,time),el('div',{class:'createopts',role:'group','aria-label':'Compare'},ab),rows,clipBox);
+    const toggle=(set,p)=>()=>{ if(!set.delete(p)) set.add(p); if(original){ original=false; drawTime(); } relevel(); drawHear(); };
     function drawHear(){
-      rows.replaceChildren(...Object.keys(MADE).map(p=>el('div',{class:'dkpart',data:{row:p}},el('label',null,el('input',{type:'checkbox',checked:picked.includes(p),on:{change:e=>{ picked=e.target.checked?picked.filter(x=>!holds(x,p)).concat(p):picked.filter(x=>x!==p); drawHear(); }}}),' '+PARTS[p].label))));
+      rows.replaceChildren(...Object.keys(MADE).map(p=>el('div',{class:'dkpart',data:{row:p}},el('label',null,el('input',{type:'checkbox',checked:picked.includes(p),on:{change:e=>{ picked=e.target.checked?picked.filter(x=>!holds(x,p)).concat(p):picked.filter(x=>x!==p); relevel(); drawHear(); }}}),' '+PARTS[p].label),
+        el('button',{type:'button',class:'refbtn ghost dksolo','aria-pressed':String(solo.has(p)),'aria-label':'Hear only '+PARTS[p].say,on:{click:toggle(solo,p)}},'Solo'),el('button',{type:'button',class:'refbtn ghost dkmute','aria-pressed':String(muted.has(p)),'aria-label':'Mute '+PARTS[p].say,on:{click:toggle(muted,p)}},'Mute'))));
+      drawTime();
       clipBox.replaceChildren(el('p',{class:'refhint'},clips.length?'Ad-libs, found by where they sit, how loud they are and the gaps between lead phrases. Approximate: keep, drop or trim each one.':'No ad-libs found in this voice. Approximate: a quiet one in the middle, under the lead, cannot be told apart.'),...clips.map(c=>el('div',{class:'dkclip',data:{clip:String(c.id)}},clock(c.from)+' to '+clock(c.to))));
       show(hearing,true); }
 
@@ -670,7 +691,7 @@
           if(n) look(n); else say('YouTube did not give the title. Type the song\u2019s name instead.'); } }
       finally{ if(busy===mine||!busy){ busy=null; loadBtn.textContent='Load'; } } }
 
-    return { opened(){}, closed(){ if(busy) busy.abort(); busy=null; } }; }
+    return { opened(){}, closed(){ halt(); if(busy) busy.abort(); busy=null; } }; }
 
   root.AuraSampleDesk={ mount, pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch, chopsOf, renderFlip, keyShift, ideas, sayIdea, findAdlibs, splitAdlibs } };
 })(typeof globalThis!=='undefined'?globalThis:window);
