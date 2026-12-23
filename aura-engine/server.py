@@ -38,6 +38,7 @@ import re
 import shutil
 import signal
 import socketserver
+import subprocess
 import sys
 import tempfile
 import threading
@@ -46,13 +47,13 @@ import traceback
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+WORKER = os.path.join(HERE, "worker.py")
 VERSION = "0.1.0"
 NAME = "aura-engine"
 
 # A job is abandoned if nothing touches it for this long. The browser polls while it cares; silence
 # means the tab was closed and the audio must not be left on disk.
 JOB_TTL_SECONDS = 15 * 60
-SWEEP_SECONDS = 30
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 
 # Stem names are a closed set. They are used to build filenames, so they must never come from the
@@ -74,11 +75,13 @@ class Job:
         os.makedirs(self.dir, mode=0o700, exist_ok=True)
         self.state = "queued"          # queued | running | done | cancelled | failed
         self.progress = 0.0
-        self.message = "waiting to start"
+        self.message = "waiting its turn"
         self.error = None
         self.stems = {}                # name -> filename inside self.dir
         self.touched = time.time()
         self.cancel = threading.Event()
+        self.lock = threading.Lock()   # held while the splitter's process is started or stopped
+        self.proc = None               # that process, while there is one
 
     def touch(self):
         self.touched = time.time()
@@ -94,8 +97,12 @@ class Job:
         }
 
     def erase(self):
-        """Remove every byte of this job. Called on finish, cancel, timeout and shutdown."""
-        self.cancel.set()
+        """Stop the splitter, then remove every byte of this job. Called on cancel, delete, timeout and shutdown."""
+        with self.lock:
+            self.cancel.set()
+            if self.proc and self.proc.poll() is None:
+                self.proc.kill()
+                self.proc.wait()
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
@@ -173,28 +180,30 @@ class Registry:
 
 
 class Engine:
-    def __init__(self, root: str, backends: str):
+    def __init__(self, root: str, backends: str, idle: float = JOB_TTL_SECONDS):
         self.root = root
+        self.idle = idle
         os.makedirs(self.root, mode=0o700, exist_ok=True)
         self.jobs = {}
         self.lock = threading.Lock()
         self.registry = Registry(backends)
+        self.turn = threading.Lock()   # held by the one job being split
         self._stop = threading.Event()
         t = threading.Thread(target=self._sweeper, daemon=True)
         t.start()
 
     def _sweeper(self):
         """Erase abandoned jobs. A closed browser tab must not leave a singer's music on disk."""
-        while not self._stop.wait(SWEEP_SECONDS):
+        while not self._stop.wait(min(30, self.idle / 2)):
             now = time.time()
             with self.lock:
-                stale = [j for j in self.jobs.values()
-                         if now - j.touched > JOB_TTL_SECONDS]
+                stale = [j for j in self.jobs.values() if now - j.touched > self.idle]
                 for j in stale:
-                    j.state = "cancelled" if j.state in ("queued", "running") else j.state
-                    j.message = "expired and erased"
-                    j.erase()
                     self.jobs.pop(j.id, None)
+            for j in stale:
+                j.state = "cancelled" if j.state in ("queued", "running") else j.state
+                j.message = "expired and erased"
+                j.erase()
 
     def create(self, data: bytes, want, backend_name=None):
         b = self.registry.pick(backend_name)
@@ -215,28 +224,58 @@ class Engine:
         return job
 
     def _run(self, job, b, in_path, want):
-        job.state = "running"
-        job.message = "working"
-        try:
-            b["module"].separate(job, in_path, want)
+        """One job, when its turn comes. A big model holds gigabytes, so songs are split one at a time."""
+        while not self.turn.acquire(timeout=0.2):
             if job.cancel.is_set():
-                job.state = "cancelled"
-                job.message = "cancelled"
-                job.erase()
                 return
-            job.state = "done"
+        try:
+            self._split(job, b, in_path, want)
+        finally:
+            self.turn.release()
+
+    def _split(self, job, b, in_path, want):
+        """The splitter in its own process (worker.py), its messages read as they come."""
+        with job.lock:
+            if job.cancel.is_set():
+                return
+            job.state = "running"
+            job.message = "working"
+            job.proc = subprocess.Popen(
+                [sys.executable, WORKER, self.registry.folder, b["file"], job.dir, ",".join(want)],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)
+        stems, error = None, None
+        for line in job.proc.stdout:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if "p" in d:
+                job.progress, job.message = d["p"], d["m"] or job.message
+            stems, error = d.get("stems", stems), d.get("error", error)
+        job.proc.stdout.close()
+        job.proc.stdin.close()
+        job.proc.wait()
+        if job.cancel.is_set():
+            return
+        if stems and all(self._own(job, stem, name) for stem, name in stems.items()):
+            job.stems = stems
             job.progress = 1.0
             job.message = "ready"
-        except Exception as e:
-            traceback.print_exc()                       # the whole reason, in the engine's own window
-            job.state = "failed"
+            job.state = "done"
+        else:
+            job.message = error or STOPPED
             job.error = "backend-error"
-            job.message = getattr(e, "plain", None) or STOPPED
-        finally:
-            try:
-                os.remove(in_path)          # the source recording goes as soon as it is not needed
-            except OSError:
-                pass
+            job.state = "failed"
+        try:
+            os.remove(in_path)              # the song itself goes as soon as it is not needed
+        except OSError:
+            pass
+
+    @staticmethod
+    def _own(job, stem, name):
+        """A stem counts only when its name is on the closed list and its file is that name, really there, in this job."""
+        p = os.path.join(job.dir, stem + ".wav") if stem in STEM_NAMES else ""
+        return name == stem + ".wav" and os.path.isfile(p) and not os.path.islink(p)
 
     def get(self, jid):
         with self.lock:
@@ -405,6 +444,8 @@ def options(argv=None):
     ap.add_argument("--root", default=os.path.join(tempfile.gettempdir(), "aura-engine-jobs"))
     ap.add_argument("--backends", default=os.path.join(HERE, "backends"),
                     help="the folder of splitters (the tests give their own)")
+    ap.add_argument("--idle", type=float, default=JOB_TTL_SECONDS,
+                    help="seconds without a question about a job before it is stopped and erased")
     return ap.parse_args(argv)
 
 
@@ -412,7 +453,7 @@ def main():
     global ENGINE
     args = options()
 
-    ENGINE = Engine(args.root, args.backends)
+    ENGINE = Engine(args.root, args.backends, args.idle)
 
     def bye(*_):
         sys.stderr.write("\naura-engine: erasing jobs and stopping\n")

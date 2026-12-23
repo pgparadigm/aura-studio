@@ -148,5 +148,112 @@ class Contract(unittest.TestCase):
                 self.assertEqual((after["available"], after["why"]), (True, None))
 
 
+def running(pid):
+    try:
+        os.kill(pid, 0)          # asks, does not signal
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def until(seconds, true):
+    end = time.time() + seconds
+    while time.time() < end:
+        if true():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class OwnProcess(unittest.TestCase):
+    def started(self, e):
+        """A stubborn job that is really working, and the process it is working in."""
+        j = e.start_job("stubborn")
+        pid_file = os.path.join(e.jobs, j["id"], "pid")
+        self.assertTrue(until(10, lambda: os.path.exists(pid_file)), e.text())
+        with open(pid_file) as f:
+            return j["id"], int(f.read())
+
+    # The break: the model on a thread of the engine, where cancel can only ask and a busy model never hears it.
+    def test_cancel_stops_a_model_that_never_listens(self):
+        with Engine() as e:
+            jid, pid = self.started(e)
+            status, j = e.json("POST", "/jobs/%s/cancel" % jid)
+            self.assertEqual((status, j["state"]), (200, "cancelled"))
+            self.assertTrue(until(2, lambda: not running(pid)), "the model is still running")
+            self.assertEqual(os.listdir(e.jobs), [])
+            self.assertEqual(e.get("/health")[0], 200)
+
+    # The break: the engine taking a splitter's word for a file name and handing over whatever it points at.
+    def test_a_splitter_cannot_hand_over_a_file_from_elsewhere(self):
+        with Engine() as e:
+            with open(os.path.join(e.jobs, "private.wav"), "wb") as f:
+                f.write(b"private")
+            j = e.wait(e.start_job("sneaky", want="drums")["id"])
+            self.assertNotIn(b"private", e.get("/jobs/%s/stems/drums" % j["id"])[2])
+            self.assertEqual((j["state"], j["stems"]), ("failed", []))
+
+    # The break: the engine closing without stopping the model, or leaving the song on the disk.
+    def test_stopping_the_engine_stops_the_model_and_leaves_nothing(self):
+        with Engine() as e:
+            _, pid = self.started(e)
+            e.stop()
+            self.assertTrue(until(2, lambda: not running(pid)), "the model is still running")
+            self.assertFalse(os.path.exists(e.jobs))
+
+    # The break: a model that outlives an engine that was killed, or that crashed, and so never got to stop it.
+    def test_a_model_does_not_outlive_an_engine_that_crashed(self):
+        with Engine() as e:
+            _, pid = self.started(e)
+            e.p.kill()
+            e.p.wait()
+            self.assertTrue(until(2, lambda: not running(pid)), "the model is still running")
+
+    # The break: two songs split at once, each holding 4.5 GB of this Mac's 16.
+    def test_songs_are_split_one_at_a_time(self):
+        with Engine() as e:
+            first, pid = self.started(e)
+            second = e.start_job("stubborn")["id"]
+            pid_file = os.path.join(e.jobs, second, "pid")
+            self.assertFalse(until(1, lambda: os.path.exists(pid_file)), "the second started beside the first")
+            self.assertEqual(e.json("GET", "/jobs/" + second)[1]["state"], "queued")
+            e.json("POST", "/jobs/%s/cancel" % first)
+            self.assertTrue(until(3, lambda: os.path.exists(pid_file)), "the second never got its turn")
+
+    # The break: a song cancelled while it waits still taking its turn, or holding up the one behind it.
+    def test_a_waiting_song_can_be_cancelled(self):
+        with Engine() as e:
+            first, _ = self.started(e)
+            second, third = e.start_job("stubborn")["id"], e.start_job("echo")["id"]
+            self.assertEqual(e.json("POST", "/jobs/%s/cancel" % second)[1]["state"], "cancelled")
+            self.assertFalse(os.path.exists(os.path.join(e.jobs, second)))
+            e.json("POST", "/jobs/%s/cancel" % first)
+            self.assertEqual(e.wait(third, 5)["state"], "done")
+            self.assertFalse(os.path.exists(os.path.join(e.jobs, second)), "the cancelled song came back")
+
+    # The break: a page that was closed leaving its song on the disk, or its model running, until the engine is stopped.
+    def test_a_job_nobody_asks_about_erases_itself(self):
+        with Engine("--idle", "1") as e:
+            done = e.wait(e.start_job("echo")["id"])["id"]
+            _, pid = self.started(e)
+            self.assertTrue(until(6, lambda: os.listdir(e.jobs) == []), os.listdir(e.jobs))
+            self.assertFalse(running(pid), "the model is still running")
+            self.assertEqual(e.get("/jobs/" + done)[0], 404)
+
+    # The break: progress that stays inside the splitter's own process, so the page shows a frozen bar.
+    def test_progress_and_words_reach_the_page(self):
+        with Engine() as e:
+            jid, seen = e.start_job("steps")["id"], []
+            while not seen or seen[-1][0] != "done":
+                j = e.json("GET", "/jobs/" + jid)[1]
+                if not seen or seen[-1] != (j["state"], j["progress"], j["message"]):
+                    seen.append((j["state"], j["progress"], j["message"]))
+                time.sleep(0.03)
+            going = [p for state, p, _ in seen if state == "running"]
+            self.assertEqual(going, sorted(going))
+            self.assertGreaterEqual(len(set(going) & {0.25, 0.5, 0.75}), 3, seen)
+            self.assertIn("Step 2 of 4", [m for _, _, m in seen])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
