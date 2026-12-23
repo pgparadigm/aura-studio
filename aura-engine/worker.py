@@ -17,7 +17,6 @@ import json
 import os
 import sys
 import threading
-import time
 import traceback
 
 
@@ -28,12 +27,10 @@ class Job:
         self.dir = folder
         self.stems = {}
         self.cancel = threading.Event()      # part of the contract. The engine stops this whole process instead.
-        self._send, self._p, self._m, self._sent = send, 0.0, "", 0.0
+        self._send, self._p, self._m = send, 0.0, ""
 
-    def _tell(self, now=False):
-        if now or time.time() - self._sent > 0.1:
-            self._sent = time.time()
-            self._send({"p": round(self._p, 4), "m": self._m})
+    def _tell(self):
+        self._send({"p": round(self._p, 4), "m": self._m})
 
     @property
     def progress(self):
@@ -51,7 +48,7 @@ class Job:
     @message.setter
     def message(self, v):
         self._m = str(v)
-        self._tell(now=True)
+        self._tell()
 
 
 def stop_with_the_engine():
