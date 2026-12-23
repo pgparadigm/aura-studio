@@ -59,9 +59,17 @@ Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in pla
   - *The engine* erases the song when its window is closed during a split (it did not), and does not split half a song. "The first seventy
     seconds" is understood.
   - *Opened with "Start Sample Desk"*, Aura says that the songs of the website are not at that address, and how to bring one over.
+- **Read a second time** (2026-12-23, a separate reviewer over the fixes above): ten more, none that loses a song, all fixed the same way:
+  - *Undo* remembers for each step what was on the Sample lane, with its Music only, low cut and half-time. Before, a file set aside for a
+    loop could come back into the track at a moment that never had it, and Redo could be gone after a pause. What Undo brings back during
+    Play is heard at once, a loop in step with the song.
+  - *A loop* keeps to the beat when a vibe is picked during Play, and with nothing arranged the export has all of it, not its first bar.
+  - *A corrected tempo* can leave a song without the bars he named. Save wrote a silent file under a full name; now it says why it cannot.
+  - *Approximate parts:* the message of a failed split goes away, and an open loop table offers the real parts once they are there.
 - **Changed for an ordinary import too: it stays out of the export until he includes it.** "Reset mixer", a new project (its own commit,
-  `71e7f01`) and the demo put the mixer back to its first settings, and that un-muted a recording he had never included. The live version does
-  this. Everything else on the mixer resets as before.
+  `71e7f01`) and the demo put the mixer back to its first settings, and that un-muted a recording he had never included. One he had included
+  went along into the next song he opened, and stayed in after Undo went back past his Include. The live version does all of this. The very
+  same song opened again keeps it. Everything else on the mixer resets as before.
 - **Tests:** `qa/desk/` (the engine, the rules, the sound tools, and the desk itself in Chromium, Safari's engine and Brave), on songs made
   for testing. Not covered: real records, sung voices into the real splitter, and how any of it sounds to a person.
 - **Found on the way, older than this, not changed:** a song's own beat is missing when its saved file is opened, though the file holds
