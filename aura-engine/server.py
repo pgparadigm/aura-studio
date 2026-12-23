@@ -16,7 +16,7 @@ WHAT IT DOES NOT SHIP
     backing vocals at all. A singer who has a model they have the right to use can point the engine at
     it; otherwise the engine reports `backends: []` and the browser quietly stays on its own path.
 
-    python3 aura-engine/server.py            # 127.0.0.1:8788
+    python3 aura-engine/server.py            # 127.0.0.1:8798
     python3 aura-engine/server.py --port 9001 --root /tmp/aura-jobs
 
 SECURITY SHAPE
@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import http.server
+import importlib.util
 import json
 import os
 import re
@@ -41,8 +42,10 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import uuid
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = "0.1.0"
 NAME = "aura-engine"
 
@@ -54,8 +57,12 @@ MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 
 # Stem names are a closed set. They are used to build filenames, so they must never come from the
 # request as free text.
-STEM_NAMES = ("instrumental", "lead", "backing", "drums", "bass", "other", "full")
+STEM_NAMES = ("instrumental", "lead", "backing", "vocals", "drums", "bass", "other", "full")
 JOB_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+# What the page is told when a splitter fails. A backend may raise an exception with a `plain` sentence of its own;
+# anything else is a library's words, which can carry folder names, and stays in the engine's own window.
+STOPPED = "The splitter stopped before it finished. The engine's own window says why."
 
 ALLOWED_ORIGIN_RE = re.compile(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$")
 
@@ -92,69 +99,86 @@ class Job:
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
+def load_backend(folder: str, name: str):
+    """One backend module, by its file name, from the folder the engine was started with."""
+    spec = importlib.util.spec_from_file_location("aura_backend_" + name, os.path.join(folder, name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 class Registry:
     """Backends are discovered, never bundled.
 
     A backend is a module in aura-engine/backends/ exposing:
         NAME, DESCRIPTION, LICENCE_NOTE
         available() -> bool          # are its dependencies AND its weights actually present?
+        missing() -> None or str     # optional: the same question, answered with a plain sentence and no folder names
         separate(job, in_path, want) # writes stem wav files into job.dir, honouring job.cancel
     """
 
-    def __init__(self):
+    def __init__(self, folder: str):
+        self.folder = folder
         self.backends = {}
         self._load()
 
     def _load(self):
-        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backends")
-        if not os.path.isdir(here):
+        if not os.path.isdir(self.folder):
             return
-        sys.path.insert(0, os.path.dirname(here))
-        for fn in sorted(os.listdir(here)):
+        for fn in sorted(os.listdir(self.folder)):
             if not fn.endswith(".py") or fn.startswith("_"):
                 continue
-            mod_name = "backends." + fn[:-3]
             try:
-                mod = __import__(mod_name, fromlist=["*"])
+                mod = load_backend(self.folder, fn[:-3])
             except Exception as e:                      # a broken backend must not stop the engine
                 sys.stderr.write("aura-engine: backend %s failed to load: %s\n" % (fn, e))
                 continue
             if not hasattr(mod, "separate") or not hasattr(mod, "available"):
                 continue
-            try:
-                ok = bool(mod.available())
-            except Exception:
-                ok = False
-            self.backends[getattr(mod, "NAME", fn[:-3])] = {"module": mod, "available": ok}
+            self.backends[getattr(mod, "NAME", fn[:-3])] = {"module": mod, "file": fn[:-3]}
+
+    @staticmethod
+    def missing(b):
+        """None when this backend can run right now, else a plain sentence. Asked every time, never remembered:
+        a model file can arrive, or go, while the engine is running."""
+        try:
+            why = getattr(b["module"], "missing", None)
+            if why:
+                return why()
+            return None if b["module"].available() else "It is not set up on this Mac."
+        except Exception:
+            traceback.print_exc()
+            return "It could not be checked. The engine's own window says why."
 
     def public(self):
         return [
             {
                 "name": n,
-                "available": b["available"],
+                "available": why is None,
+                "why": why,
                 "description": getattr(b["module"], "DESCRIPTION", ""),
                 "licenceNote": getattr(b["module"], "LICENCE_NOTE", ""),
             }
-            for n, b in sorted(self.backends.items())
+            for n, b, why in ((n, b, self.missing(b)) for n, b in sorted(self.backends.items()))
         ]
 
     def pick(self, name=None):
         if name:
             b = self.backends.get(name)
-            return b if (b and b["available"]) else None
+            return b if (b and self.missing(b) is None) else None
         for _, b in sorted(self.backends.items()):
-            if b["available"]:
+            if self.missing(b) is None:
                 return b
         return None
 
 
 class Engine:
-    def __init__(self, root: str):
+    def __init__(self, root: str, backends: str):
         self.root = root
         os.makedirs(self.root, mode=0o700, exist_ok=True)
         self.jobs = {}
         self.lock = threading.Lock()
-        self.registry = Registry()
+        self.registry = Registry(backends)
         self._stop = threading.Event()
         t = threading.Thread(target=self._sweeper, daemon=True)
         t.start()
@@ -204,9 +228,10 @@ class Engine:
             job.progress = 1.0
             job.message = "ready"
         except Exception as e:
+            traceback.print_exc()                       # the whole reason, in the engine's own window
             job.state = "failed"
             job.error = "backend-error"
-            job.message = str(e)[:300]
+            job.message = getattr(e, "plain", None) or STOPPED
         finally:
             try:
                 os.remove(in_path)          # the source recording goes as soon as it is not needed
@@ -373,14 +398,21 @@ class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
 
 
+def options(argv=None):
+    ap = argparse.ArgumentParser(description="Aura engine: the optional splitter on this Mac")
+    # 8788 and 8789 belong to Mnemosyne on this Mac.
+    ap.add_argument("--port", type=int, default=8798)
+    ap.add_argument("--root", default=os.path.join(tempfile.gettempdir(), "aura-engine-jobs"))
+    ap.add_argument("--backends", default=os.path.join(HERE, "backends"),
+                    help="the folder of splitters (the tests give their own)")
+    return ap.parse_args(argv)
+
+
 def main():
     global ENGINE
-    ap = argparse.ArgumentParser(description="Aura engine — optional local companion")
-    ap.add_argument("--port", type=int, default=8788)
-    ap.add_argument("--root", default=os.path.join(tempfile.gettempdir(), "aura-engine-jobs"))
-    args = ap.parse_args()
+    args = options()
 
-    ENGINE = Engine(args.root)
+    ENGINE = Engine(args.root, args.backends)
 
     def bye(*_):
         sys.stderr.write("\naura-engine: erasing jobs and stopping\n")
