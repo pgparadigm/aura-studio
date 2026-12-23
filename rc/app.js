@@ -10571,11 +10571,11 @@
 
   // Included demo — built from the app's own functions so it always stays valid.
   function loadDemo(){
-    stop();
+    stop(); cancelImportJob(); beat=null; sampleLoop=null; loopFollows();     // nothing of the song before it, as in a new project
     patterns.forEach((p,i)=>{ ALL_IDS.forEach(id=>p[id]=new Array(STEPS).fill(false)); p.melody=[];
       drums.forEach(d=>accents[i][d.id]=new Array(STEPS).fill(false)); });
     song.fill(null); Object.keys(mutes).forEach(k=>delete mutes[k]);
-    GROUPS.forEach(G=>Object.assign(mix[G.id],mixDefault()));
+    GROUPS.forEach(G=>Object.assign(mix[G.id],mixDefault())); sampleIncluded=false; guardSampleMute();     // an import still on its lane is not in this song
     currentPattern=0;
     applyVibe('chipmunk');                 // flat-minor soul lane: key, chords, beat, tempo, sounds
     // Section 1 (Intro) — sparse: keep chords, thin the drums
@@ -10610,7 +10610,7 @@
       drums.forEach(d=>accents[i][d.id]=new Array(STEPS).fill(false)); });
     song.fill(null); renderAllSlots();   // else the new project shows the old song's shape
     Object.keys(mutes).forEach(k=>delete mutes[k]);
-    GROUPS.forEach(G=>Object.assign(mix[G.id],mixDefault()));
+    GROUPS.forEach(G=>Object.assign(mix[G.id],mixDefault())); sampleIncluded=false; guardSampleMute();     // an import still on its lane is not in this song until it is included here
     currentPattern=0; projName='Untitled'; projMeta={id:'',createdAt:''}; voxNewProject({}, false);   // a new project is a new identity, every vocal track emptied
     // Kept performance moves are part of the SONG, so a new song has none. Without this the new
     // project inherits the last one's automation and mutes itself part-way through playback and
