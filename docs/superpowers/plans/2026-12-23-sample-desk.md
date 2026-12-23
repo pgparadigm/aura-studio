@@ -193,4 +193,7 @@ assertion. The code itself is in the commit that closes the task, not repeated h
   runner that would do it for all of them was refused by the safety check on this Mac, since some breaks switch the engine's own
   guards off. `LOCAL-ENGINE-SECURITY.md` names the engine tests that were never seen failing.)
 - [x] Documents: network rule, security, licences, file format, changelog, test runner.
+- [x] A separate review of the whole branch, and its findings mended one at a time, each with a check that failed first.
+- The version stays the live one's (`13.9.0-rc.19`, and `?v=` in the page) until Philip says SHIP: `qa/release/bump.py` raises both with the
+  release, and has to raise `sampledesk.js?v=` too.
 - [ ] Report to Philip: what passed, what failed, what could not be tested. Wait for SHIP.

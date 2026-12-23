@@ -128,7 +128,8 @@ and every export of the song asks first.
 ## Saved with the song
 
 One new optional block holds the sample's name, tag, bars, tempo and an id. The audio is never written to the file or a share link.
-On this browser the id finds the audio again after a reload; anywhere else Aura says the sample is missing and names it. A file that
+On this browser the id finds the audio again after a reload, however many loops were made since; anywhere else Aura says the sample is
+missing and names it. Undo and Redo bring back whatever was on the lane, the loop or a file that made room for it. A file that
 uses the block needs the next schema number; a song without a sample keeps the number it has today.
 
 ## Proofs

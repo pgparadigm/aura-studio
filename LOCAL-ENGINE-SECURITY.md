@@ -47,8 +47,11 @@ that name, really there, in that job's folder, and not a link to somewhere else.
 - as soon as Aura has the parts, and the song itself the moment the split ends;
 - on Cancel, which first stops the splitter's process;
 - when the page is closed, and at the latest after 3 minutes without a question about it. That clock stands still while the Mac sleeps;
-- when the engine stops, by Ctrl+C or by its window being closed;
+- when the engine stops, by Ctrl+C or by its window being closed, also in the middle of a split
+  (`test_closing_its_window_during_a_split_erases_too`);
 - at the next start, if the engine crashed. It erases only folders named like its own jobs.
+
+A song that arrives only in part, because the page went away while handing it over, is not kept or split (`test_half_a_song_is_not_taken`).
 
 *Tests:* the class `LeavesNothing`, `test_a_job_nobody_asks_about_erases_itself`, and in a real browser the cancel, close and reload tests of
 `qa/desk/browser.cjs`.

@@ -45,10 +45,28 @@ Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in pla
 - **Ad-libs, held to real voices:** a spoken "yeah" was missed, because one loud moment made the whole word count as the lead. A word
   that stands by itself is now judged whole, a short stop inside a phrase is not a gap, and a flick of echo is not a second singer. On 90
   spoken songs: answers 5 dB under the lead found 37 of 54 times (was 4), wrong finds 6 (was 31). In a very wet room some are still missed.
+- **Read by a second pair of eyes** (2026-12-23, a separate reviewer over the whole branch). What it found and what was found while mending
+  it is fixed, each with a check that failed first:
+  - *The loop in his song.* An M on its lane now holds, in the export and after a reload. It goes on under a voice that runs past the last
+    written bar. A song keeps its loop however many others are made after it (only the last thirty were kept). "Use the whole thing" made it
+    play once and stop; including it during Play started it again out of step; and a tempo changed during Play left it behind the beat.
+  - *Its card* offers a loop only what works for one and is kept with the song. Half-time, tempo, low cut, start and end were lost at the
+    next reload; bars, order, pitch and speed are set in "Sample a song".
+  - *Undo.* A file dropped over his loop took it out of the song for good. Undo brings the loop back now, and Redo the file.
+  - *Parts and files.* The approximate parts were handed back as the real ones after a reload. Save and Play follow the request that was
+    split, not what he is typing. A file is made from what he had when he pressed Save: a file type changed meanwhile put MP3 sound under
+    a .wav name. A second split that he cancels, or that fails, leaves the parts he had.
+  - *The engine* erases the song when its window is closed during a split (it did not), and does not split half a song. "The first seventy
+    seconds" is understood.
+  - *Opened with "Start Sample Desk"*, Aura says that the songs of the website are not at that address, and how to bring one over.
+- **Changed for an ordinary import too: it stays out of the export until he includes it.** "Reset mixer", a new project (its own commit,
+  `71e7f01`) and the demo put the mixer back to its first settings, and that un-muted a recording he had never included. The live version does
+  this. Everything else on the mixer resets as before.
 - **Tests:** `qa/desk/` (the engine, the rules, the sound tools, and the desk itself in Chromium, Safari's engine and Brave), on songs made
   for testing. Not covered: real records, sung voices into the real splitter, and how any of it sounds to a person.
 - **Found on the way, older than this, not changed:** a song's own beat is missing when its saved file is opened, though the file holds
-  it; in Guided on a desktop an ordinary import cannot be included; including one after the rights were confirmed leaves them confirmed.
+  it; in Guided on a desktop an ordinary import cannot be included; including one after the rights were confirmed leaves them confirmed; a
+  chosen part of an ordinary import falls silent in the export at the last written bar, while a longer voice goes on.
 
 ## 2026-12-23: the main address opens the app at `/rc/` (no change to `rc/`)
 
