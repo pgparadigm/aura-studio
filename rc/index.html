@@ -600,7 +600,7 @@
 
             <canvas id="smpWave" class="smpwave sectedit" width="1200" height="86" aria-label="Waveform of your recording"></canvas>
 
-            <div class="refsect" id="refSect" hidden>
+            <div class="refsect notloop" id="refSect" hidden>
               <p class="refhint">Working on one part? <b>Drag</b> across the waveform to choose it, or
                 drag either gold edge. Aura loops just that part and leaves the rest out.</p>
               <div class="sactrow">
@@ -619,13 +619,14 @@
                 <input id="refLevel" type="range" min="0" max="140" value="100" aria-label="Level of your recording" />
                 <span class="val" id="refLevelV">100%</span></div>
             </div>
-            <p class="refhint">Plays at its own speed and pitch, in your track too. Only a part you loop under the beat follows your project tempo.</p>
+            <p class="refhint notloop">Plays at its own speed and pitch, in your track too. Only a part you loop under the beat follows your project tempo.</p>
+            <p class="refhint onlyloop">Follows your song's tempo. Its bars, order, pitch and speed are set in “Sample a song”.</p>
             <div class="refinc">
               <button class="refbtn" id="refInclude" aria-pressed="false">Include it in my track</button>
               <span class="refhint" id="refIncNote">Off, so your export is Aura's parts only.</span>
             </div>
             <!-- rc.15: the singer's own beat becomes the song (a new project: this file, as it is, and nothing of Aura's) -->
-            <div class="refinc refmybeat">
+            <div class="refinc refmybeat notloop">
               <button class="refbtn" id="refMyBeat">Sing over my beat</button>
               <span class="refhint">Your own beat? Start a new song on it: this file as it is, Aura's parts out.</span>
             </div>
@@ -642,7 +643,7 @@
                  them: one only reports, one writes ORIGINAL Aura parts, one reshapes the recording
                  itself. Naming them is the difference between a singer knowing what they asked for
                  and guessing. -->
-            <div class="impmode" id="impMode">
+            <div class="impmode notloop" id="impMode">
               <div class="refablbl" id="impModeLbl">What would you like Aura to do with it?</div>
               <div class="modeseg impseg" id="impModeSeg" role="radiogroup" aria-labelledby="impModeLbl">
                 <button type="button" data-im="analyze" role="radio" aria-checked="false">
@@ -657,7 +658,7 @@
 
             <div class="refacts">
               <button class="refbtn ghost" id="refReplace">Use a different file</button>
-              <button class="refbtn ghost" id="refAnalyze">Work it out again</button>
+              <button class="refbtn ghost notloop" id="refAnalyze">Work it out again</button>
               <button class="refbtn" id="refCompare" aria-expanded="false" aria-controls="refAB">Compare with Aura</button>
               <button class="refbtn ghost" id="refBalance">Balance</button>
               <button class="refbtn danger" id="smpClear">Remove</button>
@@ -681,7 +682,7 @@
             <!-- Vocal balance. Beginner row only: four choices and a sentence. Everything else is
                  behind a disclosure, because a stem mixer on the first screen is the DAW density Aura
                  exists to avoid. -->
-            <div class="refab vocab" id="vocCard" hidden>
+            <div class="refab vocab notloop" id="vocCard" hidden>
               <div class="refablbl" id="vocLbl">What to keep</div>
               <div class="abseg" id="vocSeg" role="radiogroup" aria-labelledby="vocLbl">
                 <button type="button" data-vm="full" role="radio" aria-checked="true"><span class="abtick" aria-hidden="true">✓</span>Everything</button>
@@ -715,7 +716,7 @@
               </details>
             </div>
 
-            <details class="reflock" id="refLock">
+            <details class="reflock notloop" id="refLock">
               <summary>Tempo and key</summary>
               <div class="vrow" id="smpCtrls" style="display:none">
                 <div class="ctrl"><label>Reference BPM</label><input id="smpBpm" type="number" min="40" max="220" step="0.5" style="width:72px" aria-label="Detected tempo of the imported reference. Correct it if it is wrong" /></div>

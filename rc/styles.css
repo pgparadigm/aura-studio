@@ -732,6 +732,9 @@
 
   /* ---------- the imported reference card ---------- */
   .refcard[hidden]{display:none}
+  /* A loop from Sample a song on this card: what would change it here is not kept with the song, so it is not offered here. */
+  .refcard.isloop .notloop,.refcard:not(.isloop) .onlyloop{display:none}
+  .refcard.isloop .sectedit{touch-action:auto;cursor:default}
   .refhead{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
   .refhead h3{margin:0}
   .refbadge{font:700 11px/1 var(--font-display);letter-spacing:0;text-transform:none;

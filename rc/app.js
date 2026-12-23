@@ -8248,7 +8248,8 @@
     return {
       panel:(view&&view.v)||'rack',
       mode:guided?'Guided':'Studio',
-      hasReference:!!smp.buf,
+      hasReference:!!smp.buf&&!smp.loop,      // a loop from Sample a song is not a recording to analyse, rebuild or adjust
+      loopName:smp.loop?smp.name:null,
       referenceName:smp.name||null,
       analysed:!!imp,
       importPath:smp.buf?impMode:null,
@@ -8273,7 +8274,7 @@
       midiMaps:midi.maps.length,
       canUndo:hist.past.length>0,
       canRedo:hist.future.length>0,
-      vocalAvailable:!!smp.buf,
+      vocalAvailable:!!smp.buf&&!smp.loop,
       // v13.4: the rest of what the Guide has to be able to see. All cheap reads — guideContext()
       // runs on every question, so nothing here may walk the whole project. Finish status is
       // deliberately NOT included: readyToShare() runs the emotion map, the mix check and the
@@ -8328,7 +8329,7 @@
         .filter(Boolean).join(', ')||'Parts written: none yet',
       yn(c.hasLyrics,'Lyrics: written','Lyrics: nothing written yet'),
       yn(c.hasTake,'Recording: a vocal take is loaded','Recording: no take yet'),
-      yn(c.hasReference,'Reference: '+c.referenceName+(c.analysed?', analysed':', not analysed yet'),'Reference: none imported'),
+      yn(c.hasReference,'Reference: '+c.referenceName+(c.analysed?', analysed':', not analysed yet'),c.loopName?'Loop: '+c.loopName:'Reference: none imported'),
       'Controller: '+(c.midiSupported?(c.midiState==='connected'?('connected, '+c.midiMaps+' mapping'+(c.midiMaps===1?'':'s')):'supported, none connected'):'not supported by this browser'),
       'Intention: '+(c.intention||'not written'),
       yn(c.canUndo,'You can undo the last change','Nothing to undo yet'),
@@ -8463,6 +8464,10 @@
     { id:'refSection',
       re:/\b(loop|looping|repeat|over and over|again and again|practi[cs]e|practi[cs]ing|rehears\w*|drill)\b[^.?]*\b(part|bit|section|chorus|verse|bar|bars|reference|imported|import|song|track|recording)\b|\bjust (the|that|this) (chorus|verse|part|bit|section|bar|bars)\b/i,
       f:c=>{
+        if(c.loopName) return {
+          say:'“'+c.loopName+'” is a loop already, and goes round under your whole song.',
+          why:'Its bars, their order, its pitch and its speed are set in “Sample a song”, where it was made.',
+          actions:[gNav('Open “Sample a song”',()=>openSampleDesk())] };
         if(!c.hasReference) return {
           say:'There is nothing imported to loop yet.',
           why:'Bring in a recording you own and it gets a waveform you can choose a part of. Aura then '
@@ -11386,7 +11391,7 @@
       ctx2.strokeStyle=(x>=inA-1&&x<=inB+1)?'rgba(165,76,255,.85)':'rgba(165,76,255,.20)';
       ctx2.beginPath(); ctx2.moveTo(x+.5,(1-mn)*h/2); ctx2.lineTo(x+.5,(1-mx)*h/2); ctx2.stroke(); }
 
-    if(!refWholeFile()){
+    if(!refWholeFile()&&!smp.loop){
       ctx2.fillStyle='rgba(212,178,108,.07)';
       ctx2.fillRect(inA,0,Math.max(1,inB-inA),h);
     }
@@ -11399,8 +11404,7 @@
       const tw=6, ty=Math.round(h/2)-9;
       ctx2.fillRect(side<0?x:x-tw, ty, tw, 18);
     };
-    hand(Math.max(1,Math.min(w-1,inA)),-1);
-    hand(Math.max(1,Math.min(w-1,inB)),1);
+    if(!smp.loop){ hand(Math.max(1,Math.min(w-1,inA)),-1); hand(Math.max(1,Math.min(w-1,inB)),1); }
     cv.classList.add('on');
   }
   // ---- section edits ---------------------------------------------------------------------------
@@ -11480,7 +11484,7 @@
     const near=(t,x)=>{ const b=cv.getBoundingClientRect();
       return Math.abs((t/Math.max(1e-6,refDur()))*b.width-x)<=14; };
     cv.addEventListener('pointerdown',e=>{
-      if(!smp.buf) return;
+      if(!smp.buf||smp.loop) return;
       const b=cv.getBoundingClientRect(), x=e.clientX-b.left, r=refRegion();
       refSectCheckpoint();
       if(near(r.start,x)) mode='a';
@@ -11743,7 +11747,7 @@
     applyAllGroupsLive(); syncMixerUI(); autosave();
     try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); }      // the lane shows a muted clip dimmed, and says so
     if(playing&&!smp.loop){ stopSample(); sampleSrc=scheduleSample(ac,liveBus,now()+.05,null); }      // a loop has been running silently, in step
-    toast(mix.sample.mute?'Your recording is out of the track and out of your export'
+    toast(mix.sample.mute?'Your '+(smp.loop?'loop':'recording')+' is out of the track and out of your export'
                          :smp.loop?'Your loop is part of the track now, and will be in your export.':'Your recording is now part of the track, as it is, and will be in your export.'+tempoNote);
   }
   function dropLoop(){ sampleLoop=null; emptyLane(); autosave(); }
@@ -11800,7 +11804,7 @@
     const buf=new AudioBuffer({numberOfChannels:f.ch.length,length:f.ch[0].length,sampleRate:f.sr}); f.ch.forEach((c,i)=>buf.copyToChannel(c,i));
     smp.buf=buf; smp.name=l.name; smp.loop=l; smp.offset=0; smp.end=f.loop/f.sr; smp.rate=1; smp.half=false; smp.on=true; smp.file=null; smp.rms=null;
     smp.fmt='loop, '+l.bars+(l.bars===1?' bar':' bars'); smp.sr=f.sr; smp.chans=f.ch.length; smp.bytes=0; smp.bpm=l.bpm; smp.key=l.key; smp.mode=l.mode; smp.conf=1; smp.sugBpm=0;
-    const half=document.getElementById('smpHalf'); if(half) half.checked=false;
+    const half=document.getElementById('smpHalf'), hp=document.getElementById('smpHP'); if(half) half.checked=false; smp.hp=20; if(hp){ hp.value='20'; hp.dispatchEvent(new Event('input')); }      // nothing set for the recording before it
     loopChoice(l); voc.mode='full'; voc.buf=null; voc.ready=false; clearRebuild(); vocPaint(); refSectHistReset(); renderRefCard(); sampleControls(); drawWave(); refreshSmpRate(); buildRemixPlan(); refreshImportList(); syncBalance(); paintRefTab();
     try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); } }
   // Whose recording it is, in the singer's word. A confirmation of rights given before the word changed no longer holds.
@@ -12102,7 +12106,7 @@
     const ref=document.getElementById('importRef');
     const sect=document.getElementById('refSect');
     if(!smp.buf){ card.hidden=true; if(ref) ref.hidden=true; if(sect) sect.hidden=true; return; }
-    card.hidden=false; if(ref) ref.hidden=false;
+    card.hidden=false; if(ref) ref.hidden=false; card.classList.toggle('isloop',!!smp.loop);
     // The section controls belong to the buffer, not to the import job, so they are armed here —
     // every path that shows the card shows them, including one that re-renders after a cancel.
     if(sect) sect.hidden=false;
@@ -12180,13 +12184,15 @@
       inc.classList.toggle('on',inTrack);
       inc.textContent=inTrack?'✓ In my track':'Include it in my track'; }
     if(note) note.textContent=inTrack
-      ? 'On, so your recording plays with the track and lands in your export.'
+      ? 'On, so your '+(smp.loop?'loop':'recording')+' plays with the track and lands in your export.'
       : 'Off, so your export is Aura’s parts only.';
     if(badge) badge.textContent=inTrack?'In your track':'Not in your track';
     // rc.18: the card's own words follow the state (rc.17 said "It is not in your track" beside a badge saying it was)
     const title=document.getElementById('refTitle'), rn=document.getElementById('refNote');
-    if(title) title.textContent=beat?'Your beat':'Your recording';
-    if(rn) rn.textContent=beat
+    if(title) title.textContent=beat?'Your beat':smp.loop?'Your loop':'Your recording';
+    if(rn) rn.textContent=smp.loop
+      ? 'You made this in “Sample a song”. '+(inTrack?'It is in your track and your export.':'It is not in your track or your export until you include it below.')
+      : beat
       ? (inTrack?'This is your song’s beat, as it is: it plays in your track and lands in your export. Aura’s own parts are out.':'This is your song’s beat. It is muted, so your export has no beat until you include it below.')
       : (inTrack?'Aura used this recording to work out the parts. It is in your track and your export.':'Aura uses this recording to work out the parts. It is not in your track or your export until you include it below.');
   }
@@ -16292,6 +16298,9 @@
       mk('vsplit','Split here', ()=>{ if(takeSplitAt(t)){ dash.clip={lane:c.lane, takeId:cl.id, at:null}; paintClipBar(); } },
          inside?null:{ok:false, why:'Press inside the clip where it should split.'});
       mk('vundo','Undo clip edit', ()=>takeUndo(), takeHist.past.length?null:{ok:false, why:'Nothing to undo on this take.'});
+    } else if(smp.loop){
+      nameEl.textContent='Atmosphere · '+smp.name+(groupGain('sample')>0?'':' · muted');
+      mk('part','Show the loop', ()=>setStudioEditor('ref'));
     } else {
       const r=refRegion(), once=sampleRunsOnce(), nm=smp.name||'the import';
       nameEl.textContent='Atmosphere · '+(once?'runs once: all of '+nm:'loops '+fmtSec(r.start)+'–'+fmtSec(r.end)+' of '+nm)
