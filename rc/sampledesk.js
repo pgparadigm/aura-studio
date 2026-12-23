@@ -132,7 +132,7 @@
   const AWAY="don't (?:want|include|need|give me|keep|play)|do not (?:want|include|need|keep|play)|get rid of|leave out|take out|take away|cut out|without|w/o|minus|less|except(?: for)?|excluding|besides|but|remov(?:e|ing)|cut|drop|lose|mute|kill|strip|not|no";
   const BACK='only|just|solo|isolate|keep|give me|extract|get|want|with|pull out|grab|use|plus|add';
   const WHOLE='everything(?: else)?|all of it|(?:the )?(?:whole|full|entire) (?:song|track|mix|thing)|the (?:song|track|mix|original|rest)';
-  const TOKEN=new RegExp("(?<![a-z0-9'])(?:(?<away>"+AWAY+')|(?<back>'+BACK+')|(?<whole>'+WHOLE+')|(?<or>n?or)|'+NAMES.map(([r],i)=>'(?<n'+i+'>'+r.source+')').join('|')+")(?![a-z0-9'])|(?<comma>,)|(?<stop>[.;])",'g');
+  const TOKEN=new RegExp("(?:^|[^a-z0-9'])(?:(?<away>"+AWAY+')|(?<back>'+BACK+')|(?<whole>'+WHOLE+')|(?<or>n?or)|'+NAMES.map(([r],i)=>'(?<n'+i+'>'+r.source+')').join('|')+")(?![a-z0-9'])|(?<comma>,)|(?<stop>[.;])",'g');
 
   // "four bars", "twenty five seconds": numbers in words, as figures.
   const ONES='zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
@@ -181,11 +181,11 @@
     let bars=0; const looped=/ (?:loop(?:s|ed|ing)?|on repeat|repeat(?:ed|ing)?)(?= |[,.;])/.test(s);
     if(looped) s=s.replace(/ (\d+) ?bars?(?= |[,.;])/,(m,n)=>{ bars=+n; return ' '; });
     const closed=range&&(range.to||range.len), loop=best||(looped&&!closed)?{bars:LOOPS.reduce((a,b)=>Math.abs(b-(best||bars||4))<=Math.abs(a-(best||bars||4))?b:a),best:true}:looped?{best:false}:null;
-    s=s.replace(/ (?:take|leave|cut|strip|keep) ([^,.;]*?) out(?= |[,.;])/g,' without $1 ;');
+    s=s.replace(/\s*([,.;])\s*/g,' $1 ').replace(/ (?:take|leave|cut|strip|keep) ([^,.;]*?) out(?= )/g,' without $1 ;');
     let section='', later=false; const notes=[], note=t=>{ if(!notes.includes(t)) notes.push(t); };
     s=s.replace(SECTION,(m,w)=>{ section=w; return ' '; }).replace(LATER,()=>{ later=true; return ' '; });
     const tokens=[...s.matchAll(TOKEN)].map(m=>{ const k=Object.keys(m.groups).find(g=>m.groups[g]!==undefined), n=/^n\d/.test(k)?NAMES[+k.slice(1)]:null;
-      if(n&&n[2]) note(n[2](m[0])); return {k,w:m[0],of:n?n[1]:null}; });
+      if(n&&n[2]) note(n[2](m[0].trim())); return {k,w:m[0].trim(),of:n?n[1]:null}; });
     if(later) note('Chops, pitch and speed come after this, under Flip it.');
     const missed=[...new Set(s.replace(TOKEN,' ').replace(/ (?:loop(?:s|ed|ing)?|on repeat|repeat(?:ed|ing)?|and)(?= )/g,' ').split(/[^\p{L}\p{N}':]+/u).filter(w=>w&&!FILLER.has(w)))].slice(0,4);
     if(missed.length) note('I didn\u2019t catch '+missed.map(w=>'\u201c'+w+'\u201d').join(', ')+'.');
@@ -223,6 +223,86 @@
     if(q.loop) t+=', as a loop';
     return t[0].toUpperCase()+t.slice(1)+'.'; }
 
+  // ---------- listening: where the beats are ----------
+  const median=a=>{ if(!a.length) return 0; const s=Float64Array.from(a).sort(); return s.length&1?s[s.length>>1]:(s[s.length/2-1]+s[s.length/2])/2; };
+  const FFTS={};
+  function fft(n){                                          // in place, n a power of two, the turning factors worked out once
+    if(FFTS[n]) return FFTS[n];
+    const cos=new Float64Array(n/2), sin=new Float64Array(n/2), rev=new Uint32Array(n), bits=Math.log2(n);
+    for(let i=0;i<n/2;i++){ cos[i]=Math.cos(2*Math.PI*i/n); sin[i]=Math.sin(2*Math.PI*i/n); }
+    for(let i=0;i<n;i++){ let r=0; for(let b=0;b<bits;b++) r|=((i>>b)&1)<<(bits-1-b); rev[i]=r; }
+    return FFTS[n]=(re,im)=>{
+      for(let i=0;i<n;i++){ const j=rev[i]; if(j>i){ let t=re[i]; re[i]=re[j]; re[j]=t; t=im[i]; im[i]=im[j]; im[j]=t; } }
+      for(let len=2;len<=n;len<<=1){ const h=len>>1, step=n/len;
+        for(let i=0;i<n;i+=len) for(let k=0,w=0;k<h;k++,w+=step){ const a=i+k, b=a+h, c=cos[w], s=sin[w], x=re[b]*c+im[b]*s, y=im[b]*c-re[b]*s; re[b]=re[a]-x; im[b]=im[a]-y; re[a]+=x; im[a]+=y; } } }; }
+  const hann=n=>Float64Array.from({length:n},(x,i)=>.5-.5*Math.cos(2*Math.PI*i/n));
+  // How loud each pitch is, piece by piece. Two pieces go through each transform, one in each half of it.
+  function eachSpectrum(x,size,hop,see){
+    const go=fft(size), win=hann(size), re=new Float64Array(size), im=new Float64Array(size), h=size/2, A=new Float64Array(h), B=new Float64Array(h), total=Math.max(0,Math.floor((x.length-size)/hop)+1);
+    for(let f=0;f<total;f+=2){ const p=f*hop, q=p+hop;
+      for(let i=0;i<size;i++){ re[i]=x[p+i]*win[i]; im[i]=(x[q+i]||0)*win[i]; } go(re,im);
+      for(let k=1;k<h;k++){ const j=size-k, a=re[k]+re[j], b=im[k]-im[j], c=im[k]+im[j], d=re[j]-re[k]; A[k]=Math.sqrt(a*a+b*b)/2; B[k]=Math.sqrt(c*c+d*d)/2; }
+      see(A,f); if(f+1<total) see(B,f+1); }
+    return total; }
+  function halfMono(ch,sr){                                 // one channel at half the rate: enough for everything below 10 kHz
+    const n=ch[0].length>>1, o=new Float32Array(n), k=1/(2*ch.length); for(const c of ch) for(let i=0;i<n;i++) o[i]+=(c[2*i]+c[2*i+1])*k; return {x:o,rate:sr/2}; }
+  // The straight line through points that mostly lie on one, whatever the few others do.
+  function line(xs,ys,near){
+    let a=0,b=0,use=xs.map(()=>true);
+    for(let pass=0;pass<4;pass++){ let n=0,sx=0,sy=0,sxx=0,sxy=0; xs.forEach((x,i)=>{ if(use[i]){ n++; sx+=x; sy+=ys[i]; sxx+=x*x; sxy+=x*ys[i]; } });
+      if(n<3) return null; b=(n*sxy-sx*sy)/(n*sxx-sx*sx||1); a=(sy-b*sx)/n; const miss=xs.map((x,i)=>Math.abs(ys[i]-a-b*x)), lim=Math.max(near,2.5*median(miss.filter((m,i)=>use[i]))/(pass+1)); use=miss.map(m=>m<=lim); }
+    return {a,b}; }
+
+  // Where things start in the song: how much each hundredth of a second rises above the one before it, and how much of that is low.
+  function pulse(ch,sr){
+    const {x,rate}=halfMono(ch,sr), size=1024, hop=Math.round(rate/100), fps=rate/hop, hz=rate/size;
+    const edges=[30,150,600,2400,9500].map(f=>Math.max(1,Math.round(f/hz))), weight=[2,1,1,.7], frames=Math.max(0,Math.floor((x.length-size)/hop)+1), rise=new Float64Array(frames), low=new Float64Array(frames), was=weight.map(()=>0);
+    eachSpectrum(x,size,hop,(m,f)=>{ for(let b=0;b<4;b++){ let s=0; for(let k=edges[b];k<edges[b+1];k++) s+=m[k]; const v=Math.log(1+30*s/(edges[b+1]-edges[b])), up=f?Math.max(0,v-was[b]):0; rise[f]+=weight[b]*up; if(!b) low[f]=up; was[b]=v; } });
+    const local=new Float64Array(frames), W=Math.round(fps*.4); let run=0,sq=0; for(let f=0;f<Math.min(W,frames);f++) run+=rise[f];
+    for(let f=0;f<frames;f++){ if(f+W<frames) run+=rise[f+W]; if(f-W-1>=0) run-=rise[f-W-1]; local[f]=Math.max(0,rise[f]-run/(2*W+1)); sq+=local[f]**2; }
+    // The spectrum says roughly when something starts; the sound itself says exactly: the steepest rise in level nearby.
+    const s=Math.round(rate*.002), level=i=>{ let e=0; for(let k=Math.max(0,i);k<i+s*2;k++) e+=(x[k]||0)**2; return Math.sqrt(e/(2*s)); };
+    const attack=(b,ms=60)=>{ let at=null,most=0; for(let d=-(ms>>1);d<=ms>>1;d++){ const i=Math.round(b*rate)+d*s, up=level(i+s)-level(i-3*s); if(up>most){ most=up; at=(i+s)/rate; } } return {at,most}; };
+    return {x,rate,size,hop,fps,frames,local,low,sd:Math.sqrt(sq/(frames||1))||1,attack,time:f=>(f*hop+size/2)/rate}; }
+
+  // Beats, found by following the song from start to end with a sense of its pulse, not by laying an even ruler over it. When they do
+  // turn out even, as in anything made to a click, the ruler is then drawn through all of them, which places each one far better than
+  // any single drum hit could. `guess` is Aura's own first reading of the tempo.
+  function findBeats(ch,sr,guess,p=pulse(ch,sr)){
+    const {fps,frames,local,sd}=p, dur=ch[0].length/sr, P=60/guess*fps, none={bpm:guess,beats:[],steady:false,conf:0}; if(frames<P*4) return none;
+    const best=new Float64Array(frames), from=new Int32Array(frames).fill(-1), lo=Math.round(P/2), hi=Math.round(P*2), cost=new Float64Array(hi+1);
+    for(let d=lo;d<=hi;d++) cost[d]=100*Math.log(d/P)**2;
+    for(let f=0;f<frames;f++){ let top=0; for(let d=lo;d<=hi&&d<=f;d++){ const v=best[f-d]-cost[d]; if(v>top){ top=v; from[f]=f-d; } } best[f]=top+(local[f]+.5*(local[f-1]||0)+.5*(local[f+1]||0))/sd; }
+    let end=frames-1; for(let f=Math.max(0,Math.floor(frames-P*1.5));f<frames;f++) if(best[f]>best[end]) end=f;
+    const t=[]; for(let f=end;f>=0;f=from[f]) t.push(p.time(f)); t.reverse(); if(t.length<8) return none;
+    const hits=t.map(b=>p.attack(b)), strong=.25*median(hits.map(h=>h.most));
+    const step=median(t.slice(1).map((v,i)=>v-t[i])), num=[0]; for(let i=1;i<t.length;i++) num.push(num[i-1]+Math.max(1,Math.round((t[i]-t[i-1])/step)));
+    const ok=t.map((v,i)=>i).filter(i=>hits[i].at!==null&&hits[i].most>strong), fit=ok.length>7&&line(ok.map(i=>num[i]),ok.map(i=>hits[i].at),.02), on=fit?ok.filter(i=>Math.abs(hits[i].at-fit.a-fit.b*num[i])<.03).length/ok.length:0;
+    if(fit&&on>=.6){ const beats=[]; for(let k=Math.ceil((-.03-fit.a)/fit.b);fit.a+k*fit.b<dur;k++) beats.push(Math.max(0,fit.a+k*fit.b)); return {bpm:60/fit.b,beats,steady:true,conf:on}; }
+    // Played by hand: each beat from the few around it, so one early or late hit does not move it.
+    if(ok.length<8) return none;
+    const beats=[]; for(let k=0;k<=num[num.length-1];k++){ const w=ok.filter(i=>Math.abs(num[i]-k)<=4), l=w.length>3&&line(w.map(i=>num[i]),w.map(i=>hits[i].at),.015); beats.push(l?l.a+l.b*k:t[0]+k*step); }
+    for(let i=1;i<beats.length;i++) if(beats[i]<=beats[i-1]) beats[i]=beats[i-1]+step*.5;
+    while(beats[0]-step>0) beats.unshift(beats[0]-step); while(beats[beats.length-1]+step<dur) beats.push(beats[beats.length-1]+step);
+    return {bpm:60/median(beats.slice(1).map((v,i)=>v-beats[i])),beats,steady:false,conf:.6*ok.length/t.length}; }
+
+  // Everything the desk needs to know about how a song goes: its beats, which of them starts a bar, where things are struck, and
+  // for each beat what notes are sounding and how loud it is.
+  function listen(ch,sr,guess){
+    const p=pulse(ch,sr), g=findBeats(ch,sr,guess,p), n=g.beats.length, {x,rate}=p;
+    const hits=[]; for(let f=1;f<p.frames-1;f++) if(p.local[f]>p.sd&&p.local[f]>=p.local[f-1]&&p.local[f]>p.local[f+1]){ const h=p.attack(p.time(f),30); if(h.at===null) continue;
+      const last=hits[hits.length-1]; if(last&&h.at-last.t<.06){ if(p.local[f]>last.s){ last.t=h.at; last.s=p.local[f]; } } else hits.push({t:h.at,s:p.local[f]}); }
+    const chroma=Array.from({length:n},()=>new Float64Array(12)), energy=new Float64Array(n), size=4096, hop=2048, pc=[]; for(let k=0;k<size/2;k++){ const f=k*rate/size; pc.push(f>100&&f<2100?((Math.round(12*Math.log2(f/440))+9)%12+12)%12:-1); }
+    let b=0; eachSpectrum(x,size,hop,(m,f)=>{ const t=(f*hop+size/2)/rate; while(b+1<n&&g.beats[b+1]<=t) b++; if(!n||t<g.beats[0]) return; for(let k=1;k<size/2;k++) if(pc[k]>=0) chroma[b][pc[k]]+=Math.sqrt(m[k]); });
+    for(let i=0;i<n;i++){ const c=chroma[i], len=Math.hypot(...c)||1; for(let k=0;k<12;k++) c[k]/=len; const a=Math.round(g.beats[i]*rate), z=Math.min(x.length,Math.round((g.beats[i+1]||g.beats[i]+60/g.bpm)*rate)); let e=0; for(let k=a;k<z;k++) e+=x[k]*x[k]; energy[i]=Math.sqrt(e/Math.max(1,z-a)); }
+    // A bar starts where the low end lands and where the harmony changes. Both are averaged over the whole song for each of the four choices.
+    const lowAt=i=>{ let v=0; const f=Math.round((g.beats[i]*rate-size/8)/p.hop); for(let k=f-4;k<=f+4;k++) v=Math.max(v,p.low[k]||0); return v; }, unlike=(a,c)=>1-a.reduce((s,v,k)=>s+v*c[k],0), four=[0,0,0,0].map((z,q)=>{ let l=0,h=0,c=0; for(let i=q;i<n;i+=4){ if(!i) continue; l+=lowAt(i); h+=unlike(chroma[i],chroma[i-1]); c++; } return c?[l/c,h/c]:[0,0]; });
+    const share=k=>{ const s=four.reduce((a,v)=>a+v[k],0)||1; return four.map(v=>v[k]/s); }, lo=share(0), ha=share(1), score=lo.map((v,q)=>v+ha[q]); let one=score.indexOf(Math.max(...score));
+    const quiet=.05*median([...energy]); while(one+8<n&&Math.max(energy[one],energy[one+1],energy[one+2],energy[one+3])<quiet) one+=4;      // silence before the song is not bar one
+    return {...g,one,hits,chroma,energy}; }
+  const barTime=(g,n)=>{ const i=g.one+(n-1)*4, last=g.beats.length-1; return i<=last?g.beats[i]:g.beats[last]+(i-last)*60/g.bpm; };
+  const barCount=g=>Math.max(0,Math.floor((g.beats.length-g.one)/4));
+
   // ---------- the name of an export ----------
   // Artist - Title (Part) | Vibe Vibe | BPM BPM. Nothing is filled in for him: a field he has not given stops the name.
   const tidy=s=>String(s||'').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+/,'').trim();
@@ -233,5 +313,5 @@
     let head=tidy(n.artist)+' - '+tidy(n.title); while(size(head+tail)>240) head=[...head].slice(0,-1).join('').trimEnd();     // a Mac's limit is 255 bytes
     return head+tail; }
 
-  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds } };
+  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, barTime, barCount } };
 })(typeof globalThis!=='undefined'?globalThis:window);
