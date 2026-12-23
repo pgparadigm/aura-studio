@@ -742,8 +742,11 @@
     const sampleTail = sampleRunsOnce() ? (_r.end-_r.start)/(sampleAsIs()?1:(sampleRate()||1)) : 0;   // as it is: its own speed
     // The FX tail belongs to Aura's own parts and the vocal. When the imported song is the track,
     // the file ends where the song ends: import length in, same length out (at a 1.0 playback rate).
+    // A loop from Sample a song goes on under a voice that runs past the last written bar, to the end of the bar the voice
+    // ends in. Play does the same. Anything else on that lane ends where it always has.
+    const loopEnd = smp.loop && groupGain('sample')>0 && vocalTail>totalSteps*sps ? Math.ceil(vocalTail/(STEPS*sps)-1e-6)*STEPS*sps : 0;
     // Without a sample it reduces to max(grid, vocal)+fxTail, the pre-fix length exactly.
-    const dur=Math.max(totalSteps*sps+fxTail, vocalTail+fxTail, sampleTail), sr=(opts&&opts.sr)||44100;   // rc.16: 48 kHz on request
+    const dur=Math.max(totalSteps*sps+fxTail, vocalTail+fxTail, sampleTail, loopEnd&&loopEnd+fxTail), sr=(opts&&opts.sr)||44100;   // rc.16: 48 kHz on request
     // `win` is Check my mix's alone: {plan} asks for the length; {from,to} renders that stretch of the song.
     if(win&&win.plan) return {dur};
     const w0=win?win.from:0, wEnd=win?Math.min(win.to,dur):dur;
@@ -835,7 +838,7 @@
     // Passing the grid length as `dur` stopped the source there. When the song IS the track that
     // truncated it to the very window this render now sizes itself around, so it runs to its
     // natural end instead.
-    scheduleSample(off,bus,0, sampleRunsOnce()?null:totalSteps*sps, win?w0:0);   // the import renders into the WAV too
+    scheduleSample(off,bus,0, sampleRunsOnce()?null:loopEnd||totalSteps*sps, win?w0:0);   // the import renders into the WAV too
     // rc.12: every vocal track, Lead first, each through its own chain into its own channel strip. A Lead-only
     // project renders exactly as the single take did (same nodes, same order).
     for(const v of VOX){ if(!voxHas(v.id)) continue;
