@@ -535,6 +535,7 @@
     for(const [k,v] of Object.entries(props||{})){ if(v==null||v===false) continue; if(k==='on') for(const n in v) e.addEventListener(n,v[n]); else if(k==='class') e.className=v; else if(k==='data') Object.assign(e.dataset,v); else if(k in e&&typeof v!=='string') e[k]=v; else e.setAttribute(k,v===true?'':v); }
     e.append(...kids.flat(9).filter(x=>x!=null&&x!==false)); return e; }
   const nameOf=n=>(n.artist?n.artist+' \u2013 ':'')+n.title, KEYS=['C','C\u266f','D','E\u266d','E','F','F\u266f','G','A\u266d','A','B\u266d','B'];
+  const fine=t=>{ const m=Math.floor(t/60), s=(Math.round((t-m*60)*100)/100).toFixed(2); return m+':'+(s.length<5?'0':'')+s; };       // a time to a hundredth, for trimming
   const paint=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));      // lets the page show a line before the work that holds it up
   const howSure=c=>c>.6?'sure':c>.35?'fairly sure':'not sure, check it';
 
@@ -617,6 +618,10 @@
     async function cancel(){ const j=job; job=null; show(work,false); show(want,true); drawWant(); await erase(j); }
     async function tellAndFind(){ tell('Finding the ad-libs\u2026',1); await paint(); clips=findAdlibs(bank.vocals,song.sr).map((c,i)=>({...c,id:i+1,keep:true})); placeAds(); }
     function placeAds(){ bank.ads=splitAdlibs(bank.vocals,song.sr,clips.filter(c=>c.keep)).ad; }
+    // Dropped or trimmed: the ad-lib part is made again, and what is no longer in it is in the lead, because the lead is the voice without it.
+    function changeClip(c,to){ Object.assign(c,to); placeAds(); const on=playing&&!playing.only, t=spot(); if(playing) halt(); drawHear(); if(on) play(t); }
+    const trim=(c,end,by)=>()=>{ const v=Math.max(0,Math.min(song.dur,c[end]+by)); if((end==='from'?c.to-v:v-c.from)>=.08) changeClip(c,{[end]:v}); };
+    const sideOf=c=>{ const [a,b]=[0,1].map(k=>{ let e=1e-12; const x=bank.ads[k]; for(let i=Math.round(c.from*song.sr),to=Math.min(x.length,Math.round(c.to*song.sr));i<to;i+=3) e+=x[i]*x[i]; return e; }), d=10*Math.log10(a/b); return d>3?'to the left':d<-3?'to the right':'at both sides'; };
 
     // ----- listening -----
     // Everything plays at once, in step, and only the levels change: so a solo, a mute or the original is heard at the same moment of the
@@ -625,12 +630,13 @@
     const levels=()=>{ const g={}, on=original?null:solo.size?[...solo]:picked.filter(p=>!muted.has(p)); if(!on) g.song=1; else for(const p of on) for(const k in MADE[p]) g[k]=(g[k]||0)+MADE[p][k]; return g; };
     const spot=()=>playing?Math.min(song.dur,playing.from+playing.ctx.currentTime-playing.t0):where;
     function buffer(ctx,ch){ const b=ctx.createBuffer(ch.length,ch[0].length,song.sr); ch.forEach((x,i)=>b.copyToChannel(x,i)); return b; }
-    function play(from){
-      halt(); api.hush(); const ctx=api.ctx(), t0=ctx.currentTime+.03, g=levels(), out=ctx.createGain(), gains={}; out.connect(ctx.destination); if(from>=song.dur-.05) from=0;
+    function play(from,only){
+      halt(); api.hush(); const ctx=api.ctx(), t0=ctx.currentTime+.03, g=levels(), out=ctx.createGain(), gains={}; out.connect(ctx.destination); if(from>=song.dur-.05) from=0; if(only){ for(const k in g) delete g[k]; g[only.of]=1; }
       const srcs=Object.keys(bank).map(k=>{ const s=ctx.createBufferSource(), v=gains[k]=ctx.createGain(); s.buffer=k==='song'?song.buf:heardAs(k,ctx); v.gain.value=g[k]||0; s.connect(v); v.connect(out); s.start(t0,from); return s; });
-      playing={ctx,t0,from,srcs,gains,out}; srcs[0].onended=()=>{ if(playing&&playing.srcs===srcs){ halt(); where=0; drawTime(); } }; drawTime(); tick(); }
+      if(only) for(const s of srcs) s.stop(t0+only.to-from);
+      playing={ctx,t0,from,srcs,gains,out,only}; srcs[0].onended=()=>{ if(playing&&playing.srcs===srcs){ halt(); if(!only) where=0; drawTime(); } }; drawTime(); tick(); }
     function halt(){ if(!playing) return; where=spot(); const p=playing; playing=null; p.srcs[0].onended=null; for(const s of p.srcs) try{ s.stop(); }catch(e){} p.out.disconnect(); drawTime(); }
-    function relevel(){ if(!playing) return; const g=levels(); for(const k in playing.gains) playing.gains[k].gain.setTargetAtTime(g[k]||0,playing.ctx.currentTime,.006); }
+    function relevel(){ if(!playing||playing.only) return; const g=levels(); for(const k in playing.gains) playing.gains[k].gain.setTargetAtTime(g[k]||0,playing.ctx.currentTime,.006); }
     const bufs={}; function heardAs(k,ctx){ if(!bufs[k]||bufs[k].of!==bank[k]) bufs[k]={of:bank[k],b:buffer(ctx,bank[k])}; return bufs[k].b; }
     const playBtn=button('dkPlay','Play',()=>playing?halt():play(where),'primary'), slide=el('input',{type:'range',id:'dkAt',min:'0',step:'0.01',value:'0','aria-label':'Where in the song',on:{change:()=>{ if(playing) play(+slide.value); else where=+slide.value; drawTime(); }}}), time=el('span',{id:'dkTime',class:'dksoft'});
     const ab=['parts','original'].map(k=>el('button',{type:'button',class:'createopt',data:{ab:k},on:{click:()=>{ original=k==='original'; relevel(); drawTime(); }}},k==='parts'?'What I picked':'The original'));
@@ -643,7 +649,10 @@
       rows.replaceChildren(...Object.keys(MADE).map(p=>el('div',{class:'dkpart',data:{row:p}},el('label',null,el('input',{type:'checkbox',checked:picked.includes(p),on:{change:e=>{ picked=e.target.checked?picked.filter(x=>!holds(x,p)).concat(p):picked.filter(x=>x!==p); relevel(); drawHear(); }}}),' '+PARTS[p].label),
         el('button',{type:'button',class:'refbtn ghost dksolo','aria-pressed':String(solo.has(p)),'aria-label':'Hear only '+PARTS[p].say,on:{click:toggle(solo,p)}},'Solo'),el('button',{type:'button',class:'refbtn ghost dkmute','aria-pressed':String(muted.has(p)),'aria-label':'Mute '+PARTS[p].say,on:{click:toggle(muted,p)}},'Mute'))));
       drawTime();
-      clipBox.replaceChildren(el('p',{class:'refhint'},clips.length?'Ad-libs, found by where they sit, how loud they are and the gaps between lead phrases. Approximate: keep, drop or trim each one.':'No ad-libs found in this voice. Approximate: a quiet one in the middle, under the lead, cannot be told apart.'),...clips.map(c=>el('div',{class:'dkclip',data:{clip:String(c.id)}},clock(c.from)+' to '+clock(c.to))));
+      clipBox.replaceChildren(el('p',{class:'refhint'},clips.length?'Ad-libs, found by where they sit, how loud they are and the gaps between lead phrases. Approximate: keep, drop or trim each one.':'No ad-libs found in this voice. Approximate: a quiet one in the middle, under the lead, cannot be told apart.'),...clips.map(c=>{ const small=(end,by,text,what)=>el('button',{type:'button',class:'refbtn ghost',data:{trim:end+(by>0?'+':'-')},'aria-label':what,disabled:!c.keep,on:{click:trim(c,end,by)}},text); if(c.keep) c.side=c.how==='gap'?'in a gap':sideOf(c)+', over the lead';
+        return el('div',{class:'dkclip'+(c.keep?'':' off'),data:{clip:String(c.id)}},el('span',{class:'dkwhen'},fine(c.from)+' to '+fine(c.to)),el('span',{class:'dksoft'},c.side+(c.conf<.5?', maybe':'')),
+          el('button',{type:'button',class:'refbtn ghost dkhear',disabled:!c.keep,on:{click:()=>play(c.from,{of:'ads',to:c.to+.02})}},'Hear'),el('button',{type:'button',class:'refbtn ghost dkkeep',on:{click:()=>changeClip(c,{keep:!c.keep})}},c.keep?'Drop':'Keep'),
+          el('span',{class:'dktrim'},'Start ',small('from',-.05,'\u2212','Start earlier'),small('from',.05,'+','Start later'),' End ',small('to',-.05,'\u2212','End earlier'),small('to',.05,'+','End later'))); }));
       show(hearing,true); }
 
     api.body.append(bring,card,want,work,hearing);

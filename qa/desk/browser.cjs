@@ -113,5 +113,14 @@ test('he hears exactly what he chose: a part alone, a mix, solo, mute, and the o
   await row('drums', '.dksolo').click(); await now({ ...none, drums: 1 }, 'drums alone'); await row('drums', '.dksolo').click(); await row('instrumental', 'input').check(); await now({ ...all, lead: 0 }, 'instrumental and ad-libs'); await row('adlibs', '.dkmute').click(); await now({ ...all, lead: 0, adlibs: 0 }, 'the ad-libs muted');
   await p.locator('#dkPlay').click(); await p.waitForTimeout(900); assert.equal((await hears(T)).at, null, 'still sounding after Stop');
 });
+const seek = async (T, t) => { await T.page.locator('#dkAt').evaluate((e, t) => { e.value = String(t); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, t); await T.page.waitForTimeout(460); return hears(T); };
+// The break: an ad-lib he dropped still in the part, or gone from both, or a trim that moves the wrong end.
+test('each ad-lib is a clip he can hear, keep, drop or trim, and what he drops goes back to the lead', async T => {
+  await split(T); const p = T.page, clip = b => p.locator('#dkClips [data-clip="2"] ' + b), at = async () => (await clip('.dkwhen').innerText()).match(/\d:\d\d(?:\.\d+)?/g); assert.match(await clip('').innerText(), /to the left/); assert.match(await p.locator('#dkClips [data-clip="1"]').innerText(), /gap/); assert.deepEqual(await at(), ['0:16.81', '0:17.44']);
+  await p.locator('#dkPlay').click(); await clip('.dkkeep').click(); let h = await seek(T, 16.7); assert.equal(h.adlibs, 0, 'dropped, and still there'); await p.locator('#dkRows [data-row="lead"] input').check(); h = await seek(T, 16.7); assert.ok(Math.abs(h.lead - 1) < 0.05 && Math.abs(h.adlibs - 1) < 0.05, 'the lead alone should hold it now: ' + JSON.stringify(h));
+  await clip('.dkkeep').click(); h = await seek(T, 16.7); assert.ok(Math.abs(h.lead - 1) < 0.05 && Math.abs(h.adlibs - 1) < 0.05); await p.locator('#dkRows [data-row="adlibs"] input').uncheck(); h = await seek(T, 16.7); assert.ok(Math.abs(h.lead - 1) < 0.05 && h.adlibs < 0.05, 'kept again, so out of the lead: ' + JSON.stringify(h));
+  await clip('[data-trim="from+"]').click(); await clip('[data-trim="from+"]').click(); await clip('[data-trim="to-"]').click(); assert.deepEqual(await at(), ['0:16.91', '0:17.39']); await p.locator('#dkPlay').click();
+  await clip('.dkhear').click(); await p.waitForTimeout(420); h = await hears(T); assert.ok(h.adlibs > 0.9 && h.lead < 0.05 && h.drums < 0.05, 'the clip alone: ' + JSON.stringify(h)); await p.waitForTimeout(700); assert.equal(await T.say('#dkPlay'), 'Play', 'it stops at the end of the clip');
+});
 
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });
