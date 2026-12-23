@@ -310,7 +310,8 @@
     const share=k=>{ const s=four.reduce((a,v)=>a+v[k],0)||1; return four.map(v=>v[k]/s); }, lo=share(0), ha=share(1), score=lo.map((v,q)=>v+ha[q]); let one=score.indexOf(Math.max(...score));
     const quiet=.05*median([...energy]); while(one+8<n&&Math.max(energy[one],energy[one+1],energy[one+2],energy[one+3])<quiet) one+=4;      // silence before the song is not bar one
     return {...g,one,hits,heard}; }
-  const barTime=(g,n)=>{ const i=g.one+(n-1)*4, last=g.beats.length-1; return i<=last?g.beats[i]:g.beats[last]+(i-last)*60/g.bpm; };
+  const beatTime=(g,i)=>{ const last=g.beats.length-1; return i<=last?g.beats[i]:g.beats[last]+(i-last)*60/g.bpm; };
+  const barTime=(g,n)=>beatTime(g,g.one+(n-1)*4);
   const barCount=g=>Math.max(0,Math.floor((g.beats.length-g.one)/4));
 
   // What he said, in seconds of this song. Anything past the end stops at the end; anything wholly past it is told to him.
@@ -404,6 +405,32 @@
     if(!semis) return ch.map(c=>c.slice()); const f=2**(semis/12);
     return stretch(ch,f,sr,kind).map(c=>readAt(c,f,ch[0].length)); }
 
+  // ---------- chops ----------
+  // Where to cut a stretch of bars: seconds of the song, and how many of its beats each piece is worth. Sixteen at most, one for each pad.
+  function chopsOf(g,{bar,bars,by}){
+    const first=g.one+(bar-1)*4, total=bars*4, at=b=>beatTime(g,first+b);
+    if(by!=='hit'){ let unit={beat:1,half:2,bar:4}[by]||total; while(total/unit>16) unit*=2; return Array.from({length:total/unit},(x,k)=>({from:at(k*unit),to:at((k+1)*unit),beats:unit})); }
+    // By hit: the strongest strikes, each cut just ahead of its sound and counted to the nearest sixteenth note.
+    const place=t=>{ let k=0; while(k+1<total&&at(k+1)<=t) k++; return Math.round(4*(k+(t-at(k))/(at(k+1)-at(k))))/4; }, cuts=[{t:at(0),b:0}];
+    for(const h of g.hits.filter(h=>h.t>at(0)&&h.t<at(total)).sort((a,b)=>b.s-a.s)){ const b=place(h.t); if(cuts.length<16&&b>0&&b<total&&cuts.every(c=>c.b!==b)) cuts.push({t:h.t-.004,b}); }
+    cuts.sort((a,b)=>a.b-b.b); return cuts.map((c,i)=>{ const n=cuts[i+1]||{t:at(total),b:total}; return {from:c.t,to:n.t,beats:n.b-c.b}; }); }
+
+  // The order he set, played out as one loop: whole bars at his tempo, to the sample. `slots` is a list of {c: which chop, semis, rev} and
+  // {rest: beats}. Chops that already follow each other in the song are kept in one piece. Drums keep their own pitch.
+  function renderFlip(flip,chops,{parts,sr,bpm}){
+    const speed=flip.speed||1, runs=[]; let beat=0;
+    for(const s of flip.slots){ if(s.rest){ beat+=s.rest; continue; } const c=chops[s.c], semis=(s.semis||0)+(flip.semis||0), last=runs[runs.length-1];
+      if(last&&last.end===beat&&last.c+1===s.c&&last.semis===semis&&!last.rev&&!s.rev){ last.c=s.c; last.to=c.to; last.end+=c.beats; } else runs.push({c:s.c,from:c.from,to:c.to,semis,rev:!!s.rev,start:beat,end:beat+c.beats}); beat+=c.beats; }
+    const bars=Math.max(1,Math.ceil(beat/speed/4-1e-6)), at=b=>Math.round(b/speed*60/bpm*sr), loop=Math.round(bars*240/bpm*sr), fade=Math.round(sr*.005), tail=Math.round(sr*.1), out=[new Float32Array(loop+tail),new Float32Array(loop+tail)];
+    for(const run of runs){ const a=at(run.start), len=at(run.end)-a, src=Math.round(run.from*sr), n=Math.round((run.to-run.from)*sr), edge=Math.ceil(sr*.06), ratio=len/n;
+      for(const name in parts){ const ch=parts[name], got=[0,1].map(k=>{ const c=ch[k]||ch[0], x=new Float32Array(n+2*edge), lo=Math.max(0,src-edge); x.set(c.subarray(lo,Math.min(c.length,src+n+edge)),lo-(src-edge)); return run.rev?x.reverse():x; });
+        const drums=name==='drums', semis=drums?0:run.semis, f=2**(semis/12); let y=stretch(got,ratio*f,sr,drums?'beat':'tone'); if(semis) y=y.map(c=>readAt(c,f,Math.round((n+2*edge)*ratio)));
+        // Each piece fades in over the last few thousandths of a second of the one before it, so its own first sound is already at full level.
+        const lead=Math.round(edge*ratio); for(let i=-fade;i<len;i++){ const g=i<0?(i+fade)/fade:i>=len-fade?(len-i)/fade:1, p=((a+i)%loop+loop)%loop; for(const k of [0,1]) out[k][p]+=g*(y[k][lead+i]||0); } } }
+    let peak=0; for(const c of out) for(let i=0;i<loop;i++) peak=Math.max(peak,Math.abs(c[i])); if(peak>.98) for(const c of out) for(let i=0;i<loop;i++) c[i]*=.98/peak;
+    for(const c of out) c.copyWithin(loop,0,tail);                       // the start again, so a player that reads a little past the end finds the right sound there
+    return {ch:out,loop,bars}; }
+
   // ---------- the name of an export ----------
   // Artist - Title (Part) | Vibe Vibe | BPM BPM. Nothing is filled in for him: a field he has not given stops the name.
   const tidy=s=>String(s||'').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+/,'').trim();
@@ -414,5 +441,5 @@
     let head=tidy(n.artist)+' - '+tidy(n.title); while(size(head+tail)>240) head=[...head].slice(0,-1).join('').trimEnd();     // a Mac's limit is 255 bytes
     return head+tail; }
 
-  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch } };
+  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch, chopsOf, renderFlip } };
 })(typeof globalThis!=='undefined'?globalThis:window);
