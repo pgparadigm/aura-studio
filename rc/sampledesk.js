@@ -658,9 +658,11 @@
     function buffer(ctx,ch){ const b=ctx.createBuffer(ch.length,ch[0].length,song.sr); ch.forEach((x,i)=>b.copyToChannel(x,i)); return b; }
     function play(from,only){
       halt(); quiet(); api.hush(); const ctx=api.ctx(), t0=ctx.currentTime+.03, g=levels(), out=ctx.createGain(), gains={}; out.connect(ctx.destination); if(from>=song.dur-.05) from=0; if(only){ for(const k in g) delete g[k]; g[only.of]=1; }
+      // Asked for a time, it stops where that ends and waits at its start. Played from anywhere else, it plays on.
+      const r=only?null:asked(), within=r&&from>=r.from-.05&&from<r.to-.05?r:null, end=only?only.to:within?within.to:0;
       const srcs=Object.keys(bank).map(k=>{ const s=ctx.createBufferSource(), v=gains[k]=ctx.createGain(); s.buffer=k==='song'?song.buf:heardAs(k,ctx); v.gain.value=g[k]||0; s.connect(v); v.connect(out); s.start(t0,from); return s; });
-      if(only) for(const s of srcs) s.stop(t0+only.to-from);
-      playing={ctx,t0,from,srcs,gains,out,only}; srcs[0].onended=()=>{ if(playing&&playing.srcs===srcs){ halt(); if(!only) where=0; drawTime(); } }; drawTime(); tick(); }
+      if(end) for(const s of srcs) s.stop(t0+end-from);
+      playing={ctx,t0,from,srcs,gains,out,only}; srcs[0].onended=()=>{ if(playing&&playing.srcs===srcs){ halt(); if(!only) where=within?within.from:0; drawTime(); } }; drawTime(); tick(); }
     function halt(){ if(!playing) return; where=spot(); const p=playing; playing=null; p.srcs[0].onended=null; for(const s of p.srcs) try{ s.stop(); }catch(e){} p.out.disconnect(); drawTime(); }
     function relevel(){ if(!playing||playing.only) return; const g=levels(); for(const k in playing.gains) playing.gains[k].gain.setTargetAtTime(g[k]||0,playing.ctx.currentTime,.006); }
     const bufs={}; function heardAs(k,ctx){ if(!bufs[k]||bufs[k].of!==bank[k]) bufs[k]={of:bank[k],b:buffer(ctx,bank[k])}; return bufs[k].b; }
@@ -673,7 +675,7 @@
       hearing=step('dkHear',el('h3',{class:'dkq'},'Listen, and tick what you want to keep'),how,el('div',{class:'dkrow'},playBtn,slide,time),compare,rows,clipBox,stays);
     const toggle=(set,p)=>()=>{ if(!set.delete(p)) set.add(p); if(original){ original=false; drawTime(); } relevel(); drawHear(); };
     // The parts are there. A request for a loop goes straight on to the loop table, with those bars on it.
-    function showParts(){ picked=picks(); drawHear(); if(ask.loop) lay(null).then(()=>flipping.scrollIntoView({block:'start'})); }
+    function showParts(){ picked=picks(); const r=asked(); if(r&&!playing) where=r.from; drawHear(); if(ask.loop) lay(null).then(()=>flipping.scrollIntoView({block:'start'})); }
     function drawHear(){
       const lost=ask?ask.parts.filter(p=>!made()[p]).map(p=>PARTS[p].label):[]; show(how,rough||!!kept); show(compare,!kept); how.textContent=(kept?'These are the parts from last time. The song itself is not here: drop it again to compare with it, or to take another part. ':'')+(rough?'Approximate split: Aura kept, or took out, what sits in the middle of the stereo picture, and some of the kick and bass goes with the voice.'+(lost.length?' '+lost.join(', ')+': only the real splitter can give you that.':''):'');
       rows.replaceChildren(...Object.keys(made()).map(p=>el('div',{class:'dkpart',data:{row:p}},el('label',null,el('input',{type:'checkbox',checked:picked.includes(p),on:{change:e=>{ picked=e.target.checked?picked.filter(x=>!holds(x,p)).concat(p):picked.filter(x=>x!==p); relevel(); drawHear(); drawOut(); }}}),' '+partName(p)),

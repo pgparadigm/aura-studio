@@ -21,10 +21,13 @@ function madeSong() {
 
 // What is really coming out of the page's loudspeaker: a third of a second of it, held against the made song's own parts, as the
 // level of each one in it. `rest` is the share that none of them explains.
-async function hears(T, near0) {
-  const x = Float32Array.from(await T.page.evaluate(() => { const a = window.__ear; if (!a) return []; const d = new Float32Array(a.fftSize); a.getFloatTimeDomainData(d); return [...d]; })), N = x.length, names = ['drums', 'bass', 'melody', 'lead', 'adlibs'], out = Object.fromEntries(names.map(n => [n, 0])); let e = 0; for (const v of x) e += v * v; if (!N || e / N < 1e-9) return { ...out, rest: 0, at: null };
+async function hears(T, near0, after = 0, go = null, press = null) {
+  // The press, the wait and the reading are one visit to the page, and the wait goes by the sound's own clock: on a busy Mac, one visit
+  // each put seconds between them, and the ear had then missed what it was there for.
+  const now = await T.page.evaluate(({ after, go, press }) => new Promise(ok => { const at = document.getElementById('dkAt'); if (go != null) { at.value = String(go); for (const k of ['input', 'change']) at.dispatchEvent(new Event(k, { bubbles: true })); } if (press) document.querySelector(press).click();
+    const a = window.__ear; if (!a) return ok({ d: [], at: 0 }); const c = a.context, t = c.currentTime, from = performance.now(), look = () => { if (c.currentTime < t + after && performance.now() - from < 12000) return setTimeout(look, 5); const d = new Float32Array(a.fftSize); a.getFloatTimeDomainData(d); ok({ d: [...d], at: at ? +at.value : 0 }); }; look(); }), { after, go, press }), x = Float32Array.from(now.d), N = x.length, names = ['drums', 'bass', 'melody', 'lead', 'adlibs'], out = Object.fromEntries(names.map(n => [n, 0])); let e = 0; for (const v of x) e += v * v; if (!N || e / N < 1e-9) return { ...out, rest: 0, at: null };
   T.mono = T.mono || names.map(p => T.made.parts[p][0].map((v, i) => (v + T.made.parts[p][1][i]) / 2)); const down = (a, k) => { const o = new Float32Array(Math.floor(a.length / k)); for (let i = 0; i < o.length; i++) { let s = 0; for (let j = 0; j < k; j++) s += a[i * k + j]; o[i] = s / k; } return o; }; T.low = T.low || T.mono.map(m => down(m, 16));
-  const lx = down(x, 16), n = lx.length, about = near0 != null ? near0 : await T.page.locator('#dkAt').inputValue().then(Number).catch(() => 0), from = Math.max(0, Math.round((about - 1.6) * 44100 / 16)), to = Math.min(T.low[0].length - n, Math.round((about + 0.3) * 44100 / 16)); const near = [];
+  const lx = down(x, 16), n = lx.length, about = near0 != null ? near0 : now.at, from = Math.max(0, Math.round((about - 1.6) * 44100 / 16)), to = Math.min(T.low[0].length - n, Math.round((about + 0.3) * 44100 / 16)); const near = [];
   for (let o = from; o < to; o++) { let s = 0; for (const p of T.low) { let a = 0, b = 1e-9; for (let i = 0; i < n; i += 2) { a += lx[i] * p[o + i]; b += p[o + i] ** 2; } s += a * a / b; } near.push([s, o * 16]); }
   const fit = (o, step) => { const A = T.mono.map((p, i) => T.mono.map((q, j) => { let s = i === j ? 1e-6 : 0; for (let k = 0; k < N; k += step) s += p[o + k] * q[o + k]; return s; })), b = T.mono.map(p => { let s = 0; for (let k = 0; k < N; k += step) s += p[o + k] * x[k]; return s; }), g = b.slice();
     for (let i = 0; i < 5; i++) for (let r = 0; r < 5; r++) if (r !== i) { const f = A[r][i] / A[i][i]; for (let c = 0; c < 5; c++) A[r][c] -= f * A[i][c]; g[r] -= f * g[i]; } const w = g.map((v, i) => v / A[i][i]); let rest = 0, all = 0; for (let k = 0; k < N; k += step) { let s = x[k]; for (let p = 0; p < 5; p++) s -= w[p] * T.mono[p][o + k]; rest += s * s; all += x[k] * x[k]; } return { w, rest: rest / all }; };
@@ -115,19 +118,19 @@ test('it splits on this Mac, ticks only the part he asked for, and leaves nothin
 // The break: a solo that lets something else through, a muted part still sounding, or an "Original" that is not the original.
 test('he hears exactly what he chose: a part alone, a mix, solo, mute, and the original', async T => {
   await split(T); const p = T.page, all = { drums: 1, bass: 1, melody: 1, lead: 1, adlibs: 1 }, none = { drums: 0, bass: 0, melody: 0, lead: 0, adlibs: 0 }, row = (r, b) => p.locator('#dkRows [data-row="' + r + '"] ' + b);
-  const now = async (want, what) => { await p.locator('#dkAt').evaluate(e => { e.value = '16.7'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(460); const h = await hears(T); for (const k in want) assert.ok(Math.abs(h[k] - want[k]) < 0.05, what + ': ' + JSON.stringify(h)); assert.ok(h.rest < 0.02, what + ': something else sounds, ' + JSON.stringify(h)); };
+  const now = async (want, what) => { const h = await hears(T, null, .46, 16.7); for (const k in want) assert.ok(Math.abs(h[k] - want[k]) < 0.05, what + ': ' + JSON.stringify(h)); assert.ok(h.rest < 0.02, what + ': something else sounds, ' + JSON.stringify(h)); };
   await p.locator('#dkPlay').click(); await now({ ...none, adlibs: 1 }, 'only the ad-libs'); await p.locator('[data-ab="original"]').click(); await now(all, 'the original'); await p.locator('[data-ab="parts"]').click(); await now({ ...none, adlibs: 1 }, 'back to the parts');
   await row('drums', '.dksolo').click(); await now({ ...none, drums: 1 }, 'drums alone'); await row('drums', '.dksolo').click(); await row('instrumental', 'input').check(); await now({ ...all, lead: 0 }, 'instrumental and ad-libs'); await row('adlibs', '.dkmute').click(); await now({ ...all, lead: 0, adlibs: 0 }, 'the ad-libs muted');
   await p.locator('#dkPlay').click(); await p.waitForTimeout(900); assert.equal((await hears(T)).at, null, 'still sounding after Stop');
 });
-const seek = async (T, t) => { await T.page.locator('#dkAt').evaluate((e, t) => { e.value = String(t); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, t); await T.page.waitForTimeout(460); return hears(T); };
+const seek = (T, t) => hears(T, null, .46, t);
 // The break: an ad-lib he dropped still in the part, or gone from both, or a trim that moves the wrong end.
 test('each ad-lib is a clip he can hear, keep, drop or trim, and what he drops goes back to the lead', async T => {
   await split(T); const p = T.page, clip = b => p.locator('#dkClips [data-clip="2"] ' + b), at = async () => (await clip('.dkwhen').innerText()).match(/\d:\d\d(?:\.\d+)?/g); assert.match(await clip('').innerText(), /to the left/); assert.match(await p.locator('#dkClips [data-clip="1"]').innerText(), /gap/); assert.deepEqual(await at(), ['0:16.81', '0:17.44']);
   await p.locator('#dkPlay').click(); await clip('.dkkeep').click(); let h = await seek(T, 16.7); assert.equal(h.adlibs, 0, 'dropped, and still there'); await p.locator('#dkRows [data-row="lead"] input').check(); h = await seek(T, 16.7); assert.ok(Math.abs(h.lead - 1) < 0.05 && Math.abs(h.adlibs - 1) < 0.05, 'the lead alone should hold it now: ' + JSON.stringify(h));
   await clip('.dkkeep').click(); h = await seek(T, 16.7); assert.ok(Math.abs(h.lead - 1) < 0.05 && Math.abs(h.adlibs - 1) < 0.05); await p.locator('#dkRows [data-row="adlibs"] input').uncheck(); h = await seek(T, 16.7); assert.ok(Math.abs(h.lead - 1) < 0.05 && h.adlibs < 0.05, 'kept again, so out of the lead: ' + JSON.stringify(h));
   await clip('[data-trim="from+"]').click(); await clip('[data-trim="from+"]').click(); await clip('[data-trim="to-"]').click(); assert.deepEqual(await at(), ['0:16.91', '0:17.39']); await p.locator('#dkPlay').click();
-  await clip('.dkhear').click(); await p.waitForTimeout(420); h = await hears(T); assert.ok(h.adlibs > 0.9 && h.lead < 0.05 && h.drums < 0.05, 'the clip alone: ' + JSON.stringify(h)); await p.waitForTimeout(700); assert.equal(await T.say('#dkPlay'), 'Play', 'it stops at the end of the clip');
+  h = await hears(T, null, .42, null, '#dkClips [data-clip="2"] .dkhear'); assert.ok(h.adlibs > 0.9 && h.lead < 0.05 && h.drums < 0.05, 'the clip alone: ' + JSON.stringify(h)); await p.waitForTimeout(700); assert.equal(await T.say('#dkPlay'), 'Play', 'it stops at the end of the clip');
 });
 
 // ---------- stopping ----------
@@ -330,7 +333,7 @@ const reach = l => l.evaluateAll(b => b.map(x => { const r = x.getBoundingClient
 // The break: pads that are not where he can press them, that play another piece than the one he laid there, or that forget whose they are.
 test('the pieces of his loop go to the pads, one each, in his order, and Rights knows whose they are', async T => {
   const p = T.page, M = T.made, bar = n => M.start + (n - 1) * 240 / M.bpm, pads = p.locator('#sndPads .sndpad'); await layLoop(T); await p.locator('#dkPads').click(); await p.locator('#sampleDesk.on').waitFor({ state: 'detached' }); assert.equal(await pads.count(), 2); await p.waitForTimeout(300); assert.deepEqual(await reach(pads), [true, true], 'the pads are there, but not where he can see and press them');
-  for (const [i, n] of [[0, 7], [1, 6]]) { await pads.nth(i).click(); await p.waitForTimeout(700); const h = await hears(T, bar(n) + 1.2); assert.ok(h.melody > .4 && h.rest < .1 && h.at > bar(n) - .02 && h.at < bar(n) + 1, 'pad ' + (i + 1) + ' plays ' + JSON.stringify(h) + ', bar ' + n + ' starts at ' + bar(n).toFixed(2)); await p.waitForTimeout(2200); }
+  for (const [i, n] of [[0, 7], [1, 6]]) { await pads.nth(i).click(); const h = await hears(T, bar(n) + 1.2, .7); assert.ok(h.melody > .4 && h.rest < .1 && h.at > bar(n) - .02 && h.at < bar(n) + 1, 'pad ' + (i + 1) + ' plays ' + JSON.stringify(h) + ', bar ' + n + ' starts at ' + bar(n).toFixed(2)); await p.waitForTimeout(2200); }
   let r = await rights(T); assert.equal(r.may, true, 'pads he has not used yet stand in the way'); await p.locator('#sndBuild').click(); r = await rights(T); assert.equal(r.may, false); assert.ok(r.says.includes('Demo Only, and in your track: Section built from ' + LOOP), r.says);
 });
 
@@ -373,6 +376,13 @@ test('MP3 is there too, as long as the song and starting where it starts', async
   const P = T.made.parts, N = P.drums[0].length, p = T.page; await split(T, 'only the drums'); await p.locator('#dkVibe').fill('dark moody'); await p.locator('#dkFmt').selectOption('mp3'); const m = await saved(T, () => p.locator('#dkSave').click()); assert.match(m.name, /BPM\.mp3$/);
   const f = path.join(T.tmp, 'one.mp3'), w = path.join(T.tmp, 'one.wav'); fs.writeFileSync(f, m.bytes); require('child_process').execFileSync('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@44100', f, w]); const got = wavIn(fs.readFileSync(w)); assert.ok(Math.abs(got.N - N) <= 1, got.N + ' samples, not ' + N);
   let best = null; for (let lag = -1400; lag <= 1400; lag++) { let s = 0; for (let i = 44100; i < 44100 * 3; i += 7) s += got.ch[0][i + lag] * P.drums[0][i]; if (!best || s > best.s) best = { lag, s }; } assert.ok(Math.abs(best.lag) <= 1, 'starts ' + best.lag + ' samples off');
+});
+
+// The break: a time he named that he then has to hunt for, because Play starts at the top of the song and runs past the end of it.
+test('asked for a time, Play starts there and stops where it ends, and he can still listen anywhere else', async T => {
+  await split(T, 'the vocal from 0:16 to 0:19'); const p = T.page, at = () => p.locator('#dkAt').inputValue().then(Number); assert.ok(Math.abs(await at() - 16) < .1, 'it starts at ' + await at());
+  await p.locator('#dkPlay').click(); const h = await hears(T, null, .9); assert.ok(h.lead > .5 && h.at > 16 && h.at < 19, 'it plays ' + JSON.stringify(h)); await p.locator('#dkPlay', { hasText: 'Play' }).waitFor({ timeout: 4000 }); assert.ok(Math.abs(await at() - 16) < .1, 'and then it waits at ' + await at());
+  await seek(T, 23); assert.equal(await T.say('#dkPlay'), 'Play'); await p.locator('#dkPlay').click(); await p.waitForTimeout(3600); assert.equal(await T.say('#dkPlay'), 'Stop', 'it stopped outside the time he asked for'); assert.ok(await at() > 25.5);
 });
 
 // ---------- songs that are not at 44.1 kHz, or not stereo ----------
