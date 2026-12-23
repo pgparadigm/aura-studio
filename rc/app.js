@@ -5496,7 +5496,8 @@
       unload:()=>{ cancelImportJob(); if(urlFetchCtl) urlFetchCtl.abort(); },
       // the lane holds one thing; what a loop would push out is named, and he is asked. A muted reference is not in his song, so it is not asked about
       holds:()=>beat?'the beat this song is built on, '+beat.name:smp.buf&&sampleIncluded?smp.name:'',
-      place:f=>{ if(playing) stop(); return placeLoop(f); }, loop:()=>sampleLoop, tag:tagLoop, include:()=>{ if(smp.loop){ if(playing) stop(); includeSample(true); closeSampleDesk(); } }, close:closeSampleDesk,
+      place:f=>{ if(playing) stop(); return placeLoop(f); }, loop:()=>sampleLoop, tag:tagLoop, close:closeSampleDesk,
+      include:on=>{ if(smp.loop){ if(playing) stop(); includeSample(on); } }, remove:()=>{ if(sampleLoop){ if(playing) stop(); dropLoop(); } },
       bpm:()=>+bpmEl.value, key:()=>({key:keyRoot,mode:keyMode}),
       wav24:encodeWav24, mp3:mp3Ok()?b=>encodeMp3(b,320):null, zip:storedZip, download:downloadFile });
     w.classList.add('on'); setWelcomeInert(true); const card=w.querySelector('.dkcard'); card.setAttribute('tabindex','-1'); card.focus(); desk.opened(); }
@@ -11722,10 +11723,12 @@
     if(sampleIncluded && smp.bpm && !smp.loop){ const tb=Math.max(60,Math.min(160,Math.round(smp.bpm)));
       if(+bpmEl.value!==tb){ bpmEl.value=String(tb); bpmVal.textContent=String(tb); refreshSmpRate(); tempoNote=' Tempo set to '+tb+' BPM, your song\u2019s own.'; } }
     applyAllGroupsLive(); syncMixerUI(); autosave();
+    try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); }      // the lane shows a muted clip dimmed, and says so
     if(playing){ stopSample(); sampleSrc=scheduleSample(ac,liveBus,now()+.05,null); }
     toast(mix.sample.mute?'Your recording is out of the track and out of your export'
                          :smp.loop?'Your loop is part of the track now, and will be in your export.':'Your recording is now part of the track, as it is, and will be in your export.'+tempoNote);
   }
+  function dropLoop(){ sampleLoop=null; emptyLane(); autosave(); }
   // Nothing on the Sample lane: the card's own Remove, and a song that has no loop where the last one had.
   function emptyLane(){
     const drop=document.getElementById('smpDrop');
@@ -12583,7 +12586,7 @@
       urlIn.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); if(!urlBusy) go(); } });
     }
     wireDropTarget(document.getElementById('v-smp'));
-    document.getElementById('smpClear').addEventListener('click',()=>{ sampleLoop=null; emptyLane(); autosave(); });
+    document.getElementById('smpClear').addEventListener('click',dropLoop);
     document.getElementById('smpHalf').addEventListener('change',e=>{ smp.half=e.target.checked; refreshSmpRate();
       if(playing){ stopSample(); sampleSrc=scheduleSample(ac,liveBus,now()+.05,null); } });
     document.getElementById('smpHP').addEventListener('input',e=>{ smp.hp=+e.target.value;

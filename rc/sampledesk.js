@@ -728,7 +728,7 @@
 
     const flipSay=el('p',{class:'refhint',id:'dkFlipSay',role:'status','aria-live':'polite'}), ideaBox=el('div',{id:'dkIdeas'}), table=el('div',{id:'dkTable',hidden:true}), chips=(id,label,kids)=>el('div',{class:'createopts',id,role:'group','aria-label':label},kids);
     const small=(id,text,what,click,off)=>el('button',{type:'button',class:'refbtn ghost',id,'aria-label':what,disabled:!!off,on:{click}},text), loopBtn=button('dkLoop','Hear the loop',()=>repeat(flip,loopBtn),'primary');
-    const placed=el('div',{id:'dkPlaced',hidden:true},el('p',{class:'dkheard'},'It is in your song, muted. Your export leaves it out until you include it.'),el('div',{class:'dkrow'},button('dkInclude','Include it in my track',()=>api.include(),'primary'),button('dkDone','Leave it muted',()=>api.close())));
+    const placed=el('div',{id:'dkPlaced',hidden:true},el('p',{class:'dkheard'},'It is in your song, muted. Your export leaves it out until you include it.'),el('div',{class:'dkrow'},button('dkInclude','Include it in my track',()=>{ api.include(true); api.close(); },'primary'),button('dkDone','Leave it muted',()=>api.close())));
     const swapSay=el('p',{class:'dkheard'}), swap=el('div',{id:'dkSwap',hidden:true},swapSay,el('div',{class:'dkrow'},button('dkSwapNo','Keep it',()=>show(swap,false),'primary'),button('dkSwapYes','Put the loop there instead',()=>into(true))));
     const flipping=step('dkFlip',el('h3',{class:'dkq'},'Flip it'),el('p',{class:'refhint'},'Make a loop from these parts: pick the bars, cut them up, put them in your own order.'),el('div',{class:'dkrow'},button('dkFlipGo','Make a loop',()=>lay(null)),button('dkIdeasGo','Suggest three ideas',()=>suggest())),ideaBox,table,swap,placed,flipSay);
     async function suggest(){
@@ -763,10 +763,16 @@
     async function into(sure){
       const there=api.holds(); show(swap,false); if(there&&!sure){ swapSay.textContent='That lane already holds '+there+'. It holds one thing at a time.'; return show(swap,true); }
       flipSay.textContent='Making the loop\u2026'; const on=song; try{ const r=await sound(flip); if(song!==on) return; flipSay.textContent=''; const drums=flip.parts.length===1&&flip.parts[0]==='drums', k=((song.key+(drums?0:flip.semis))%12+12)%12;
-        song.made.add(api.place({tag:song.tag,ch:r.ch,loop:r.loop,sr:song.sr,bars:r.bars,bpm:r.bpm,name:loopName(),key:k,mode:song.mode,setTempo:fit.value==='own'})); drawTable(); show(placed,true); }
+        song.made.add(api.place({tag:song.tag,ch:r.ch,loop:r.loop,sr:song.sr,bars:r.bars,bpm:r.bpm,name:loopName(),key:k,mode:song.mode,setTempo:fit.value==='own'})); if(!mine.hidden) drawMine(); drawTable(); show(placed,true); }
       catch(e){ console.error(e); flipSay.textContent='Aura could not make that loop. Your song has not changed.'; } }
 
-    api.body.append(bring,card,want,without,work,hearing,flipping,saving);
+    // ----- the loop that is in his song now, whatever is on the desk: whose it is, whether it is in the track, and the way out -----
+    const mineName=el('b'), mineSay=el('span',{class:'dksoft'}), mineTags=el('div',{class:'dkrow'}), mineOn=button('dkMineOn','',()=>{ api.include(!api.loop().on); drawMine(); }), mine=step('dkMine',el('p',{class:'dkq'},'In your song now'),el('div',{class:'dkrow dkname'},mineName,mineSay),mineTags,el('div',{class:'dkrow'},mineOn,button('dkMineOut','Take it out',()=>{ api.remove(); drawMine(); })));
+    function drawMine(){ const l=api.loop(); show(mine,!!l); if(!l) return; mineName.textContent=l.name; mineSay.textContent=l.bars+(l.bars===1?' bar':' bars')+', '+l.bpm+' BPM. '+(l.on?'In your track.':'Muted: your export leaves it out.'); mineOn.textContent=l.on?'Mute it':'Include it in my track';
+      mineTags.replaceChildren(tagRow(l.tag,t=>{ if(song&&song.made.has(l.id)) return tag(t); api.tag(t); drawMine(); })); }
+    const tagRow=(now,set)=>el('div',{class:'dkrow dktags',role:'group','aria-label':'Whose recording is it?'},el('span',{class:'dksoft'},'Whose recording is it?'),Object.keys(TAGS).map(t=>el('button',{type:'button',class:'createopt','aria-pressed':String(now===t),data:{tag:t},on:{click:e=>{ const host=e.target.closest('.dkstep'); set(t); const b=host.querySelector('[data-tag="'+t+'"]'); if(b) b.focus(); }}},TAGS[t])));
+
+    api.body.append(mine,bring,card,want,without,work,hearing,flipping,saving);
     for(const kind of ['dragenter','dragover']) api.drop.addEventListener(kind,e=>{ if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){ e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect='copy'; } });
     api.drop.addEventListener('drop',e=>{ const f=e.dataTransfer?[...e.dataTransfer.files]:[]; if(!f.length) return; e.preventDefault(); e.stopPropagation(); take(f); });
 
@@ -787,7 +793,7 @@
       catch(e){ if(mine!==opening) return; const why=await api.whyNot(file,e).catch(()=>null); say(why&&why.message||'Aura could not read '+file.name+' in this browser. Try a WAV or an MP3 of it.'); } }
     // What was read in it, each with how sure Aura is, and each his to correct.
     // One recording, one tag: a loop of it that is already in the song changes with it.
-    function tag(t){ song.tag=t; const l=api.loop(); if(l&&song.made.has(l.id)) api.tag(t); drawCard(); const b=card.querySelector('[data-tag="'+t+'"]'); if(b) b.focus(); }
+    function tag(t){ song.tag=t; const l=api.loop(); if(l&&song.made.has(l.id)) api.tag(t); drawCard(); drawMine(); }
     function drawCard(){
       const g=song.g, tempo=el('input',{id:'dkBpm',type:'number',min:'40',max:'220',step:'0.1',value:String(Math.round(g.bpm*10)/10),'aria-label':'Tempo in BPM',on:{change:()=>{ const v=+tempo.value; if(!(v>=40&&v<=220)){ tempo.value=String(Math.round(song.g.bpm*10)/10); return; } song.g=listen(song.ch,song.sr,v); song.sure.bpm='yours'; drawCard(); }}});
       const key=el('select',{id:'dkKey','aria-label':'Key',on:{change:()=>{ song.key=parseInt(key.value,10); song.mode=/m$/.test(key.value)?'minor':'major'; song.sure.key='yours'; drawCard(); }}},['major','minor'].map(m=>KEYS.map((k,i)=>el('option',{value:i+(m==='minor'?'m':''),selected:i===song.key&&m===song.mode},k+' '+m))));
@@ -795,7 +801,7 @@
       const focus=document.activeElement&&document.activeElement.id; card.replaceChildren(el('div',{class:'dkrow dkname'},el('b',null,nameOf(song)),el('span',{class:'dksoft'},clock(Math.round(song.dur)))),
         el('div',{class:'dkfacts'},el('label',null,'Tempo ',tempo,' BPM ',el('span',{class:'dksoft'},song.sure.bpm)),el('label',null,'Key ',key,' ',el('span',{class:'dksoft'},song.sure.key)),
           el('span',null,'Bar 1 at ',el('span',{id:'dkOne'},clock(g.beats[g.one]||0)),' ',button('dkOneSooner','A beat sooner',move(-1)),button('dkOneLater','A beat later',move(1)))),
-        el('div',{class:'dkrow',id:'dkTag',role:'group','aria-label':'Whose recording is it?'},el('span',{class:'dksoft'},'Whose recording is it?'),Object.keys(TAGS).map(t=>el('button',{type:'button',class:'createopt','aria-pressed':String(song.tag===t),data:{tag:t},on:{click:()=>tag(t)}},TAGS[t]))),
+        tagRow(song.tag,tag),
         waiting.length?el('div',{class:'dkrow',id:'dkLine'},el('span',{class:'dksoft'},waiting.length+' more in line: '+waiting.map(f=>nameOf(parseFile(f.name))).join(', ')),button('dkNext','Next song',next)):'');
       show(card,true); show(want,true); drawWant(); if(focus&&/^dk(Bpm|Key|One)/.test(focus)){ const again=document.getElementById(focus); if(again) again.focus(); } }
 
@@ -830,7 +836,7 @@
         else { try{ api.ctx(); }catch(e){} mine.signal.addEventListener('abort',api.unload); await api.load(l.url,{file:f=>{ if(busy===mine) return open(f,l.name?parseFile(l.name):null); }, say:t=>{ if(busy===mine) say(t.replace(/download the file, then use import\. the result is identical\./i,'Download the file, then drop it here.')); }}); } }
       finally{ if(busy===mine||!busy){ busy=null; loadBtn.textContent='Load'; } } }
 
-    return { opened(){}, closed(){ halt(); quiet(); if(busy) busy.abort(); busy=null; } }; }
+    return { opened(){ drawMine(); }, closed(){ halt(); quiet(); if(busy) busy.abort(); busy=null; } }; }
 
   root.AuraSampleDesk={ mount, loops, pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch, chopsOf, renderFlip, keyShift, ideas, sayIdea, findAdlibs, splitAdlibs } };
 })(typeof globalThis!=='undefined'?globalThis:window);

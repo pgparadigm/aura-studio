@@ -220,7 +220,8 @@ test('three ideas: hearing one changes nothing, and "Use this" puts it on the ta
 });
 // The app's own Export button, and how well the first bars of it match pieces of the made song: `want` names a bar of the song for each of them.
 // Aura's master looks ahead twice, 6 ms each, so everything in an export is 12 ms late together; `lag` is what is left after that.
-const exported = async T => wavIn((await saved(T, () => T.page.locator('#exportX').click())).bytes);
+// `demo`: a Demo Only loop is in the track, so Aura asks first and he says yes.
+const exported = async (T, demo) => wavIn((await saved(T, async () => { await T.page.locator('#exportX').click(); if (demo) await T.page.locator('#demoGo').click(); })).bytes);
 const matches = (T, w, part, want) => want.map((n, k) => { const M = T.made, len = 240 / M.bpm * 44100, at = Math.round(k * len), src = Math.round((M.start + (n - 1) * 240 / M.bpm) * 44100), p = M.parts[part]; let best = { r: -1 };
   for (let lag = 229; lag <= 829; lag += 3) { let a = 0, b = 1e-9, c = 1e-9; for (let i = 2000; i < len - 2000; i += 37) { const x = w.ch[0][at + i + lag] + w.ch[1][at + i + lag], y = p[0][src + i] + p[1][src + i]; a += x * y; b += x * x; c += y * y; } const r = a / Math.sqrt(b * c); if (r > best.r) best = { r, lag: lag - 529 }; } return best; });
 // The break: a loop that is in his export before he said so, in the wrong order, or off the beat.
@@ -229,7 +230,7 @@ test('the loop goes into the song muted; once he includes it, the export has it 
   await p.locator('#dkFit').selectOption('own'); await p.locator('#dkIn').click(); await p.locator('#dkInclude').waitFor(); assert.match(await T.say('#dkPlaced'), /muted/); await p.locator('#dkDone').click(); await p.locator('#sampleDesk.on').waitFor({ state: 'detached' }); assert.equal(await p.locator('#bpm').inputValue(), String(Math.round(T.made.bpm)));
   await p.getByRole('button', { name: 'Studio', exact: true }).click(); await p.locator('button[title^="Solo Atmosphere"]').click();      // Aura starts with a groove of its own: only this lane is heard now
   const before = await exported(T); for (const m of matches(T, before, 'melody', [7, 6])) assert.ok(m.r < .5, 'the loop is in the export before he included it: ' + m.r);
-  await p.locator('#pathSample').click(); await p.locator('#dkInclude').click(); await p.locator('#sampleDesk.on').waitFor({ state: 'detached' }); const w = await exported(T); for (const [i, m] of matches(T, w, 'melody', [7, 6, 7, 6]).entries()) { assert.ok(m.r > .9, 'bar ' + (i + 1) + ' is not the piece he put there: ' + m.r.toFixed(2)); assert.ok(Math.abs(m.lag) <= 88, 'bar ' + (i + 1) + ' is ' + m.lag + ' samples off'); }
+  await p.locator('#pathSample').click(); await p.locator('#dkInclude').click(); await p.locator('#sampleDesk.on').waitFor({ state: 'detached' }); const w = await exported(T, true); for (const [i, m] of matches(T, w, 'melody', [7, 6, 7, 6]).entries()) { assert.ok(m.r > .9, 'bar ' + (i + 1) + ' is not the piece he put there: ' + m.r.toFixed(2)); assert.ok(Math.abs(m.lag) <= 88, 'bar ' + (i + 1) + ' is ' + m.lag + ' samples off'); }
 });
 // Bars 7 and 6 of the melody, one after the other, on the lane; `include` says yes to it. Only that lane is heard.
 const placeLoop = async (T, include) => { const p = T.page; await split(T, 'the melody'); await p.locator('#dkFlipGo').click(); await p.locator('#dkBars').selectOption('2'); await p.locator('#dkBarFrom').fill('6'); await p.locator('#dkBarFrom').press('Tab'); await p.locator('#dkPieceUp').click(); await p.locator('[data-slot="2"]').click(); await p.locator('#dkPieceDown').click(); await p.locator('#dkFit').selectOption('own'); await p.locator('#dkIn').click(); await p.locator(include ? '#dkInclude' : '#dkDone').click(); await p.locator('#sampleDesk.on').waitFor({ state: 'detached' }); await p.getByRole('button', { name: 'Studio', exact: true }).click(); };
@@ -237,7 +238,7 @@ const SCHEMA = JSON.parse(fs.readFileSync(path.join(__dirname, '../../docs/aura-
 const alone = T => T.page.locator('button[title^="Solo Atmosphere"]').click();
 // The break: a loop, or his choice to include it, that a reload loses.
 test('after a reload the loop is back on its lane, included as it was, and in the export', async T => {
-  await placeLoop(T, true); await alone(T); await T.page.waitForTimeout(400); await T.page.reload(); await T.page.locator('.sa-lane[data-lane="atmosphere"] .sa-clip').waitFor(); const w = await exported(T); for (const [i, m] of matches(T, w, 'melody', [7, 6, 7, 6]).entries()) assert.ok(m.r > .9 && Math.abs(m.lag) <= 88, 'bar ' + (i + 1) + ': ' + JSON.stringify(m));
+  await placeLoop(T, true); await alone(T); await T.page.waitForTimeout(400); await T.page.reload(); await T.page.locator('.sa-lane[data-lane="atmosphere"] .sa-clip').waitFor(); const w = await exported(T, true); for (const [i, m] of matches(T, w, 'melody', [7, 6, 7, 6]).entries()) assert.ok(m.r > .9 && Math.abs(m.lag) <= 88, 'bar ' + (i + 1) + ': ' + JSON.stringify(m));
 });
 // What the Sample lane holds: whether there is a clip on it, whether it is muted, and the song's own record of it.
 const lane = T => T.page.evaluate(() => { const l = document.querySelector('.sa-lane[data-lane="atmosphere"]'), c = l && l.querySelector('.sa-clip'), s = JSON.parse(localStorage.getItem('aura-studio-v6') || '{}'); return { clip: !!c, muted: !!(c && c.classList.contains('muted')), saved: s.lp ? s.lp.on : null, tempo: s.bpm }; });
@@ -267,6 +268,13 @@ test('the song file keeps the loop by its name and id, never its sound; another 
 test('a loop that is in his track is not swapped for another without asking', async T => {
   const p = T.page, now = () => p.evaluate(() => JSON.parse(localStorage.getItem('aura-studio-v6')).lp); await placeLoop(T, true); const mine = await now(); assert.equal(mine.on, 1); await p.locator('#pathSample').evaluate(b => b.click());
   await p.locator('#dkIn').click(); await p.locator('#dkSwap').waitFor(); assert.ok((await T.say('#dkSwap')).includes(mine.name)); await p.locator('#dkSwapNo').click(); assert.deepEqual(await now(), mine);
+});
+// The break: a loop he can no longer mute, tag or take out once the page has been reloaded, because the desk has forgotten it.
+test('after a reload the desk shows the loop in his song: he can say whose it is, mute it, and take it out', async T => {
+  const p = T.page, now = async want => { const look = () => p.evaluate(() => { const l = JSON.parse(localStorage.getItem('aura-studio-v6')).lp; return l ? l.tag + ' ' + l.on : 'none'; }); for (let i = 0; i < 30 && await look() !== want; i++) await p.waitForTimeout(60); assert.equal(await look(), want); };
+  await placeLoop(T, true); await p.reload(); await p.locator('.sa-lane[data-lane="atmosphere"] .sa-clip').waitFor(); await p.locator('#pathSample').evaluate(b => b.click()); await p.locator('#dkMine').waitFor(); assert.ok((await T.say('#dkMine')).includes('Mara Vell \u2013 Night Bus (Melody loop)')); assert.deepEqual(await p.locator('#dkMine [aria-pressed="true"]').allInnerTexts(), ['Demo Only']);
+  await p.locator('#dkMine [data-tag="licensed"]').click(); await now('licensed 1'); await p.locator('#dkMineOn').click(); await now('licensed 0'); assert.equal((await lane(T)).muted, true); await p.locator('#dkMineOn').click(); await now('licensed 1');
+  await p.locator('#dkMineOut').click(); await now('none'); assert.equal((await lane(T)).clip, false); assert.equal(await T.sees('#dkMine'), false); await p.locator('#dkClose').click(); await p.locator('#pathSample').evaluate(b => b.click()); assert.equal(await T.sees('#dkMine'), false);
 });
 
 // ---------- whose it is ----------
