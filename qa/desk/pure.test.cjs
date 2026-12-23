@@ -179,7 +179,7 @@ test('a stretch of the song, said in any of the usual ways', () => {
     'the first 30 seconds of the bass': ['bass', { from: { t: 0 }, len: { t: 30 } }], 'vocals, first minute': ['vocals', { from: { t: 0 }, len: { t: 60 } }], 'drums, the first eight bars': ['drums', { from: { bar: 1 }, len: { bars: 8 } }],
     'last ten seconds of the vocals': ['vocals', { end: true, len: { t: 10 } }], 'drums, last 4 bars': ['drums', { end: true, len: { bars: 4 } }], 'drums, bars 9 to 12': ['drums', { from: { bar: 9 }, to: { bar: 13 } }],
     'bars 9-12 of the bass': ['bass', { from: { bar: 9 }, to: { bar: 13 } }], 'bass in bar 9': ['bass', { from: { bar: 9 }, len: { bars: 1 } }], 'drums after 1:30': ['drums', { from: { t: 90 } }], 'drums from 1:30 on': ['drums', { from: { t: 90 } }],
-    'drums until 0:30': ['drums', { to: { t: 30 } }], 'drums up to twenty five seconds': ['drums', { to: { t: 25 } }], 'drums from 1 minute 5 seconds to 1:20': ['drums', sec(65, 80)], 'no vocals from 0:42 to 0:58': ['instrumental', sec(42, 58)], 'drums': ['drums', null] }, R);
+    'drums until 0:30': ['drums', { to: { t: 30 } }], 'drums up to twenty five seconds': ['drums', { to: { t: 25 } }], 'drums up to seventy five seconds': ['drums', { to: { t: 75 } }], 'the first eighty seconds of the bass': ['bass', { from: { t: 0 }, len: { t: 80 } }], 'drums from 1 minute 5 seconds to 1:20': ['drums', sec(65, 80)], 'no vocals from 0:42 to 0:58': ['instrumental', sec(42, 58)], 'drums': ['drums', null] }, R);
   assert.match(P.parseRequest('drums from 0:58 to 0:42').problem, /ends before it starts/);
 });
 

@@ -136,7 +136,7 @@
 
   // "four bars", "twenty five seconds": numbers in words, as figures.
   const ONES='zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
-  const TENS={twenty:20,thirty:30,forty:40,fifty:50,sixty:60,ninety:90};
+  const TENS={twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
   const figures=s=>s.replace(new RegExp('\\b('+Object.keys(TENS).join('|')+')(?: ('+ONES.slice(1,10).join('|')+'))?\\b','g'),(m,t,o)=>TENS[t]+(o?ONES.indexOf(o):0))
     .replace(new RegExp('\\b('+ONES.join('|')+')\\b(?= (?:bars?|seconds?|minutes?)\\b)','g'),(m,o)=>ONES.indexOf(o));
 
