@@ -462,6 +462,19 @@ class Scnet(unittest.TestCase):
         for k, share in enumerate(self.SHARES):
             self.assertLess(float((got[k] - song * share).abs().max()), 0.2 * share * 0.03, share)
 
+    # The break: what each step of the network leaves behind piling up until the splitter holds 4.6 GB of a 16 GB Mac. No step
+    # needs more than 2.4 at once. The author's network in full size, with blank weights.
+    def test_it_gives_memory_back_between_the_steps(self):
+        import torch
+        if not torch.backends.mps.is_available():
+            self.skipTest("this Mac has no graphics chip PyTorch can use")
+        m = scnet_module()
+        net, x = m.on_the_chip(m.network().eval()), torch.zeros(1, 2, m.PIECE // 2 * 2, device="mps")
+        with torch.no_grad():
+            net(x)
+        torch.mps.synchronize()
+        self.assertLess(torch.mps.driver_allocated_memory() / 1e9, 2.5)
+
     LEFT, RIGHT = (0.0, 0.5, -0.5, 0.25, -1.0), (0.125, -0.25, 0.75, 0.0, 0.5)     # exact in 16 bits and up
 
     def wav(self, kind, bits, frames, channels=2, rate=44100, extra=b""):
