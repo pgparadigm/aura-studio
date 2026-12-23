@@ -3629,7 +3629,9 @@ body.shell:not(.guided) #saBar{flex-wrap:wrap; row-gap:8px}
 /* E15 holds (the lanes keep at least their room): the head, the ruler, the sections and Energy take 26 px less than
    S9 first gave them, 32 px in all: no padding under the head, the ruler 18 px, tighter margins, the section blocks 30 px
    tall (as in the picture). */
-@media (min-width:768px){ body.shell:not(.guided) #studioArr .sa-bar{padding:6px 9px 0} }   /* 2026-12-23: the lanes' own 9 px at the sides, and off the top line ("Arrangement" and Fit sat 1 px from the panel's edges) */
+/* 2026-12-23: the lanes' own 9 px at the sides, and 4 px clear of the top line ("Arrangement" and Fit sat 1 px from the panel's
+   edges). Snap and Fit are as high as the zoom box beside them, 28 px and not 30: on a 1440x900 screen the lanes need their 280 px. */
+@media (min-width:768px){ body.shell:not(.guided) #studioArr .sa-bar{padding:3px 9px 0} body.shell:not(.guided):not(.phonedash) #saBar .sa-snap select, body.shell:not(.guided):not(.phonedash) #saBar #saFit{height:28px; min-height:28px} }
 body.shell:not(.guided) #studioArr .sa-ruler{margin-top:0; height:18px}
 body.shell:not(.guided) #studioArr .sa-secs{margin-top:4px; min-height:30px}
 body.shell:not(.guided) #studioArr .sa-secs .sa-sec{padding:5px 0}

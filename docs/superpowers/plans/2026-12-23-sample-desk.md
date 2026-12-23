@@ -188,7 +188,10 @@ assertion. The code itself is in the commit that closes the task, not repeated h
 
 ### Task 13: Whole app, documents, report
 
-- [ ] The app's own full suite at 44.1 and 48 kHz against the live version, both engines.
+- [x] The app's own full suite at 44.1 and 48 kHz, both engines, on `7d32cbc`: 877 checks each time. Two failed in all four runs and were
+  this branch's: "Sample a song" had no hint, and the lanes had 275 px at 1440x900 where they need 280. Both mended after the run and
+  rerun with their families, not the whole suite again: the release gate does that. Two more failed once each in WebKit
+  (`e16SaveNoFreeze`, `rmic-r6JoinFlat`) and passed 3 of 3 alone.
 - [ ] Every new test's break is put back once to see the test fail. (Done one at a time, by hand, for the tests that passed at once. A
   runner that would do it for all of them was refused by the safety check on this Mac, since some breaks switch the engine's own
   guards off. `LOCAL-ENGINE-SECURITY.md` names the engine tests that were never seen failing.)

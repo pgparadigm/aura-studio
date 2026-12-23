@@ -34,7 +34,8 @@ Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in pla
   length no longer breaks over two lines; a section built from a sound says in Rights where its rhythm came from.
 - **Nothing sits against its panel's edge** (its own commit, `31d2df4`). Philip, 2026-12-23, with two pictures: "Issues". The pictures were of
   the old build, but the live one had the same bar in windows 600 to 767 px wide, and "Arrangement" and Fit 1 px from their edge at
-  every desktop width. The layout check now has a rule for it and the window sizes in between.
+  every desktop width. The layout check now has a rule for it and the window sizes in between. The room it took above "Arrangement"
+  left the lanes 5 px short of their 280 on a 1440x900 screen; Snap and Fit, now as high as the zoom box beside them, gave them back.
 - **In Brave a sound no longer gets quieter as Aura reads it** (its own commit, `9d81db7`; the live version has the fault). Brave turns a
   sound down by up to 1 % each time a page reads it, for good, so that sites cannot recognise a browser. Aura reads an imported song 16
   times on import and again at every redraw, so the song sank while he worked, and his export with it. Each sound is now read once, the

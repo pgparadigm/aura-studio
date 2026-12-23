@@ -17290,6 +17290,7 @@
     ['#dashRecord','Record your voice into the armed vocal track'],
     ['#pathVibe','Pick a feeling and Aura builds the backing track for you'],
     ['#importPick','Upload a song and Aura maps it into parts you can edit'],
+    ['#pathSample','Bring in a song and take only the part you want from it'],
     ['#pathCreate','Answer four questions and Aura writes the whole song'],
     ['#importDemo','Load Aura’s demo song to try everything out'],
     ['#urlIn','Paste a link to an audio file you have the right to use'],
