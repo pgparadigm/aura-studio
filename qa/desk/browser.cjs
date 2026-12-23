@@ -55,7 +55,7 @@ async function main() {
         // The page's loudspeaker, listened to: everything sent to it goes to a meter as well. The sound card runs at the song's own rate.
         for (const k of ['AudioContext', 'webkitAudioContext']) if (window[k]) { const O = window[k]; window[k] = class extends O { constructor(o) { super({ ...o, sampleRate: 44100 }); } }; }
         const connect = AudioNode.prototype.connect; AudioNode.prototype.connect = function (to, ...r) { if (to instanceof AudioDestinationNode && !(to.context instanceof OfflineAudioContext)) { if (!to.context.ear) { const a = to.context.ear = window.__ear = to.context.createAnalyser(); a.fftSize = 16384; } connect.call(this, to.context.ear); } return connect.call(this, to, ...r); }; });
-      const page = await ctx.newPage(); page.on('pageerror', e => errors.push(String(e))); page.setDefaultTimeout(process.env.RED ? 2500 : 9000);
+      const page = await ctx.newPage(); page.on('pageerror', e => errors.push(String(e))); page.setDefaultTimeout(process.env.RED ? 2500 : 9000); page.setDefaultNavigationTimeout(30000);
       const T = { page, ctx, base, made, tmp: eng.tmp, eng, kind, asked, answers, errors, out: () => asked.filter(a => !a.own).map(a => a.method + ' ' + a.url), file: path.join(made.dir, 'Mara Vell - Night Bus.wav'),
         say: sel => page.locator(sel).innerText(), sees: sel => page.locator(sel).isVisible(), hold: on => on ? fs.writeFileSync(path.join(eng.tmp, 'parts/wait'), '') : fs.rmSync(path.join(eng.tmp, 'parts/wait'), { force: true }),
         async open(at) { await page.goto(at || base); await page.locator('#pathSample').click(); await page.locator('#sampleDesk.on').waitFor(); } };
@@ -222,8 +222,8 @@ test('three ideas: hearing one changes nothing, and "Use this" puts it on the ta
 // Aura's master looks ahead twice, 6 ms each, so everything in an export is 12 ms late together; `lag` is what is left after that.
 // `demo`: a Demo Only loop is in the track, so Aura asks first and he says yes.
 const exported = async (T, demo) => wavIn((await saved(T, async () => { await T.page.locator('#exportX').click(); if (demo) await T.page.locator('#demoGo').click(); })).bytes);
-const matches = (T, w, part, want) => want.map((n, k) => { const M = T.made, len = 240 / M.bpm * 44100, at = Math.round(k * len), src = Math.round((M.start + (n - 1) * 240 / M.bpm) * 44100), p = M.parts[part]; let best = { r: -1 };
-  for (let lag = 229; lag <= 829; lag += 3) { let a = 0, b = 1e-9, c = 1e-9; for (let i = 2000; i < len - 2000; i += 37) { const x = w.ch[0][at + i + lag] + w.ch[1][at + i + lag], y = p[0][src + i] + p[1][src + i]; a += x * y; b += x * x; c += y * y; } const r = a / Math.sqrt(b * c); if (r > best.r) best = { r, lag: lag - 529 }; } return best; });
+const matches = (T, w, part, want, late = 529) => want.map((n, k) => { const M = T.made, len = 240 / M.bpm * 44100, at = Math.round(k * len), src = Math.round((M.start + (n - 1) * 240 / M.bpm) * 44100), p = M.parts[part]; let best = { r: -1 };
+  for (let lag = late - 300; lag <= late + 300; lag += 3) { let a = 0, b = 1e-9, c = 1e-9; for (let i = 2000; i < len - 2000; i += 37) { const x = w.ch[0][at + i + lag] + w.ch[1][at + i + lag], y = p[0][src + i] + p[1][src + i]; a += x * y; b += x * x; c += y * y; } const r = a / Math.sqrt(b * c); if (r > best.r) best = { r, lag: lag - late }; } return best; });
 // The break: a loop that is in his export before he said so, in the wrong order, or off the beat.
 test('the loop goes into the song muted; once he includes it, the export has it in his order and on the beat', async T => {
   const p = T.page; await split(T, 'the melody'); await p.locator('#dkFlipGo').click(); await p.locator('#dkBars').selectOption('2'); await p.locator('#dkBarFrom').fill('6'); await p.locator('#dkBarFrom').press('Tab'); await p.locator('#dkPieceUp').click(); await p.locator('[data-slot="2"]').click(); await p.locator('#dkPieceDown').click(); assert.deepEqual(await p.locator('[data-slot]').allInnerTexts(), ['2', '1']);
@@ -284,6 +284,17 @@ const cameFrom = async (T, near) => { const x = await T.page.evaluate(async () =
 test('a corrected bar 1 moves the loop with it', async T => {
   const p = T.page, M = T.made, beat = 60 / M.bpm, six = M.start + 20 * beat; await placeLoop(T, false); await p.locator('#pathSample').evaluate(b => b.click()); await p.locator('[data-slot="1"]').click(); await p.locator('#dkPieceDown').click(); await p.locator('[data-slot="2"]').click(); await p.locator('#dkPieceUp').click(); await p.locator('#dkIn').click(); await p.locator('#dkInclude').waitFor(); assert.ok(Math.abs(await cameFrom(T, six) - six) < .01);
   await p.locator('#dkOneLater').click(); await p.locator('#dkIn').click(); await p.waitForTimeout(1200); const at = await cameFrom(T, six); assert.ok(Math.abs(at - six - beat) < .01, 'it still begins ' + ((at - six) / beat).toFixed(2) + ' beats after the old bar 6');
+});
+// The break: "loop the best 4 bars" that leaves him to find and cut them, or a saved loop that is a hair longer than its bars and drifts.
+test('"loop the best 4 bars" lays them out by itself, and the loop can be saved on its own, exactly its bars long', async T => {
+  const p = T.page, M = T.made; await split(T, 'loop the best 4 bars of the melody'); await p.locator('#dkTable').waitFor(); assert.equal(await p.locator('#dkBars').inputValue(), '4'); const n = +await p.locator('#dkBarFrom').inputValue(); assert.ok([1, 5].includes(n), 'bar ' + n + ' is not where the song comes back');
+  await p.locator('#dkFit').selectOption('own'); await p.locator('#dkLoopSave').click(); assert.match(await T.say('#dkFlipSay'), /vibe/); await p.locator('#dkVibe').fill('late night'); const f = await saved(T, () => p.locator('#dkLoopSave').click()); assert.equal(f.name, bar(T, 'Mara Vell - Night Bus (Melody Loop) | Late Night | 92 BPM.wav'));
+  const w = wavIn(f.bytes); assert.equal(w.N, Math.round(16 * 60 / M.bpm * 44100)); for (const [i, m] of matches(T, w, 'melody', [n, n + 1, n + 2, n + 3], 0).entries()) assert.ok(m.r > .97 && Math.abs(m.lag) <= 66, 'bar ' + (i + 1) + ': ' + JSON.stringify(m));
+});
+// The break: bars he named himself, moved to others Aura likes better.
+test('a loop of bars he names is those bars, by number or by the clock', async T => {
+  const p = T.page, on = async (ask, bar, bars, part) => { await p.locator('#dkAsk').fill(ask); await p.locator('#dkGo').click(); await p.locator('#dkFrom [data-from="' + part + '"][aria-pressed="true"]').waitFor(); assert.deepEqual([await p.locator('#dkBarFrom').inputValue(), await p.locator('#dkBars').inputValue()], [bar, bars], ask); };
+  await split(T, 'the melody'); await on('loop bars 6 to 8 of the drums', '6', '3', 'drums'); await on('loop 0:16 to 0:21 of the bass', '7', '2', 'bass');
 });
 
 // ---------- whose it is ----------
