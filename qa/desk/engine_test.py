@@ -12,6 +12,7 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -390,6 +391,189 @@ class Starts(unittest.TestCase):
                                env={**os.environ, **self.env}, capture_output=True, text=True, timeout=20)
         self.assertEqual((r.returncode, os.path.exists(self.asked)), (1, False), r.stderr)
         self.assertIn("in use by another program", r.stderr)
+
+
+SCNET = os.path.join(ROOT, "aura-engine", "backends", "scnet.py")
+
+
+def scnet_module():
+    spec = importlib.util.spec_from_file_location("aura_scnet", SCNET)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class Scnet(unittest.TestCase):
+    """The splitter around SCNet-large. The network itself is a stand-in here: its real file is the singer's to download."""
+
+    SHARES = (0.5, 0.25, 0.15, 0.1)
+
+    def shares(self, x):
+        """A stand-in network that gives each stem a fixed share of what it hears, and wrecks the ends of every piece, as a
+        real network does when it cannot hear what comes before or after."""
+        import torch
+        y = torch.stack([x * s for s in self.SHARES], dim=1)
+        y[..., :200] *= 0.0
+        y[..., -200:] *= 3.0
+        return y
+
+    # The break: pieces joined with a gap, a bump or a shift, or a song that comes back longer or shorter than it went in.
+    def test_the_pieces_join_without_a_seam(self):
+        import torch
+        m, piece = scnet_module(), 44100
+        for n in (30000, 44100, 44101, 100000, 154321):
+            g = torch.Generator().manual_seed(n)
+            song = torch.randn(2, n, generator=g) * 0.2
+            song -= song.mean()
+            got = m.split(lambda x: torch.stack([x * s for s in self.SHARES], dim=1), song, "cpu", piece=piece)
+            self.assertEqual(tuple(got.shape), (4, 2, n))
+            for k, share in enumerate(self.SHARES):
+                self.assertLess(float((got[k] - song * share).abs().max()), 1e-4, (n, share))
+
+    # The break: the first moments of a song, or a line across the middle of it, taken from the edge of a piece, where the
+    # network cannot hear what comes before or after.
+    def test_no_moment_is_taken_from_the_edge_of_a_piece(self):
+        import torch
+        m, n = scnet_module(), 154321
+        song = torch.ones(2, n) * 0.2
+        song[:, ::2] *= -1
+        got = m.split(self.shares, song, "cpu", piece=44100)
+        for k, share in enumerate(self.SHARES):
+            self.assertLess(float((got[k] - song * share).abs().max()), 0.2 * share * 0.03, share)
+
+    LEFT, RIGHT = (0.0, 0.5, -0.5, 0.25, -1.0), (0.125, -0.25, 0.75, 0.0, 0.5)     # exact in 16 bits and up
+
+    def wav(self, kind, bits, frames, channels=2, rate=44100, extra=b""):
+        fmt = struct.pack("<HHIIHH", kind, channels, rate, rate * channels * bits // 8, channels * bits // 8, bits)
+        body = b"WAVE" + extra + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(frames)) + frames
+        return b"RIFF" + struct.pack("<I", len(body)) + body
+
+    def packed(self, bits, values):
+        if bits == 32:
+            return struct.pack("<%df" % len(values), *values)
+        full = 1 << (bits - 1)
+        return b"".join(int(max(-full, min(full - 1, v * full))).to_bytes(bits // 8, "little", signed=True) for v in values)
+
+    # The break: a sound file read at the wrong size, the wrong level, or with its left and right swapped.
+    def test_it_reads_the_files_aura_sends(self):
+        m = scnet_module()
+        both = [v for pair in zip(self.LEFT, self.RIGHT) for v in pair]
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "input")
+            for kind, bits, extra in ((1, 16, b""), (1, 24, b""), (3, 32, b""), (1, 24, b"LIST" + struct.pack("<I", 3) + b"abc\0")):
+                with open(p, "wb") as f:
+                    f.write(self.wav(kind, bits, self.packed(bits, both), extra=extra))
+                song, rate = m.read_wav(p)
+                self.assertEqual((rate, song[0].tolist(), song[1].tolist()), (44100, list(self.LEFT), list(self.RIGHT)), (bits, extra))
+            with open(p, "wb") as f:
+                f.write(self.wav(1, 16, self.packed(16, self.LEFT), channels=1))
+            song, _ = m.read_wav(p)
+            self.assertEqual((song[0].tolist(), song[1].tolist()), (list(self.LEFT), list(self.LEFT)))
+
+    # The break: a part written with the wrong rate, the wrong length, or its left and right swapped.
+    def test_it_writes_files_aura_reads(self):
+        import torch
+        m = scnet_module()
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "drums.wav")
+            m.write_wav(p, torch.tensor([self.LEFT, self.RIGHT]), 44100)
+            with open(p, "rb") as f:
+                raw = f.read()
+        self.assertEqual((raw[:4], raw[8:16], struct.unpack("<I", raw[4:8])[0]), (b"RIFF", b"WAVEfmt ", len(raw) - 8))
+        self.assertEqual(struct.unpack("<IHHIIHH", raw[16:36]), (16, 3, 2, 44100, 352800, 8, 32))
+        self.assertEqual((raw[36:40], struct.unpack("<I", raw[40:44])[0], len(raw)), (b"data", 40, 84))
+        self.assertEqual(struct.unpack("<10f", raw[44:]), tuple(v for pair in zip(self.LEFT, self.RIGHT) for v in pair))
+
+    # The break: a half-finished download, a stray file, or one of two models picked without a word.
+    def test_it_knows_whether_the_model_file_is_there(self):
+        m = scnet_module()
+        with tempfile.TemporaryDirectory() as d:
+            put = lambda name: open(os.path.join(d, name), "w").close()
+            self.assertEqual(m.find_model(os.path.join(d, "nowhere")), (None, "The model file is not here yet."))
+            put("notes.txt"), put(".DS_Store"), put("checkpoint.th.crdownload")
+            self.assertEqual(m.find_model(d), (None, "The model file is not here yet."))
+            put("SCNet-large.th")
+            self.assertEqual(m.find_model(d), (os.path.join(d, "SCNet-large.th"), None))
+            put("another.CKPT")
+            self.assertEqual(m.find_model(d), (None, "There are 2 model files in the folder. Keep only SCNet-large."))
+
+    def small(self):
+        """A stand-in for the network, small enough to save in a test."""
+        import torch
+        return torch.nn.Linear(3, 2)
+
+    def refusal(self, m, path):
+        with self.assertRaises(m.Plain) as c:
+            m.load(path, self.small)
+        self.assertNotIn("/", c.exception.plain)
+        return c.exception.plain
+
+    # The break: a "model" that is really a program, run by the act of opening it.
+    def test_a_model_file_cannot_run_anything(self):
+        import torch
+        m = scnet_module()
+        with tempfile.TemporaryDirectory() as d:
+            marker, path = os.path.join(d, "it-ran"), os.path.join(d, "SCNet-large.th")
+
+            class Program:
+                def __reduce__(self):
+                    return os.system, ("touch '%s'" % marker,)
+
+            torch.save({"best_state": Program()}, path)
+            self.assertEqual(self.refusal(m, path), "That file is not a model Aura can open safely, so it was left alone.")
+            self.assertFalse(os.path.exists(marker), "the file ran its program")
+
+    # The break: another model's file taken for this one, and a library's long error where a sentence should be.
+    def test_the_wrong_model_file_is_named_as_that(self):
+        import torch
+        m = scnet_module()
+        wrong = "That is not the SCNet-large model file. Check that it came from the SCNet-large link."
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "SCNet.th")
+            for saved in ({"best_state": torch.nn.Linear(4, 2).state_dict()}, {"weights": 1}, [1, 2], {"best_state": 5}):
+                torch.save(saved, path)
+                self.assertEqual(self.refusal(m, path), wrong, saved)
+            right = self.small()
+            for i, saved in enumerate((right.state_dict(), {"module." + k: v for k, v in right.state_dict().items()})):
+                own = os.path.join(d, str(i))                               # each its own folder: one model is remembered
+                os.mkdir(own)
+                torch.save({"best_state": saved, "epoch": 3}, os.path.join(own, "SCNet.th"))
+                net = m.load(os.path.join(own, "SCNet.th"), self.small)
+                self.assertTrue(all(torch.equal(a, b) for a, b in zip(net.parameters(), right.parameters())))
+
+    # The break: a model file swapped after the first use, and used without a word.
+    def test_a_model_file_that_changed_is_refused(self):
+        import hashlib
+        import torch
+        m = scnet_module()
+        with tempfile.TemporaryDirectory() as d:
+            path, record = os.path.join(d, "SCNet-large.th"), os.path.join(d, "known.json")
+            torch.save([1], path)
+            self.refusal(m, path)
+            self.assertFalse(os.path.exists(record), "a file that was refused was written down as the known one")
+            torch.save({"best_state": self.small().state_dict()}, path)
+            m.load(path, self.small)
+            with open(path, "rb") as f:
+                first = hashlib.sha256(f.read()).hexdigest()
+            with open(record) as f:
+                known = json.load(f)
+            self.assertEqual((known["file"], known["sha256"]), ("SCNet-large.th", first))
+            m.load(path, self.small)                                        # the same file again: no complaint
+            torch.save({"best_state": self.small().state_dict(), "epoch": 1}, path)
+            self.assertEqual(self.refusal(m, path), "The model file has changed since it was first used. If you replaced it "
+                             "yourself, delete known.json beside it and try again.")
+
+    # The break: a control offered that then fails, because the engine said yes without PyTorch or without the model.
+    def test_it_says_what_is_missing(self):
+        m = scnet_module()
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual((m.missing(d), m.available(d)), ("The model file is not here yet.", False))
+            open(os.path.join(d, "SCNet-large.th"), "w").close()
+            self.assertEqual((m.missing(d), m.available(d)), (None, True))
+            r = subprocess.run(["/usr/bin/python3", "-I", "-c", "import importlib.util as u,sys\n"
+                                "s=u.spec_from_file_location('m',sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)\n"
+                                "print(m.missing(sys.argv[2]))", SCNET, d], capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.stdout.strip(), "PyTorch is not set up for the splitter on this Mac.", r.stderr)
 
 
 if __name__ == "__main__":
