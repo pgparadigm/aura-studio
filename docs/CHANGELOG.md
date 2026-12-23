@@ -1,8 +1,23 @@
 # Changelog — Aura Studio `/rc/`
 
-The `/rc/` build only (`https://pgparadigm.github.io/aura-studio/rc/`). The root build stays 13.6.0-rc.3. Every
+The `/rc/` build (`https://pgparadigm.github.io/aura-studio/rc/`). Since 2026-12-23 the main address opens it too. Every
 release here passed the full regression in Chromium and WebKit from a frozen copy, with the export and saved state
 matching f304607. Plan: `docs/superpowers/plans/2026-10-25-aura-north-star.md`.
+
+## 2026-12-23: the main address opens the app at `/rc/` (no change to `rc/`)
+
+Philip was still on `https://pgparadigm.github.io/aura-studio/`, which served 13.6.0-rc.3 from September: none of the fixes
+since, and the same saved song as `/rc/`. A few seconds on it dropped the made beat and the energy shape from that song.
+His word on the plan, 2026-12-23: "execute".
+
+- The main address is now a small page that goes to `rc/`. It keeps what follows the address, so a share link made on the
+  old build opens its song; Back returns to the page before; it works with JavaScript off and from a downloaded copy.
+- `app.js` at the main address only moves on to `rc/`. A browser that kept the old page in its cache asks for that file, and
+  leaves the old build before it can touch the saved song.
+- The old build is commit `1630b4c`. `styles.css` and `knowledge/` beside the page are left from it; nothing loads them.
+- **Tests:** `qa/release/mainaddress.cjs` (share link, Back, no JavaScript, cached old page, opened from the disk) and
+  `qa/release/liveseen.cjs`, which now expects the app at both addresses. Each failed first in both engines, except Back,
+  which passed from the start and fails, in both, on a page that forwards after it has loaded.
 
 ## 13.9.0-rc.19: "Start with a feeling" lands on the vibes, on the phone and the laptop
 

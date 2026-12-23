@@ -1,7 +1,8 @@
 # Releasing a /rc/ build
 
-The procedure every `/rc/` release follows. The root build (`index.html`, `app.js`, `styles.css` at the repository
-root, 13.6.0-rc.3) is never touched. Each tool prints what it examined and exits non-zero on anything unexpected.
+The procedure every `/rc/` release follows. The main address (`index.html` and `app.js` at the repository root) holds no
+app of its own since 2026-12-23: it sends the browser to `rc/`, so a release never touches it. Each tool prints what it
+examined and exits non-zero on anything unexpected.
 
 1. **Baseline, once per machine:** the f304607 build, outside any temporary folder:
    `mkdir -p ~/.local/share/aura-qa/base-f304607 && git archive f304607 rc | tar -x -C ~/.local/share/aura-qa/base-f304607`
@@ -13,7 +14,7 @@ root, 13.6.0-rc.3) is never touched. Each tool prints what it examined and exits
    WebKit (no synthetic microphone). `e2ExportGraph`, `e1Saved` and `e2ExportJitter` must pass.
 4. **Version:** `qa/release/bump.py OLD NEW --check`, then without `--check`; commit; `git push origin HEAD:main`.
 5. **Live files:** `qa/release/livehash.sh <commit> <dir>` until every `rc/` file is identical (Pages takes ~30 s).
-6. **Live load:** `node qa/release/liveseen.cjs <new rc version> 13.6.0-rc.3`.
+6. **Live load:** `node qa/release/liveseen.cjs <new rc version>`, and `node qa/release/mainaddress.cjs`.
 7. **Live tests:** `node qa/run.cjs --base https://pgparadigm.github.io/aura-studio --jobs <suite> --only <stage>`;
    audio on the live bytes: `node qa/run.cjs --rc-root <dir from step 5> --base-root ~/.local/share/aura-qa/base-f304607 --jobs e --only e2ExportJitter`.
 8. **Record:** a `docs/CHANGELOG.md` entry, and the handoff entry in the project's system record (kept outside this
