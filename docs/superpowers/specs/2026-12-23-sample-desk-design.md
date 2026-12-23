@@ -116,6 +116,7 @@ offered, and the desk says why.
 - `Artist - Title (Part) | Vibe Vibe | BPM BPM`. Artist, title and vibe are asked for when unknown. A producer is never added.
 - Several files go into one `.zip`, because Chrome changes `|` to `_` in a download's own name.
 - When a time was asked for, files keep the full length by default, silent outside it, so they line up. A switch cuts to the section.
+  The Full Instrumental, alone or in a mix, has the original song outside it instead, unless he switches that off (Philip, 2026-12-23).
   Listening starts at that time and stops where it ends.
 - A finished loop can be saved on its own, exactly its bars long.
 

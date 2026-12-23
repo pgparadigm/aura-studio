@@ -665,6 +665,11 @@
     let playing=null, where=0, original=false; const solo=new Set(), muted=new Set();
     const levels=()=>{ const g={}, on=original?null:solo.size?[...solo]:picked.filter(p=>!muted.has(p)); if(!on) g.song=1; else for(const p of on) for(const k in made()[p]) g[k]=(g[k]||0)+made()[p][k]; return g; };
     const spot=()=>playing?Math.min(song.dur,playing.from+playing.ctx.currentTime-playing.t0):where;
+    // The instrumental of a stretch, with the song itself around it: what is heard changes over where the stretch begins and ends, as in the file.
+    const EDGE=.003, heardWith=()=>original?[]:solo.size?[...solo]:picked.filter(p=>!muted.has(p)), around=()=>heardWith().includes('instrumental')&&keepsSong()?asked():null;
+    function steer(p,g,at,soft){ const r=around(), out=r?{song:1}:g, now=!r||at>=r.from&&at<r.to?g:out, when=t=>p.t0+t-p.from;
+      for(const k in p.gains){ const v=p.gains[k].gain, a=out[k]||0, b=g[k]||0, start=now[k]||0; if(soft){ v.cancelScheduledValues(p.ctx.currentTime); v.setTargetAtTime(start,p.ctx.currentTime,.006); } else v.value=start;
+        if(!r||a===b) continue; if(at<r.from){ v.setValueAtTime(a,when(r.from)); v.linearRampToValueAtTime(b,when(r.from+EDGE)); } if(at<r.to-EDGE){ v.setValueAtTime(b,when(r.to-EDGE)); v.linearRampToValueAtTime(a,when(r.to)); } } }
     function buffer(ctx,ch){ const b=ctx.createBuffer(ch.length,ch[0].length,song.sr); ch.forEach((x,i)=>b.copyToChannel(x,i)); return b; }
     function play(from,only){
       halt(); quiet(); api.hush(); const ctx=api.ctx(), t0=ctx.currentTime+.03, g=levels(), out=ctx.createGain(), gains={}; out.connect(ctx.destination); if(from>=song.dur-.05) from=0; if(only){ for(const k in g) delete g[k]; g[only.of]=1; }
@@ -672,9 +677,9 @@
       const r=only?null:asked(), within=r&&from>=r.from-.05&&from<r.to-.05?r:null, end=only?only.to:within?within.to:0;
       const srcs=Object.keys(bank).map(k=>{ const s=ctx.createBufferSource(), v=gains[k]=ctx.createGain(); s.buffer=k==='song'?song.buf:heardAs(k,ctx); v.gain.value=g[k]||0; s.connect(v); v.connect(out); s.start(t0,from); return s; });
       if(end) for(const s of srcs) s.stop(t0+end-from);
-      playing={ctx,t0,from,srcs,gains,out,only}; srcs[0].onended=()=>{ if(playing&&playing.srcs===srcs){ halt(); if(!only) where=within?within.from:0; drawTime(); } }; drawTime(); tick(); }
+      playing={ctx,t0,from,srcs,gains,out,only}; if(!only) steer(playing,g,from); srcs[0].onended=()=>{ if(playing&&playing.srcs===srcs){ halt(); if(!only) where=within?within.from:0; drawTime(); } }; drawTime(); tick(); }
     function halt(){ if(!playing) return; where=spot(); const p=playing; playing=null; p.srcs[0].onended=null; for(const s of p.srcs) try{ s.stop(); }catch(e){} p.out.disconnect(); drawTime(); }
-    function relevel(){ if(!playing||playing.only) return; const g=levels(); for(const k in playing.gains) playing.gains[k].gain.setTargetAtTime(g[k]||0,playing.ctx.currentTime,.006); }
+    function relevel(){ if(playing&&!playing.only) steer(playing,levels(),spot(),true); }
     const bufs={}; function heardAs(k,ctx){ if(!bufs[k]||bufs[k].of!==bank[k]) bufs[k]={of:bank[k],b:buffer(ctx,bank[k])}; return bufs[k].b; }
     const playBtn=button('dkPlay','Play',()=>playing?halt():play(where),'primary'), slide=el('input',{type:'range',id:'dkAt',min:'0',step:'0.01',value:'0','aria-label':'Where in the song',on:{change:()=>{ if(playing) play(+slide.value); else where=+slide.value; drawTime(); }}}), time=el('span',{id:'dkTime',class:'dksoft'});
     const ab=['parts','original'].map(k=>el('button',{type:'button',class:'createopt',data:{ab:k},on:{click:()=>{ original=k==='original'; relevel(); drawTime(); }}},k==='parts'?'What I picked':'The original'));
@@ -705,31 +710,35 @@
     const field=(id,label,key,hint)=>{ const i=el('input',{id,type:'text',autocomplete:'off',spellcheck:'false',placeholder:hint||'',on:{input:()=>{ song[key]=i.value; drawName(); }}}); i.fill=()=>{ i.value=song[key]||''; }; i.box=el('label',{class:'dkfield'},label,i); return i; };
     const fields=[field('dkArtist','Artist','artist'),field('dkTitleIn','Title','title'),field('dkVibe','Vibe','vibe','like dark moody')], NEEDS={artist:'the artist',title:'the title',vibe:'a vibe',bpm:'the tempo'};
     const pick=(id,label,opts)=>{ const s=el('select',{id,'aria-label':label,on:{change:()=>drawName()}},opts.map(([v,t])=>el('option',{value:v},t))); return s; }, fmt=pick('dkFmt','File type',[['wav','WAV, 24-bit'],...(api.mp3?[['mp3','MP3, 320 kbps']]:[])]), how2=pick('dkEach','Files',[['each','Each part its own file'],['mix','Mixed into one file']]);
-    const cutBox=el('input',{type:'checkbox',id:'dkCut'}), cutLine=el('label',{id:'dkCutLine',hidden:true},cutBox,' Cut to the part I asked for'), nameLine=el('p',{class:'dkheard',id:'dkName'}), savedLine=el('p',{class:'refhint',id:'dkSaved',role:'status','aria-live':'polite'}), saveBtn=button('dkSave','Save',()=>makes(save()),'primary');
-    const saving=step('dkOut',el('h3',{class:'dkq'},'Save it'),el('div',{class:'dkfacts'},fields.map(f=>f.box)),el('div',{class:'dkrow'},fmt,how2,cutLine),nameLine,el('div',{class:'dkrow'},saveBtn),savedLine);
+    // Outside the stretch he named there is nothing to take out, so the instrumental keeps the song there as it is, unless he wants silence.
+    const aroundBox=el('input',{type:'checkbox',id:'dkAround',checked:true,on:{change:()=>drawName()}}), aroundLine=el('label',{id:'dkAroundLine',hidden:true},aroundBox,' Keep the original song outside it'),
+      canKeep=()=>!!asked()&&!!bank.song&&!cutBox.checked&&picked.includes('instrumental'), keepsSong=()=>canKeep()&&aroundBox.checked;
+    const cutBox=el('input',{type:'checkbox',id:'dkCut',on:{change:()=>drawName()}}), cutLine=el('label',{id:'dkCutLine',hidden:true},cutBox,' Cut to the part I asked for'), nameLine=el('p',{class:'dkheard',id:'dkName'}), savedLine=el('p',{class:'refhint',id:'dkSaved',role:'status','aria-live':'polite'}), saveBtn=button('dkSave','Save',()=>makes(save()),'primary');
+    const saving=step('dkOut',el('h3',{class:'dkq'},'Save it'),el('div',{class:'dkfacts'},fields.map(f=>f.box)),el('div',{class:'dkrow'},fmt,how2,cutLine,aroundLine),nameLine,el('div',{class:'dkrow'},saveBtn),savedLine);
     const listed=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
     // The files he would get now: what is in each, and its name.
     function files(){ const order=Object.keys(made()).filter(p=>picked.includes(p)), of=part=>fileName({artist:song.artist,title:song.title,vibe:song.vibe||'',bpm:song.g.bpm,part,ext:fmt.value}); return how2.value==='mix'&&order.length>1?[{parts:order,name:of(listed(order.map(partName)))}]:order.map(p=>({parts:[p],name:of(partName(p))})); }
     function drawOut(){ for(const f of fields) f.fill(); savedLine.textContent=''; drawName(); show(saving,true); }
-    function drawName(){ keepSoon(); show(cutLine,!!asked()); const f=files(), need=nameNeeds({artist:song.artist,title:song.title,vibe:song.vibe||'',bpm:song.g.bpm}); nameLine.textContent=!f.length?'Tick at least one part above.':need.length?'The name still needs '+listed(need.map(k=>NEEDS[k]))+'.':f.length>1?f.length+' files in one zip: '+f.map(x=>x.name).join(', '):f[0].name; return {f,need}; }
+    function drawName(){ keepSoon(); show(cutLine,!!asked()); show(aroundLine,canKeep()); relevel(); const f=files(), need=nameNeeds({artist:song.artist,title:song.title,vibe:song.vibe||'',bpm:song.g.bpm}); nameLine.textContent=!f.length?'Tick at least one part above.':need.length?'The name still needs '+listed(need.map(k=>NEEDS[k]))+'.':f.length>1?f.length+' files in one zip: '+f.map(x=>x.name).join(', '):f[0].name; return {f,need}; }
     // `now` is what the parts are made of. Whoever takes a while takes it once, when he presses: what he changes during it counts for the next one.
     const asIs=()=>({bank:{...bank},made:made(),n:song.n,sr:song.sr});
-    function render(parts,r,now=asIs()){
+    function render(parts,r,now=asIs(),song=null){
       const {n,sr}=now, a=r?Math.round(r.from*sr):0, b=r?Math.min(n,Math.round(r.to*sr)):n, out=[new Float32Array(n),new Float32Array(n)], g={}; for(const p of parts) for(const k in now.made[p]) g[k]=(g[k]||0)+now.made[p][k];
       for(const k in g) if(g[k]) for(const c of [0,1]){ const s=now.bank[k][c], o=out[c], v=g[k]; for(let i=a;i<b;i++) o[i]+=v*s[i]; }
-      if(r){ const f=Math.min(Math.round(.003*sr),(b-a)>>1); for(const o of out) for(let i=0;i<f;i++){ o[a+i]*=i/f; o[b-1-i]*=i/f; } } return out; }
+      if(r){ const f=Math.min(Math.round(EDGE*sr),(b-a)>>1); for(const o of out) for(let i=0;i<f;i++){ o[a+i]*=i/f; o[b-1-i]*=i/f; }
+        if(song) out.forEach((o,c)=>{ const s=song[c]; for(let i=0;i<a;i++) o[i]=s[i]; for(let i=b;i<n;i++) o[i]=s[i]; for(let i=0;i<f;i++){ o[a+i]+=s[a+i]*(1-i/f); o[b-1-i]+=s[b-1-i]*(1-i/f); } }); } return out; }
     const blobOf=async (ch,sr,ext)=>{ const b={numberOfChannels:2,sampleRate:sr,length:ch[0].length,getChannelData:c=>ch[c]}; return ext==='mp3'?api.mp3(b):new Blob([api.wav24(b)],{type:'audio/wav'}); };
     const stillNeeds=(need,say)=>{ say.textContent='Aura never guesses a name. Fill in '+listed(need.map(k=>NEEDS[k]))+' and press Save again.'; const i=fields[['artist','title','vibe'].indexOf(need[0])]; if(i) i.focus(); };
     async function save(){
       const {f,need}=drawName(); if(!f.length) return; if(gone()){ savedLine.textContent=gone()+' Say again which part you want, press \u201cSplit it\u201d, and then Save.'; return; } if(need.length) return stillNeeds(need,savedLine);
-      const r=asked(), cut=r&&cutBox.checked, now=asIs(), sr=now.sr, ext=fmt.value, zip=f.length>1?fileName({artist:song.artist,title:song.title,vibe:song.vibe,bpm:song.g.bpm,part:'Parts',ext:'zip'}):''; saveBtn.disabled=true; savedLine.textContent='Writing\u2026'; await paint();
-      try{ let peak=0; for(const x of f) for(const o of render(x.parts,r,now)) for(let i=0;i<o.length;i++){ const v=Math.abs(o[i]); if(v>peak) peak=v; }
+      const r=asked(), cut=r&&cutBox.checked, now=asIs(), song0=keepsSong()?now.bank.song:null, make=x=>render(x.parts,r,now,x.parts.includes('instrumental')?song0:null), sr=now.sr, ext=fmt.value, zip=f.length>1?fileName({artist:song.artist,title:song.title,vibe:song.vibe,bpm:song.g.bpm,part:'Parts',ext:'zip'}):''; saveBtn.disabled=true; savedLine.textContent='Writing\u2026'; await paint();
+      try{ let peak=0; for(const x of f) for(const o of make(x)) for(let i=0;i<o.length;i++){ const v=Math.abs(o[i]); if(v>peak) peak=v; }
         // A part can be louder than the song it was in. All files are then turned down by the same amount, so they still fit together.
         const down=peak>.999?.999/peak:1, done=[];
-        for(const x of f){ await paint(); let ch=render(x.parts,r,now); if(down<1) for(const o of ch) for(let i=0;i<o.length;i++) o[i]*=down; if(cut) ch=ch.map(o=>o.slice(Math.round(r.from*sr),Math.round(r.to*sr)));
+        for(const x of f){ await paint(); let ch=make(x); if(down<1) for(const o of ch) for(let i=0;i<o.length;i++) o[i]*=down; if(cut) ch=ch.map(o=>o.slice(Math.round(r.from*sr),Math.round(r.to*sr)));
           done.push({name:x.name,blob:await blobOf(ch,sr,ext)}); }
         api.download(zip||done[0].name,zip?await api.zip(done):done[0].blob);
-        savedLine.textContent='In your downloads: '+(zip||done[0].name)+(down<1?'. Turned down '+(-20*Math.log10(down)).toFixed(1)+' dB so that nothing clips.':''); }
+        savedLine.textContent='In your downloads: '+(zip||done[0].name)+(down<.995?'. Turned down '+(-20*Math.log10(down)).toFixed(1)+' dB so that nothing clips.':''); }
       catch(e){ console.error(e); savedLine.textContent='Aura could not write that file. Nothing was saved.'; }
       finally{ saveBtn.disabled=false; } }
 

@@ -4201,8 +4201,8 @@ body.beginner .xport.bar7 #play{width:auto; gap:6px}
 .dkfield{flex:1 1 180px; display:flex; flex-direction:column; gap:6px; font:600 13px/18px var(--font-ui); color:var(--ink-far)}
 .dkfield input{width:100%}
 #dkOut .dkfacts{align-items:stretch; gap:var(--space-3)}
-#dkCutLine{display:inline-flex; align-items:center; gap:10px; min-height:44px; font:400 14px/20px var(--font-ui); color:var(--ink-near)}
-#dkCutLine[hidden]{display:none}
+#dkCutLine,#dkAroundLine{display:inline-flex; align-items:center; gap:10px; min-height:44px; font:400 14px/20px var(--font-ui); color:var(--ink-near)}
+#dkCutLine[hidden],#dkAroundLine[hidden]{display:none}
 .dkcard .dkstep #dkName{font:500 13px/19px var(--font-ui); color:var(--ink-near); overflow-wrap:anywhere}
 @media (max-width:767px){
   .dkcard input[type=text], .dkcard input[type=number], .dkcard textarea, .dkcard select{font-size:16px}

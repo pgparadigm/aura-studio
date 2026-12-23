@@ -23,6 +23,9 @@ Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in pla
 - **Listen, then flip.** Solo, mute and the original at the same moment of the song. Then bars, chops, order, rests, reverse, pitch and
   speed, or one of three ideas made from that song. A loop goes into the song muted, onto the pads, or into a file.
 - **Save.** Only what is ticked, 24-bit WAV or MP3, `Artist - Title (Part) | Vibe Vibe | BPM BPM`. Unknown names are asked for.
+- **The instrumental of a stretch keeps the song around it** (Philip, 2026-12-23, after a test on real songs reported beat sounds removed where nobody
+  sings). "The instrumental from 1:02 to 3:50" takes the voice out there and leaves the original everywhere else, in the file and in Play. A
+  switch gives silence instead, as every other part does. A beat sound taken for a voice inside the stretch is still removed.
 - **Whose it is.** Every recording is Mine, Licensed or Demo Only, and Demo Only until he says otherwise. The tag follows it into Rights &
   Sources. A Demo Only sample in the track blocks the rights confirmation, and every export asks first.
 - **The song file** goes to version 7 only when a loop is in it. A song without one is written character for character as rc.19 writes it.
