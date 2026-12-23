@@ -96,3 +96,42 @@ test('the question to YouTube holds the video id and nothing else from the link'
   assert.equal(P.oembedUrl(c.id), 'https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ');
   for (const bad of ['', undefined, 'short', 'dQw4w9WgXcQ&x=1', '../../../../x']) assert.equal(P.oembedUrl(bad), '');
 });
+
+// ---------- names ----------
+// The break: "(Official Video)" or a producer's name ending up in the file's name, or the uploader taken for the artist.
+test('a title is read into artist and song, and what is not known is left empty', () => {
+  const T = (t, ch) => { const r = P.parseTitle(t, ch); return r.artist + ' / ' + r.title; };
+  for (const t of ['Some Artist - Midnight Train (Official Music Video)', 'Some Artist \u2013 Midnight Train [Official Audio]', 'Some Artist \u2014 Midnight Train | Official Video', 'Some Artist - Midnight Train (Lyrics) HD',
+    'Some Artist - Midnight Train (prod. Somebody Else)', 'Some Artist - Midnight Train [Prod by Somebody Else] (Visualizer)', 'Some Artist - Midnight Train - Remastered 2011', 'Some Artist - Midnight Train (2011 Remaster)',
+    'Some Artist "Midnight Train" Official Video', 'Some Artist \u201cMidnight Train\u201d (Official Lyric Video)', '  Some Artist  -  Midnight Train  '])
+    assert.deepEqual([t, T(t)], [t, 'Some Artist / Midnight Train']);
+  assert.equal(T('Midnight Train', 'Some Artist - Topic'), 'Some Artist / Midnight Train');
+  assert.equal(T('Midnight Train', 'Random Uploads 4U'), ' / Midnight Train');
+  for (const keep of ['Midnight Train (feat. Guest)', 'Midnight Train (Remix)', 'Midnight Train (Live)', 'Midnight Train (Slowed)', 'Mid-Night Train'])
+    assert.equal(T('Some-Artist - ' + keep + ' (Official Video)'), 'Some-Artist / ' + keep);
+  assert.equal(T(''), ' / ');
+});
+
+// The break: a track number or underscores in the name of his export, or a song called 7 Rings losing its 7.
+test('a file name is read the same way, without its number and its ending', () => {
+  const F = n => { const r = P.parseFile(n); return r.artist + ' / ' + r.title; };
+  const want = { 'Some Artist - Midnight Train.mp3': 'Some Artist / Midnight Train', '01 - Some Artist - Midnight Train.wav': 'Some Artist / Midnight Train', '01. Midnight Train.m4a': ' / Midnight Train',
+    '07 Midnight Train.flac': ' / Midnight Train', '1-07 Midnight Train.m4a': ' / Midnight Train', 'some_artist-midnight_train.mp3': 'some artist / midnight train', 'Some_Artist_-_Midnight_Train_(Official_Audio).mp3': 'Some Artist / Midnight Train',
+    '7 Rings.mp3': ' / 7 Rings', '1999.mp3': ' / 1999', 'Mid-Night Train.mp3': ' / Mid-Night Train', 'Some Artist - Midnight Train (Instrumental).wav': 'Some Artist / Midnight Train (Instrumental)', 'beat.final.v2.wav': ' / beat.final.v2' };
+  for (const n in want) assert.deepEqual([n, F(n)], [n, want[n]]);
+});
+
+// ---------- his music folder ----------
+const F = (...names) => names.map(n => ({ name: n.split('/').pop(), path: n }));
+const top = (q, files, n) => P.matchSongs(q, files, n).map(m => m.file.path);
+// The break: a different song offered first, or three guesses shown when nothing in the folder is the song.
+test('the best three matches come first, and a folder without the song gives none', () => {
+  const files = F('Some Artist - Midnight Train.mp3', 'Some Artist - Midnight Train (Live).mp3', 'Another Band - Midnight Train.wav', 'Some Artist - Morning Bus.mp3', 'Train Sounds/midnight.wav',
+    'Some Artist/01 Midnight Trian.flac', 'notes about Midnight Train.txt', 'cover.jpg', 'Some Artist - Midnight Train.mp3.download');
+  assert.deepEqual(top({ artist: 'Some Artist', title: 'Midnight Train' }, files), ['Some Artist - Midnight Train.mp3', 'Some Artist/01 Midnight Trian.flac', 'Some Artist - Midnight Train (Live).mp3']);
+  assert.deepEqual(top({ artist: 'Some Artist', title: 'Midnight Train (Live)' }, files)[0], 'Some Artist - Midnight Train (Live).mp3');
+  assert.deepEqual(top({ artist: '', title: 'some artist midnight train' }, files)[0], 'Some Artist - Midnight Train.mp3');
+  assert.deepEqual(top({ artist: 'Some Artist', title: 'Winter Coat' }, files), []);
+  assert.deepEqual(top({ artist: '', title: '' }, files), []);
+  assert.deepEqual(top({ artist: 'Some Artist', title: 'Midnight Train' }, []), []);
+});
