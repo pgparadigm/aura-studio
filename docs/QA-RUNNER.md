@@ -49,6 +49,26 @@ An older build for comparison: `git archive f304607 rc | tar -x -C <dir>`.
   a pass. Only `e7ExportLatency` does this: when Chromium reports its output latency before the check can read
   it, the natural race it measures did not happen. `e7ExportLatencyHeld` covers that case in both engines.
 
+## "Sample a song" has tests of its own (`qa/desk/`, 2026-12-23)
+
+They need a splitter behind the page, so they run beside this runner, not in it. All of them use songs made for testing (`song.cjs`),
+whose beats, bars, parts and ad-libs are known exactly.
+
+```bash
+node --test qa/desk/*.test.cjs                                            # the rules, the sound tools, the network rule (no browser)
+~/.local/share/aura-engine/venv/bin/python qa/desk/engine_test.py         # the engine, started as its own program
+node qa/desk/browser.cjs --engines chromium,webkit,brave                  # the desk on a real page, with the real engine behind it
+```
+
+- `browser.cjs` gives every test its own engine, port and folder, and a stand-in splitter that hands back the made song's true parts
+  (`truth/`), so an exported part can be held against the right answer sample by sample. `--only <words>` runs the tests whose names
+  hold those words. Two run at a time per browser.
+- It listens to what leaves the page's loudspeaker and says how much of each part is in it. The press, the wait and the reading are one
+  visit to the page, timed by the sound's own clock, so a busy Mac does not change the answer.
+- `brave` is the installed Brave with an empty throwaway profile, never the singer's own.
+- Every step of the desk is measured by `dashboard-l.qa.js` here too, at four window sizes.
+- What none of them can show: the real model's sound, and anything a person has to hear.
+
 ## Installing Playwright here (done 2026-09-25, audited)
 
 Playwright is not a project dependency. Only `playwright-core` is installed, from an audited tarball, into

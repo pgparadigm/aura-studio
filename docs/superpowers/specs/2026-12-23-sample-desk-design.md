@@ -36,7 +36,9 @@ One button, "Sample a song", opens the desk. Five steps, top to bottom, each app
 - **The model runs in its own process** (`aura-engine/worker.py`). Cancel stops that process and erases the job. A model that ignores
   cancel therefore cannot keep running, and its memory goes back to the Mac as soon as a split ends.
 - Messages sent to the page never contain a folder path.
-- A finished job lives until Aura has its parts: the desk deletes it at once. If the page goes away, 15 idle minutes erase it.
+- A finished job lives until Aura has its parts: the desk deletes it at once. If the page goes away it asks for the job to be erased
+  as it closes; if that message is lost (Safari does lose it when a tab is closed outright), 3 minutes without a question erase it.
+- Nothing is written into Aura's own folder.
 - Started by hand with one double-click file. Never a login item.
 
 ### The SCNet backend
@@ -48,7 +50,8 @@ One button, "Sample a song", opens the desk. Five steps, top to bottom, each app
 - Works as the author's own script does: level-matched on the way in and out, pieces overlapped by half, triangular blend.
   Pieces are 11 seconds, the length this Mac was timed on.
 - Uses the M1's graphics chip, and the processor when that is not there.
-- Output has the same number of samples and the same start as the input.
+- The network works at 44.1 kHz. A song at another rate is brought there inside the engine and each part is taken back.
+- Output has the same rate, the same number of samples and the same start as the input.
 
 ## Step 1: bring in a song
 
@@ -60,8 +63,9 @@ One button, "Sample a song", opens the desk. Five steps, top to bottom, each app
 | A YouTube link | The title from YouTube's oEmbed address, then his music folder | The oEmbed address, with the video's id only |
 | Spotify, Apple Music, SoundCloud, Tidal, Deezer, others | The name, when it is written in the link itself; otherwise he types it. Then his music folder | Nothing |
 
-- **Music folder:** Chrome remembers it; Safari asks on every visit. Only names are read until he confirms a match. Nothing in the
-  folder is ever written, renamed or moved, and the desk has no code that could.
+- **Music folder:** he shows it once per visit, in every browser. (Changed while building: Brave, the browser he uses, and Safari have no
+  way to remember a folder. The one way that all of them have is read-only by nature.) Only names are read until he confirms a match.
+  Nothing in the folder is ever written, renamed or moved, and the desk has no code that could.
 - **Matches:** the best 3, for him to confirm. No match: "drop a file you have the right to use".
 - **Several files** queue up and open one at a time.
 - Neither the link nor YouTube's reply is stored anywhere.
@@ -110,6 +114,8 @@ offered, and the desk says why.
 - `Artist - Title (Part) | Vibe Vibe | BPM BPM`. Artist, title and vibe are asked for when unknown. A producer is never added.
 - Several files go into one `.zip`, because Chrome changes `|` to `_` in a download's own name.
 - When a time was asked for, files keep the full length by default, silent outside it, so they line up. A switch cuts to the section.
+  Listening starts at that time and stops where it ends.
+- A finished loop can be saved on its own, exactly its bars long.
 
 ## Rights
 

@@ -1,30 +1,33 @@
 #!/usr/bin/env python3
-"""Aura engine — optional local companion for heavy audio work.
+"""Aura engine: the optional splitter on this Mac, behind Aura's "Sample a song".
 
 Aura Studio works completely without this. The browser does its own analysis, its own reconstruction,
-and its own vocal balance. This companion exists only for work a browser tab cannot reasonably do, and
+and its own approximate split. This companion exists only for work a browser tab cannot reasonably do, and
 the app must never require it, wait on it, or degrade when it is absent.
 
 WHAT IT IS
-    A loopback-only HTTP service. No account, no cloud, no telemetry, no network egress of any kind.
-    Audio the singer hands it is written to a per-job directory that is erased the moment the job ends,
-    is cancelled, times out, or the process stops.
+    A loopback-only HTTP service. No account, no cloud, no telemetry, and no request to anywhere but this Mac.
+    It also hands out Aura's own page, from a fixed list of files: browsers let a page talk to a program on this
+    Mac only when the page came from this Mac.
+    Audio the singer hands it is written to a per-job directory. That is erased as soon as Aura has the parts, on
+    cancel, after three minutes in which nobody asks about it, when the process stops, and, after a crash, at the
+    next start.
 
 WHAT IT DOES NOT SHIP
-    Model weights. Not one. See MODEL-LICENSES.md: the field's default model has weights its own author
-    excluded from its MIT licence, and no licence-clean model exists for separating a lead vocal from
-    backing vocals at all. A singer who has a model they have the right to use can point the engine at
-    it; otherwise the engine reports `backends: []` and the browser quietly stays on its own path.
+    Model weights. Not one. backends/scnet.py drives SCNet-large, whose author gives its model file under MIT; the
+    singer downloads that file himself. Without it the engine says what is missing, and the page offers its own
+    approximate split. No licence-clean model exists for telling a lead vocal from backing vocals: the page does
+    that part by its own rules, and calls it approximate. See MODEL-LICENSES.md.
 
-    python3 aura-engine/server.py            # 127.0.0.1:8798
-    python3 aura-engine/server.py --port 9001 --root /tmp/aura-jobs
+    Start Sample Desk.command                # a double-click: starts it and opens Aura at 127.0.0.1:8798
+    ~/.local/share/aura-engine/venv/bin/python aura-engine/server.py --open
 
 SECURITY SHAPE
-    * binds 127.0.0.1 only — never 0.0.0.0, so no other device on the network can reach it
+    * binds 127.0.0.1 only, never 0.0.0.0, so no other device on the network can reach it
     * Origin and Host are both validated; a browser page from anywhere else is refused
     * no arbitrary file read: a job only ever touches its own directory, and stem names are matched
       against a fixed set rather than joined into a path
-    * every job directory is erased on finish, cancel, timeout, or shutdown, including on SIGINT
+    * the splitter runs in a process of its own (worker.py), which cancel ends at once
     * uploads are capped, and the whole job root lives under the system temp directory by default
 """
 from __future__ import annotations

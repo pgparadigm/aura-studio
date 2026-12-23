@@ -1,7 +1,8 @@
 # Aura engine — model licence record
 
 **Audited 2026-07-30.** Traced to primary sources on that date: repository `LICENSE` files, model cards,
-maintainer statements, dataset terms, patent records.
+maintainer statements, dataset terms, patent records. **Brought up to date 2026-12-23** for Sample Desk: the SCNet and Demucs rows, the
+section on the splitter Aura now drives, and two lines on patents.
 
 **Aura ships no model weights.** This file exists so that a singer who wants Tier 2 can choose a model
 with the evidence in front of them, and so a future session does not repeat the search.
@@ -37,7 +38,7 @@ Every candidate is traced against four questions:
 | **MSST zoo** — viperx, unwa, Gabox, aufr33, anvuew | MIT (harness only) | **none for any checkpoint** | undisclosed | **Rejected** |
 | **Mel-Band RoFormer** (KimberleyJensen) | **no licence file** | HF badge `mit` only | undisclosed | **Requires legal review** |
 | **BS-RoFormer** | MIT (reimplementation) | **no official weights** | — | **Prototype only** |
-| **SCNet** | MIT | not stated | MUSDB | **Rejected** |
+| **SCNet, SCNet-large** (starrytong) | MIT | **MIT, stated by the author** (issue 35, 2026-07-17) | MUSDB18-HQ | **Chosen for Sample Desk, on this Mac only** (Philip, 2026-12-23). Not shipped. The training-data question stays open, see below |
 | **Bandit-v2** | Apache-2.0 | Zenodo | cinematic corpus | **Requires legal review** — cleanest rights stack found, wrong task |
 | **Karaoke / lead-vs-backing models** (aufr33, becruily, Gabox, anvuew, UVR karaoke, MedleyVox and derivatives) | mixed | **none clean** | MoisesDB (CC BY-NC-SA) or undisclosed | **Rejected** — see below |
 
@@ -46,8 +47,9 @@ Every candidate is traced against four questions:
 > "The model weights are not covered by the MIT license, and are provided only for scientific purposes."
 > — Alexandre Défossez (`adefossez`), `facebookresearch/demucs` issue #327, **2022-05-23**
 
-That is the person who trained Demucs, disclaiming MIT for the weights. No later statement reverses it;
-the repository is archived read-only. Demucs is the default in most open stem-splitters, and this is the
+That is the person who trained Demucs, disclaiming MIT for the weights. In 2026 he tagged them MIT on Hugging Face (11 July), took the
+tag off again (31 August), and since 26 October his own README (`adefossez/demucs`) says that the licence of the weights is not clear
+and that he cannot grant one. The original repository is archived read-only. Demucs is the default in most open stem-splitters, and this is the
 single most common way a product ships something it has no right to ship.
 
 ### Lead versus backing vocals
@@ -57,10 +59,34 @@ both. The only public dataset with lead/backing labels is **MoisesDB, CC BY-NC-S
 *and* ShareAlike — so the gap cannot be closed by training either. This is why Aura's shipped answer is
 DSP, labelled *Approximate*.
 
+### The splitter Aura drives: SCNet-large
+
+The audit of 2026-07-30 rejected SCNet because it found no word from the author about the model files. It had missed one: on 2026-07-17
+the author wrote in `starrytong/SCNet` issue 35 that the released SCNet and SCNet-large files are MIT, to be passed on with attribution.
+Found on 2026-12-23.
+
+1. **Code:** MIT, the author's. Two files are vendored unchanged in `backends/scnet_model/`, with his licence, from commit `5d95bf9`.
+2. **Weights:** published by the same author, who says MIT, in writing, in that issue.
+3. **Training data:** MUSDB18-HQ, 150 songs released for research. What that means for a commercial release is the unsettled question
+   below, and the author's MIT does not settle it.
+4. **Redistribution and commercial use:** MIT allows both, for what is the author's to give.
+
+Compared before Philip chose. Average of the four parts, and the voice alone, in dB, higher is better, all on one test set (MVSEP
+Multisong), as listed in `ZFTurbo/Music-Source-Separation-Training`, `docs/pretrained_models.md`:
+
+| | Average | Voice | Weights |
+|---|---|---|---|
+| SCNet-large, by its author | 9.28 | 9.05 | MIT, stated |
+| HTDemucs | 9.16 | 8.24 | excluded, then "not clear" |
+| BS-RoFormer, four parts | 9.38 | 9.19 | none stated |
+
+Those figures are that list's, not measured here. Aura does not ship the model, fetch it or link the app to it. Philip downloads
+it from the author, and the engine opens it as data only.
+
 ### Why Spleeter is available but not adopted
 
 Deezer's JOSS paper states the pre-trained models are MIT, which is an explicit grant from the entity
-that trained them — the only one found in this audit. Aura does not adopt it because it does not solve
+that trained them, and the only one the audit of 2026-07-30 found. Aura does not adopt it because it does not solve
 the lead/backing problem, its quality is well behind 2026, and its corpus cannot be released, leaving
 the derivative-work question open. Recorded here so the finding is not lost.
 
@@ -68,7 +94,8 @@ the derivative-work question open. Recorded here so the finding is not lost.
 
 Whether a trained model is a derivative work of its training corpus is **unresolved in every major
 jurisdiction as of 2026-07-30**. MUSDB18-HQ is the field's universal benchmark and nearly everything
-touched it. Aura's position is to not depend on the answer.
+touched it. Aura itself does not depend on the answer. Sample Desk's real split does, since SCNet-large learned from it: that is one
+reason a sample is Demo Only until Philip says otherwise, and why every export with one in it asks first.
 
 ---
 
@@ -81,6 +108,8 @@ Licence is not the only exposure.
 | Mid/side, sum-and-difference | none | prior art to 1930s stereo | **used** |
 | Inter-channel coherence masking | none found | textbook signal processing | **used** (Tier 1) |
 | ADRess — azimuth resynthesis | US8027478B2, TU Dublin | lapsed, expires 2027-03-30 | **not used** |
+| Sample Desk's ad-lib finder: left minus right, level, and the gaps between phrases | none | sum-and-difference, as above | **used**. It never searches over positions, so it is not ADRess |
+| Sample Desk's loop finder: how alike two bars are, to choose which bars to offer | none | plain comparison; no sound is separated by it | **used**. It builds no repeating model and no mask, so it is not REPET |
 | **REPET / REPET-SIM / FT2D** | **US9093056B2, Northwestern** | **ACTIVE until 2033-09-25** | **excluded — do not implement** |
 
 **Do not implement REPET.** Its reference implementation is in `nussl/nussl`, which is MIT-licensed, so

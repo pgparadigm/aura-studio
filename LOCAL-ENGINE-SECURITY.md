@@ -1,13 +1,14 @@
-# Local engine — security boundary
+# Local engine: security boundary
 
-**Audited 2026-07-30 against `aura-engine/server.py` (409 lines) at `13.2.0-rc.1`.**
+**Rewritten 2026-12-23 for Sample Desk, against `aura-engine/server.py`, `worker.py` and `backends/scnet.py` as they stand on that
+branch.** First audited 2026-07-30 at `13.2.0-rc.1`, when nothing in Aura called the engine yet.
 
-`aura-engine/` is an **optional, removable** helper for people who want to run a separation model on
-their own machine. It is **not installed, not started and not contacted by default**. Delete the
-directory and Aura Studio is unchanged in every respect.
+`aura-engine/` is an **optional, removable** helper that splits a song into its parts on this Mac. It is not installed, not started and
+not contacted by default, and it is never a login item: Philip starts it by double-clicking `Start Sample Desk.command` and stops it by
+closing that window. Delete the folder and Aura works as before, with its approximate split.
 
-This document states the boundary precisely, because a local HTTP server is the one component in this
-project that could plausibly become an attack surface.
+A program that answers web requests is the one part of this project that could become a way in, so this page says exactly what it does,
+and which test fails if it stops being true. Tests: `~/.local/share/aura-engine/venv/bin/python qa/desk/engine_test.py`.
 
 ---
 
@@ -16,64 +17,74 @@ project that could plausibly become an attack surface.
 | | |
 |---|---|
 | Ships model weights | **No.** None. See `aura-engine/MODEL-LICENSES.md` |
-| Downloads anything | **No.** It never fetches, and has no package manager step |
-| Requires an account, key or licence | **No** |
-| Sends telemetry | **No** |
-| Reachable from another device | **No** — see binding, below |
-| Required for the browser app | **No.** The app is fully functional without it |
-| Approved for cloud use | **No.** Cloud processing is explicitly not approved |
+| Downloads anything | **No.** The singer downloads the model file himself, from its author |
+| Sends anything to the internet | **No.** The one request it makes is to its own address on this Mac, to see whether Aura is already running |
+| Needs an account, a key or a login item | **No** |
+| Reachable from another device | **No**, see control 1 |
+| Required for Aura | **No** |
+| Approved for cloud use | **No.** Cloud processing is not approved |
 
 ---
 
-## The controls, and where each is enforced
+## The controls, and the test that holds each one
 
-**1. Loopback only.** The listener binds `("127.0.0.1", port)` — never `0.0.0.0`, never a LAN address
-(`server.py:402`). Another machine on the same network cannot reach it. This is the single most
-important control and it is a one-line, checkable fact:
+**1. This Mac only.** It listens on `127.0.0.1`, never `0.0.0.0` and never the network's address. *Test:* a request to the Mac's own network
+address is refused (`test_no_other_device_can_reach_it`).
 
-```bash
-grep -n '0\.0\.0\.0' aura-engine/server.py    # expected: no matches
-```
+**2. Only a page from this Mac is answered.** Every request's `Host` must be `127.0.0.1` or `localhost`, which stops a web page that points
+its own name at this Mac, and an `Origin`, when there is one, must be this Mac too. A page on the internet, Aura's public page included,
+cannot drive it. *Test:* `test_only_a_page_from_this_mac_is_answered`.
 
-**2. Origin checking.** CORS is answered only for a loopback origin (`server.py:256`): the check is
-`host in ("127.0.0.1", "localhost")`. A page on the open internet cannot drive the engine from a
-visitor's browser, because its origin will not match.
+**3. It hands out Aura and nothing else.** Since 2026-12-23 it also serves Aura's own page, because a browser lets a page talk to a program
+on this Mac only when the page came from this Mac. The files are a fixed list in the code (`APP_FILES`). A request is looked up in that
+list and never made into a path. *Test:* `test_nothing_but_aura_can_be_read`.
 
-**3. Temporary jobs are erased.** Each job gets its own directory under the system temp root, and it
-is removed with `shutil.rmtree` when the job ends (`server.py:92`) and again when the server shuts
-down (`server.py:237`). Nothing a singer submits is left behind after the job that used it.
+**4. Part names are a closed list.** `STEM_NAMES` in the code. A splitter's answer counts only when its name is on the list and its file is
+that name, really there, in that job's folder, and not a link to somewhere else. *Test:*
+`test_a_splitter_cannot_hand_over_a_file_from_elsewhere`.
 
-**4. No execution of submitted data.** There is no `eval`, no `exec`, and no shell invocation of
-user-supplied strings. The server moves bytes into a temp directory, hands them to a backend module
-you chose, and moves the result back.
+**5. Songs do not stay.** Each job has a folder of its own under the Mac's temporary folder, readable by this user only. It goes:
+- as soon as Aura has the parts, and the song itself the moment the split ends;
+- on Cancel, which first stops the splitter's process;
+- when the page is closed, and at the latest after 3 minutes without a question about it. That clock stands still while the Mac sleeps;
+- when the engine stops, by Ctrl+C or by its window being closed;
+- at the next start, if the engine crashed. It erases only folders named like its own jobs.
 
-**5. You supply the model.** `aura-engine/backends/_example.py` is a 43-line template showing the
-interface. Aura does not download a model, does not bundle one, does not verify one, and cannot grant
-you any rights to one. If you place a model there, satisfying yourself on its licence — code, weights
-*and* training data, which are three separate questions — is your responsibility.
-`aura-engine/MODEL-LICENSES.md` records the audit that found **no licence-clean lead-versus-backing
-model exists**, so that a future session does not repeat the search and reach a different answer by
-being less careful.
+*Tests:* the class `LeavesNothing`, `test_a_job_nobody_asks_about_erases_itself`, and in a real browser the cancel, close and reload tests of
+`qa/desk/browser.cjs`.
+
+**6. The splitter runs in a process of its own** (`worker.py`), one song at a time. Cancel ends that process at once instead of asking it, and
+it ends with the engine however the engine ends. With the real network and blank weights, a split stopped in the middle was gone from
+the Mac 0.4 seconds after Cancel (2026-12-23). *Tests:* the class `OwnProcess`.
+
+**7. A model file is data, never a program.** Such files can carry code that runs when they are opened. This one is opened with
+`weights_only=True`, which refuses that, and its network must fit SCNet-large exactly. Its SHA-256 is written down beside it the first
+time it works (`known.json`), and a file that differs afterwards is refused until that record is removed by hand. *Tests:*
+`test_a_model_file_cannot_run_anything`, `test_the_wrong_model_file_is_named_as_that`, `test_a_model_file_that_changed_is_refused`.
+
+**8. Nothing private in its answers.** The page is told a plain sentence. A library's own words, which can carry folder names, stay in the
+engine's window. The log has one line per request, with no song names. *Test:* `test_a_failure_says_so_without_showing_a_folder`.
+
+**9. Nothing is written into Aura's folder.** *Test:* `test_auras_own_folder_is_left_as_it_was`.
+
+**What it runs on.** Python 3.13 and PyTorch, from PyPI, in `~/.local/share/aura-engine/venv`, outside iCloud. Each package was opened and
+listed before it was installed; the record, with a SHA-256 for each, is `~/.local/share/aura-engine/wheels-audit.json`. The network's code
+is two files copied unchanged from its author (`backends/scnet_model/`), read before use.
 
 ---
 
 ## Residual risks, stated plainly
 
-- **Any process on your own machine can reach a loopback port.** Loopback binding stops the network;
-  it does not stop other software running as you. This is inherent to a local helper and is the
-  reason it is opt-in and removable rather than always-on.
-- **A backend you install runs with your privileges.** Aura does not sandbox it. Treat a model
-  backend the way you would treat any other code you choose to run.
-- **The engine has not been penetration-tested.** It has been read and audited against the controls
-  above. That is not the same thing, and it is not claimed to be.
+- **Any program on this Mac can reach the engine while it runs.** Listening on this Mac only stops the network. It does not stop other
+  software here. That is why it is started by hand and not always on.
+- **A splitter runs with Philip's own rights.** Aura does not fence it in. Treat a new file in `backends/` as any other program.
+- **Aura keeps what he ticked.** That is the browser's storage, not the engine's: the ticked parts of the latest song stay in that browser
+  until he erases them or splits another song. Aura says so beside them.
+- **It has not been attacked on purpose by an outside tester.** It has been read, and tested against the list above. That is not the same.
 
----
+## What the tests do not show
 
-## What is NOT tested here
-
-The cancellation suite (`fixtures/cancel-safety.html`) records three checks as **not applicable**
-rather than passed, because claiming otherwise would be false: the browser app has no Worker, and
-creates no temporary files or jobs. Worker termination, Worker exception and temp-job cleanup belong
-to this engine, and the engine's own teardown path is verified by reading the two `rmtree` call sites
-above — not by an automated test. An automated test of the engine would need a model to drive it, and
-there is no licence-clean model to ship.
+- The real model file has not been through it yet: only its author hands it out, and Philip downloads it himself.
+- These have passed but were never seen failing: `test_nothing_but_aura_can_be_read`, `test_only_a_page_from_this_mac_is_answered`,
+  `test_no_other_device_can_reach_it`, `test_a_waiting_song_can_be_cancelled`, `test_a_job_nobody_asks_about_erases_itself`. Their controls
+  were read in the code instead.

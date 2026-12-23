@@ -1,6 +1,6 @@
 # Sample Desk Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Bring a song into Aura, say in plain words what to take from it, hear it, flip it, and export only that part.
 
@@ -59,11 +59,11 @@ assertion. The code itself is in the commit that closes the task, not repeated h
   `POST /jobs` (WAV body, `X-Aura-Want: drums,bass,other,vocals`) → `202 {id, state, progress, message, error, stems}`;
   `--backends DIR` for tests; `--port` default 8798.
 
-- [ ] Test: a second backend folder can be given, and `vocals` is an accepted stem. Fails: `vocals` is dropped from the request.
-- [ ] Test: with no `--port`, the parser's default is 8798. Fails: 8788.
-- [ ] Test: a backend that raises `RuntimeError("/Users/x/secret/model.ckpt is broken")` gives a message with no `/` path. Fails: path shown.
-- [ ] Test: a model file added after the engine started shows as available on the next `/health`. Fails: read once at start.
-- [ ] Commit.
+- [x] Test: a second backend folder can be given, and `vocals` is an accepted stem. Fails: `vocals` is dropped from the request.
+- [x] Test: with no `--port`, the parser's default is 8798. Fails: 8788.
+- [x] Test: a backend that raises `RuntimeError("/Users/x/secret/model.ckpt is broken")` gives a message with no `/` path. Fails: path shown.
+- [x] Test: a model file added after the engine started shows as available on the next `/health`. Fails: read once at start.
+- [x] Commit.
 
 ### Task 2: The model runs in its own process
 
@@ -74,12 +74,12 @@ assertion. The code itself is in the commit that closes the task, not repeated h
   `{"p":0.42,"m":"..."}` for progress, `{"stems":{"drums":"drums.wav"}}` at the end, `{"error":"plain words"}` on failure.
 - `Job.proc` is the running process or `None`; `Job.erase()` stops it before removing the folder.
 
-- [ ] Test: a stand-in that ignores cancel is gone within 2 s of `POST /cancel` (its process id no longer exists) and 0 files remain.
+- [x] Test: a stand-in that ignores cancel is gone within 2 s of `POST /cancel` (its process id no longer exists) and 0 files remain.
       Fails: thread keeps running.
-- [ ] Test: progress climbs through at least three values during a job. Fails: none reported across processes.
-- [ ] Test: a worker that reports a file name outside its folder (`../x.wav`) is refused. Fails: accepted.
-- [ ] Test: stopping the engine mid-job leaves no job folder and no worker. Fails: worker left behind.
-- [ ] Commit.
+- [x] Test: progress climbs through at least three values during a job. Fails: none reported across processes.
+- [x] Test: a worker that reports a file name outside its folder (`../x.wav`) is refused. Fails: accepted.
+- [x] Test: stopping the engine mid-job leaves no job folder and no worker. Fails: worker left behind.
+- [x] Commit.
 
 ### Task 3: One address for Aura and the engine
 
@@ -88,11 +88,11 @@ assertion. The code itself is in the commit that closes the task, not repeated h
 **Interfaces:**
 - Produces: `GET /` and every runtime file from `APP_FILES` (a fixed tuple); `--app DIR`, default `../rc`; `--open`.
 
-- [ ] Test: `/`, `/app.js`, `/sampledesk.js` answer with the bytes on disk and the right type. Fails: 404.
-- [ ] Test: `/../LOCAL-ENGINE-SECURITY.md`, `/%2e%2e/x`, `/.nojekyll`, `/app.js/../../x` all answer 404. Guard.
-- [ ] Test: every local file `index.html`, `styles.css` and the manifest name is in `APP_FILES`, and every entry exists. Fails when stale.
-- [ ] Test: a request whose Host is not loopback is refused for files too. Fails if the guard is skipped.
-- [ ] Commit.
+- [x] Test: `/`, `/app.js`, `/sampledesk.js` answer with the bytes on disk and the right type. Fails: 404.
+- [x] Test: `/../LOCAL-ENGINE-SECURITY.md`, `/%2e%2e/x`, `/.nojekyll`, `/app.js/../../x` all answer 404. Guard.
+- [x] Test: every local file `index.html`, `styles.css` and the manifest name is in `APP_FILES`, and every entry exists. Fails when stale.
+- [x] Test: a request whose Host is not loopback is refused for files too. Fails if the guard is skipped.
+- [x] Commit.
 
 ### Task 4: SCNet-large backend
 
@@ -102,14 +102,14 @@ assertion. The code itself is in the commit that closes the task, not repeated h
 - Produces: `read_wav(path) -> (tensor[2,n], rate)`, `write_wav(path, tensor, rate)` (32-bit float), `split(net, mix, device, step, cancel)
   -> tensor[4,2,n]`, `find_model(folder) -> (path|None, why)`, `check_model(path) -> why|None` (SHA-256 record), `available()`, `separate()`.
 
-- [ ] Test: with a network that returns fixed shares of its input, the four outputs equal those shares to 1e-4 at every sample,
+- [x] Test: with a network that returns fixed shares of its input, the four outputs equal those shares to 1e-4 at every sample,
       including the first and last second, for lengths shorter than, equal to and longer than one piece. Fails: no `split`.
-- [ ] Test: 16, 24 and 32-bit float WAVs, mono and stereo, read back to the written values. Fails: no reader.
-- [ ] Test: no model file, two candidate files, a file of the wrong shape, and a file changed since first use each give one plain
+- [x] Test: 16, 24 and 32-bit float WAVs, mono and stereo, read back to the written values. Fails: no reader.
+- [x] Test: no model file, two candidate files, a file of the wrong shape, and a file changed since first use each give one plain
       sentence with no path. Fails: exceptions.
-- [ ] Test: a file that is a Python pickle with code in it is refused and the code does not run. Fails if loaded unsafely.
-- [ ] Run once by hand with blank weights in the author's shape: loads, splits 12 s on the GPU, four files of equal length.
-- [ ] Commit.
+- [x] Test: a file that is a Python pickle with code in it is refused and the code does not run. Fails if loaded unsafely.
+- [x] Run once by hand with blank weights in the author's shape: loads, splits 12 s on the GPU, four files of equal length.
+- [x] Commit.
 
 ### Task 5: Links, names, requests
 
@@ -122,8 +122,8 @@ assertion. The code itself is in the commit that closes the task, not repeated h
 - `parseRequest(text) -> {parts, out, range, loop, unknown, problem}`; `sayRequest(req) -> string`
 - `fileName({artist,title,part,vibe,bpm,ext}) -> string`
 
-- [ ] One test per rule in the spec's step 1, step 2 and step 5 tables, each seen failing first.
-- [ ] Commit.
+- [x] One test per rule in the spec's step 1, step 2 and step 5 tables, each seen failing first.
+- [x] Commit.
 
 ### Task 6: Loops, chops, pitch, stretch, ideas
 
@@ -132,63 +132,65 @@ assertion. The code itself is in the commit that closes the task, not repeated h
 - `stretch(ch, ratio, sr) -> ch`; `pitch(ch, semis, sr) -> ch`
 - `chops({mode, from, to, grid, hits}) -> [{from,to}]`; `renderFlip(flip, ch, sr, bpm) -> {ch, loop}`; `ideas(info) -> [3]`
 
-- [ ] Test: a 440 Hz tone stretched 1.5x keeps 440 Hz within 3 cents and is 1.5x long within 1 ms. Fails: no function.
-- [ ] Test: pitched +3, it reads 523.25 Hz within 3 cents and keeps its length exactly.
-- [ ] Test: in a made song whose bars 9 to 12 repeat and whose other bars do not, `bestLoop(…,4)` returns bar 9.
-- [ ] Test: a rendered flip is a whole number of bars at the song's tempo, to the sample, and its seam has no jump above the sound's own.
-- [ ] Test: three ideas for one song differ from each other, use only parts that exist, and leave at least a quarter of the bar open.
-- [ ] Commit.
+- [x] Test: a 440 Hz tone stretched 1.5x keeps 440 Hz within 3 cents and is 1.5x long within 1 ms. Fails: no function.
+- [x] Test: pitched +3, it reads 523.25 Hz within 3 cents and keeps its length exactly.
+- [x] Test: in a made song whose bars 9 to 12 repeat and whose other bars do not, `bestLoop(…,4)` returns bar 9.
+- [x] Test: a rendered flip is a whole number of bars at the song's tempo, to the sample, and its seam has no jump above the sound's own.
+- [x] Test: three ideas for one song differ from each other, use only parts that exist, and leave at least a quarter of the bar open.
+- [x] Commit.
 
 ### Task 7: Ad-libs
 
 **Interfaces:** `findAdlibs(L, R, sr) -> [{from, to, how:'gap'|'side', db, conf}]`; `splitAdlibs(L, R, sr, clips) -> {ad:[L,R], lead:[L,R]}`
 
-- [ ] Test: in a made voice track with 4 lead phrases, 3 quiet replies in the gaps and 2 panned shouts over the lead, all 5 are found,
+- [x] Test: in a made voice track with 4 lead phrases, 3 quiet replies in the gaps and 2 panned shouts over the lead, all 5 are found,
       none is invented, and each edge is within 60 ms. Fails: no function.
-- [ ] Test: `ad + lead` equals the voice to 1e-6. The ad-lib track holds each reply within 1 dB and the lead at least 20 dB down.
-- [ ] Test: a voice with no ad-libs gives an empty list.
-- [ ] Commit.
+- [x] Test: `ad + lead` equals the voice to 1e-6. The ad-lib track holds each reply within 1 dB and the lead at least 20 dB down.
+- [x] Test: a voice with no ad-libs gives an empty list.
+- [x] Commit.
 
 ### Task 8: The hooks and the network rule
 
 **Files:** Modify `rc/app.js` (`loadSampleUrl(url, deliver)`), `rc/index.html`, `docs/NETWORK-RULE.md`. Test `qa/desk/browser.cjs`.
 
-- [ ] Test: opening the desk and pasting each streaming link sends nothing before Load; on Load a YouTube link sends one oEmbed
+- [x] Test: opening the desk and pasting each streaming link sends nothing before Load; on Load a YouTube link sends one oEmbed
       request and no other link sends any. Fails: refusal text, no title.
-- [ ] Test: source scan. `fetch(` appears once in `app.js` (in `loadSampleUrl`) and twice in `sampledesk.js` (`askTitle`, `engine`);
+- [x] Test: source scan. `fetch(` appears once in `app.js` (in `loadSampleUrl`) and twice in `sampledesk.js` (`askTitle`, `engine`);
       no other network-capable call exists in the runtime.
-- [ ] Commit.
+- [x] Commit.
 
 ### Task 9: Screen, steps 1 to 3
 
-- [ ] Test, both engines, with the stand-in splitter: drop a file, type "only the ad-libs", read the repeat-back, split, solo, compare.
-- [ ] Test: cancel during a split erases the job and the desk returns to step 2.
-- [ ] Test: with no engine, the desk offers the approximate split and says so.
-- [ ] Test: the music folder's files are byte for byte the same afterwards, dates included.
-- [ ] Commit.
+- [x] Test, both engines, with the stand-in splitter: drop a file, type "only the ad-libs", read the repeat-back, split, solo, compare.
+- [x] Test: cancel during a split erases the job and the desk returns to step 2.
+- [x] Test: with no engine, the desk offers the approximate split and says so.
+- [x] Test: the music folder's files are byte for byte the same afterwards, dates included.
+- [x] Commit.
 
 ### Task 10: Flip, pads, into the song, kept after a reload
 
-- [ ] Test: "Into the song" loads one loop on the Sample lane, muted; including it puts it in the export at the right place.
-- [ ] Test: an idea changes nothing until "Use this".
-- [ ] Test: after a reload the loop is back on the lane, still muted or included as it was.
-- [ ] Commit.
+- [x] Test: "Into the song" loads one loop on the Sample lane, muted; including it puts it in the export at the right place.
+- [x] Test: an idea changes nothing until "Use this".
+- [x] Test: after a reload the loop is back on the lane, still muted or included as it was.
+- [x] Commit.
 
 ### Task 11: Rights, the export question, the song file
 
-- [ ] Test: a Demo Only loop that can be heard blocks the rights confirmation, and each export asks first; Mine and Licensed do not.
-- [ ] Test: the block survives Save and Open; a song without a sample is written exactly as before this change.
-- [ ] Commit.
+- [x] Test: a Demo Only loop that can be heard blocks the rights confirmation, and each export asks first; Mine and Licensed do not.
+- [x] Test: the block survives Save and Open; a song without a sample is written exactly as before this change.
+- [x] Commit.
 
 ### Task 12: Export
 
-- [ ] Test: ticking one part downloads that part only, in the original's length, lined up to the sample; two parts mixed equal their sum.
-- [ ] Test: the name is `Artist - Title (Part) | Vibe Vibe | BPM BPM.wav`; unknown fields stop the export and are asked for.
-- [ ] Commit.
+- [x] Test: ticking one part downloads that part only, in the original's length, lined up to the sample; two parts mixed equal their sum.
+- [x] Test: the name is `Artist - Title (Part) | Vibe Vibe | BPM BPM.wav`; unknown fields stop the export and are asked for.
+- [x] Commit.
 
 ### Task 13: Whole app, documents, report
 
 - [ ] The app's own full suite at 44.1 and 48 kHz against the live version, both engines.
-- [ ] Every new test's break is put back once to see the test fail.
-- [ ] Documents: network rule, security, licences, file format, changelog, test runner.
+- [ ] Every new test's break is put back once to see the test fail. (Done one at a time, by hand, for the tests that passed at once. A
+  runner that would do it for all of them was refused by the safety check on this Mac, since some breaks switch the engine's own
+  guards off. `LOCAL-ENGINE-SECURITY.md` names the engine tests that were never seen failing.)
+- [x] Documents: network rule, security, licences, file format, changelog, test runner.
 - [ ] Report to Philip: what passed, what failed, what could not be tested. Wait for SHIP.

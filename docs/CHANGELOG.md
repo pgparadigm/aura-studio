@@ -4,6 +4,38 @@ The `/rc/` build (`https://pgparadigm.github.io/aura-studio/rc/`). Since 2026-12
 release here passed the full regression in Chromium and WebKit from a frozen copy, with the export and saved state
 matching f304607. Plan: `docs/superpowers/plans/2026-10-25-aura-north-star.md`.
 
+## Not released: "Sample a song" (branch `wt/sample-desk`, waiting for Philip's SHIP)
+
+Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in plain words, and export only that part." On the plan:
+"execute". Spec: `docs/superpowers/specs/2026-12-23-sample-desk-design.md`; plan: `docs/superpowers/plans/2026-12-23-sample-desk.md`.
+
+- **One button.** "Sample a song", in Sounds. Everything below is behind it (`rc/sampledesk.js`, one new file, no new dependency).
+- **Bring it in.** A file, several files in line, a link to a file, or a Dropbox link. A YouTube, Spotify or other streaming link only says
+  which song is meant: Aura looks for his own copy in the music folder he shows it, and never fetches from the service.
+- **Say it.** Eight buttons, or his own words: "only the ad-libs", "drums and bass, no vocals", "the vocal from 0:42 to 0:58", "loop the best
+  4 bars". Local rules, no cloud. It says back what it understood before anything runs.
+- **Real parts, on this Mac.** `aura-engine/` splits with SCNet-large, whose model file he downloads himself. Aura opened with `Start
+  Sample Desk.command` uses it; the website and the phone keep the approximate split, and say so. The instrumental is the song minus
+  its voice, so parts add back up to the original, at its own rate, length and start.
+- **Ad-libs** are found in the voice by their place, their level and the gaps between lead phrases, each one a clip to keep, drop or
+  trim. Always called approximate.
+- **Listen, then flip.** Solo, mute and the original at the same moment of the song. Then bars, chops, order, rests, reverse, pitch and
+  speed, or one of three ideas made from that song. A loop goes into the song muted, onto the pads, or into a file.
+- **Save.** Only what is ticked, 24-bit WAV or MP3, `Artist - Title (Part) | Vibe Vibe | BPM BPM`. Unknown names are asked for.
+- **Whose it is.** Every recording is Mine, Licensed or Demo Only, and Demo Only until he says otherwise. The tag follows it into Rights &
+  Sources. A Demo Only sample in the track blocks the rights confirmation, and every export asks first.
+- **The song file** goes to version 7 only when a loop is in it. A song without one is written character for character as rc.19 writes it.
+- **The network rule** is written down for the first time, `docs/NETWORK-RULE.md`, with the two requests Philip approved for this.
+- **Changed around it:** the lanes draw a muted sample as muted; an editor tab, "Pads", shows while a sound is on the pads, and a pad's
+  length no longer breaks over two lines; a section built from a sound says in Rights where its rhythm came from.
+- **Nothing sits against its panel's edge** (its own commit, `31d2df4`). Philip, 2026-12-23, with two pictures: "Issues". The pictures were of
+  the old build, but the live one had the same bar in windows 600 to 767 px wide, and "Arrangement" and Fit 1 px from their edge at
+  every desktop width. The layout check now has a rule for it and the window sizes in between.
+- **Tests:** `qa/desk/` (the engine, the rules, the sound tools, and the desk itself in Chromium, Safari's engine and Brave), on songs made
+  for testing. Not covered: the real model file, and how any of it sounds to a person.
+- **Found on the way, older than this, not changed:** a song's own beat is missing when its saved file is opened, though the file holds
+  it; in Guided on a desktop an ordinary import cannot be included; including one after the rights were confirmed leaves them confirmed.
+
 ## 2026-12-23: the main address opens the app at `/rc/` (no change to `rc/`)
 
 Philip was still on `https://pgparadigm.github.io/aura-studio/`, which served 13.6.0-rc.3 from September: none of the fixes

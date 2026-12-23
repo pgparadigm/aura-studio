@@ -20,7 +20,7 @@ The first has been the rule since 13.7. Philip approved the second in his Sample
   singer's own file does not say who the artist is, the artist from the title fills that field on the screen, where he can see it and
   change it.
 - **His music folder is only read.** Aura gets the list of names and then the one file he picks. It holds no permission to write there.
-- **The splitter sends nothing on.** It listens on this Mac only and has no way out; see `LOCAL-ENGINE-SECURITY.md`.
+- **The splitter sends nothing on.** It listens on this Mac only, and nothing in it sends a song anywhere; see `LOCAL-ENGINE-SECURITY.md`.
 
 ## What holds it there
 
