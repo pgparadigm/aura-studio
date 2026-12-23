@@ -5505,8 +5505,8 @@
       rough:(buf,mode)=>separateStereo(buf,mode,vocSharpFor(mode,60),35), mono:buf=>stereoWidthOf(buf).mono,
       unload:()=>{ cancelImportJob(); if(urlFetchCtl) urlFetchCtl.abort(); },
       // the lane holds one thing; what a loop would push out is named, and he is asked. A muted reference is not in his song, so it is not asked about
-      holds:()=>beat?'the beat this song is built on, '+beat.name:smp.buf&&sampleIncluded?smp.name:'',
-      place:f=>{ if(playing) stop(); return placeLoop(f); }, loop:()=>sampleLoop, tag:tagLoop, close:closeSampleDesk,
+      holds:()=>beat?'the beat this song is built on, '+beat.name:smp.buf&&(smp.loop?!mix.sample.mute:sampleIncluded)?smp.name:'',
+      place:f=>{ if(playing) stop(); return placeLoop(f); }, loop:loopNow, tag:tagLoop, close:closeSampleDesk,
       include:on=>{ if(smp.loop){ if(playing) stop(); includeSample(on); } },
       pads:f=>{ if(playing) stop(); return sndFromDesk(f); }, tagPads:tagAssets, remove:()=>{ if(sampleLoop){ if(playing) stop(); dropLoop(); } },
       bpm:()=>+bpmEl.value, key:()=>({key:keyRoot,mode:keyMode}),
@@ -5866,7 +5866,7 @@
       mb.setAttribute('aria-label','Mute '+G.name); sb.setAttribute('aria-label','Solo '+G.name);
       el.setAttribute('role','group'); el.setAttribute('aria-label',G.name+' channel');
       stripUI[G.id]={el,vol,pan,lo,md,hi,rev,dly,mb,sb,meter,knob,ctls:[vol,pan,lo,md,hi,rev,dly,knob]};
-      mb.addEventListener('click',()=>{ m.mute=m.mute?0:1; paintMuteSolo(); applyAllGroupsLive(); autosave(); });
+      mb.addEventListener('click',()=>{ flipMute(G.id); paintMuteSolo(); applyAllGroupsLive(); autosave(); });
       sb.addEventListener('click',e=>{ soloClick([G.id], e.altKey||e.metaKey||e.ctrlKey); });
     });
     // rc.12: Double and Harmony sit right after the Lead (Vocals) strip, shown by an arrow on it. Only one group is
@@ -6219,7 +6219,8 @@
   fxRevSize.addEventListener('change',()=>{ if(liveConv){ liveConv.buffer=makeIR(ac,irSeconds(),irRT60()); liveIRSize=fx.revSize; } });   // rebuild the IR only when the drag ends
   document.getElementById('mixBtn').addEventListener('click',()=>{ const open=mixerEl.classList.toggle('open');
     document.getElementById('mixBtn').classList.toggle('on',open); if(open) mixerEl.scrollIntoView({block:'nearest'}); });
-  document.getElementById('mixReset').addEventListener('click',()=>{ GROUPS.forEach(G=>Object.assign(mix[G.id],mixDefault()));
+  // Flat is how it sounds. Whether a recording he brought in is in the track is his choice, and it stays as it was.
+  document.getElementById('mixReset').addEventListener('click',()=>{ const out=smp.buf?mix.sample.mute:0; GROUPS.forEach(G=>Object.assign(mix[G.id],mixDefault())); mix.sample.mute=out;
     fx.dlyTime=280; fx.dlyFb=32; fx.revSize=50; fx.comp=40;
     if(liveBus&&liveBus.dly){ liveBus.dly.delayTime.value=.28; liveBus.dlyFb.gain.value=.32; }
     if(liveGlue){ liveGlue.threshold.value=compThreshold(); liveGlue.ratio.value=compRatio(); }
@@ -6402,7 +6403,7 @@
       // Additive and optional: written only for such a project, so every other project saves exactly as before.
       ...(beat ? { beat: { name: beat.name, dur: beat.dur, size: beat.size, ...(beat.gen ? { gen: beat.gen } : {}) } } : {}),   // rc.18: gen, how Aura made it
       // `lp`: the loop from Sample a song on the Sample lane (its name, tag, bars and id; never its audio). Written only while there is one.
-      ...(sampleLoop ? { lp: { ...sampleLoop } } : {}),
+      ...(sampleLoop ? { lp: loopNow() } : {}),
       // While an energy preview plays, the previewed section's notes are the ones remembered when it
       // started (enSerialPat, with `lo` above), so an autosave mid-preview saves the original.
       pat:patterns.map((p,i)=>{ const sv=enSerialPat(i); return ALL_IDS.map(id=>maskOf(sv?sv.lanes[id]:p[id])); }),
@@ -11726,7 +11727,7 @@
   function includeSample(on){
     mix.sample.mute=on?0:1;
     sampleIncluded=!mix.sample.mute;      // the singer asked for it, in so many words
-    if(smp.loop&&sampleLoop){ sampleLoop.on=on?1:0; provenance.confirmed=false; }      // a source heard now that was not when he confirmed
+    if(smp.loop) provenance.confirmed=false;      // a source heard now that was not when he confirmed
     // Kept as the track, the song plays at its own speed; the project takes its tempo so Aura's parts line up
     // (Philip, 2026-11-03). The tempo control holds whole BPM, so it is the nearest one; the song itself is untouched.
     // A loop from Sample a song follows the project's tempo instead, so it leaves the tempo alone.
@@ -11800,6 +11801,11 @@
   function tagLoop(t){ if(!sampleLoop||sampleLoop.tag===t) return; sampleLoop.tag=loopOf({...sampleLoop,tag:t}).tag; provenance.confirmed=false; autosave(); }
   // In the track or not, as the singer left it. The loop is the song's own, so its choice is saved with the song.
   function loopChoice(l){ sampleIncluded=!!l.on; impMuteOwner=null; mix.sample.mute=l.on?0:1; applyGroupLive('sample'); syncMixerUI(); }
+  // The loop as it is now. While its sound is on the lane, the mute there says whether it is in the track, whichever control set it: the
+  // desk, the card, an M. A loop whose sound is not in this browser keeps what the song says of it.
+  function loopNow(){ return sampleLoop&&{...sampleLoop, on:smp.loop===sampleLoop?(mix.sample.mute?0:1):sampleLoop.on}; }
+  // An M. On a loop's lane it is his word on the loop too, so rights he confirmed while it was silent are not confirmed now.
+  function flipMute(id){ mix[id].mute=mix[id].mute?0:1; if(id==='sample'&&smp.loop) provenance.confirmed=false; }
   // The loop a song asks for is the one on the lane: found again in this browser after a reload, an undo, or when a song is opened.
   let walking=false;                   // true while Undo or Redo puts an earlier moment back
   function loopFollows(){
@@ -15997,7 +16003,7 @@
       const sb=document.createElement('button'); sb.type='button'; sb.textContent='S'; sb.title='Solo';
       if(mid&&mix[mid]){ mb.classList.toggle('on',!!mix[mid].mute); sb.classList.toggle('on',!!mix[mid].solo); }
       mb.addEventListener('click',e=>{ e.stopPropagation(); if(!mid||!mix[mid]) return;
-        mix[mid].mute=mix[mid].mute?0:1; applyAllGroupsLive(); syncMixerUI(); autosave(); renderDashLanes(); });
+        flipMute(mid); applyAllGroupsLive(); syncMixerUI(); autosave(); renderDashLanes(); });
       sb.addEventListener('click',e=>{ e.stopPropagation(); if(!mid||!mix[mid]) return;
         mix[mid].solo=mix[mid].solo?0:1; applyAllGroupsLive(); syncMixerUI(); autosave(); renderDashLanes(); });
       ms.appendChild(mb); ms.appendChild(sb); hd.appendChild(ms);
