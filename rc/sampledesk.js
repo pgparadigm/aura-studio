@@ -820,7 +820,7 @@
     let later=0, turn=Promise.resolve(), onShelf=null;
     function keepSoon(){ clearTimeout(later); if(song&&bank&&!song.forget) later=setTimeout(()=>{ turn=turn.then(keep); },700); }
     async function keep(){
-      const on=song; if(!on||!bank||on.forget) return; if(job) return keepSoon(); const names=Object.keys(made()).filter(p=>kept||picked.includes(p)), at={}, keyOf=p=>kept?on.at[p]:on.id+'/'+p+'/'+(made()[p].ads?on.turn:0);
+      const on=song; if(!on||!bank||on.forget) return; if(job) return keepSoon(); const names=Object.keys(made()).filter(p=>kept||picked.includes(p)), at={}, keyOf=p=>kept?on.at[p]:on.id+'/'+p+'/'+(rough?'approximate':made()[p].ads?on.turn:0);
       try{ if(!names.length){ await shelved.clear(); on.there.clear(); return show(stays,false); }
         // Another tab of Aura may have cleared the shelf for a song of its own since; then they are simply put there again.
         for(let go=0;go<2;go++){ for(const p of names){ const k=at[p]=keyOf(p); if(on.there.has(k)) continue; await paint(); if(song!==on||on.forget) return; await shelved.put(k,render([p])); on.there.add(k); }
