@@ -70,5 +70,16 @@ test('it says back what it understood, from the words or from the buttons, befor
   await part(T, 'custom').click(); await part(T, 'lead').click(); assert.deepEqual(await on(), ['Lead Vocal', 'Drums', 'Custom']); assert.equal(await heard(), 'Lead vocal and drums, the whole song.'); await part(T, 'instrumental').click(); assert.deepEqual(await on(), ['Full Instrumental', 'Lead Vocal', 'Custom'], 'the instrumental already holds the drums');
   assert.equal(await T.page.locator('#dkGo').isEnabled(), true); assert.deepEqual(T.asked, [], 'something was sent before he pressed the button');
 });
+const split = async (T, words = 'only the ad-libs') => { await opened(T); await T.page.locator('#dkAsk').fill(words); await T.page.locator('#dkGo').click(); await T.page.locator('#dkHear').waitFor({ timeout: 15000 }); };
+const left = T => [...new Set(T.asked.map(x => (x.url.match(/jobs\/([0-9a-f]{32})/) || [])[1]).filter(Boolean))].filter(id => fs.existsSync(path.join(T.tmp, 'jobs', id))).length,      // this page's own songs: both browsers share the engine
+  ticked = T => T.page.locator('#dkRows [data-row]:has(input:checked)').evaluateAll(r => r.map(x => x.dataset.row));
+
+// ---------- the split ----------
+// The break: the song left behind on the Mac after the split, or a part he did not ask for ticked for export.
+test('it splits on this Mac, ticks only the part he asked for, and leaves nothing behind', async T => {
+  await opened(T); await T.page.locator('#dkAsk').fill('only the ad-libs'); T.asked.length = 0; await T.page.locator('#dkGo').click(); await T.page.locator('#dkStop').waitFor(); await T.page.waitForFunction(() => /piece \d of 4/.test(document.getElementById('dkDoing').textContent));
+  await T.page.locator('#dkHear').waitFor({ timeout: 15000 }); assert.deepEqual(await ticked(T), ['adlibs']); assert.equal(await T.page.locator('#dkClips [data-clip]').count(), 5); assert.match(await T.say('#dkClips'), /Approximate/);
+  assert.deepEqual(T.out(), []); const sent = T.asked.map(a => a.method + ' ' + a.url.replace(/[0-9a-f]{32}/, 'ID')); assert.equal(sent.filter(x => x === 'POST /jobs').length, 1); assert.equal(sent[sent.length - 1], 'DELETE /jobs/ID'); assert.equal(left(T), 0, 'the song is still on the Mac');
+});
 
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });

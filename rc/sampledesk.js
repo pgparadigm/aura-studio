@@ -543,6 +543,25 @@
   async function askTitle(id,signal){
     try{ const r=await fetch(oembedUrl(id),{signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'}); if(!r.ok) return null; const d=await r.json(), n=parseTitle(d.title,d.author_name); return n.title?n:null; }catch(e){ return null; } }
 
+  // The splitter on this Mac (aura-engine/), spoken to after a button press only, and only by a page that came from this Mac itself: a
+  // browser lets no other page reach it. The other place in this file that can reach the network, and it stays on this machine.
+  const LOCAL=/^(127\.0\.0\.1|localhost)$/, atHome=()=>LOCAL.test(location.hostname); let engineAt='';
+  async function engine(path,opt){
+    if(!atHome()) throw new Error('not from this page');
+    for(const base of path==='/health'?[location.origin,'http://127.0.0.1:8798']:[engineAt]){ let r=null; try{ r=await fetch(base+path,{credentials:'omit',cache:'no-store',...opt}); }catch(e){ if(e.name==='AbortError') throw e; }
+      if(r&&path==='/health'){ const d=r.ok?await r.json().catch(()=>null):null; if(d&&d.name==='aura-engine'){ engineAt=base; return d; } } else if(r) return r; }
+    return null; }
+  // A WAV file as numbers, sample for sample: what the splitter writes, and nothing a browser would resample on the way in.
+  function readWav(arr){
+    const v=new DataView(arr), tag=p=>String.fromCharCode(v.getUint8(p),v.getUint8(p+1),v.getUint8(p+2),v.getUint8(p+3)); let kind=0, chans=0, sr=0, bits=0;
+    if(arr.byteLength<44||tag(0)!=='RIFF'||tag(8)!=='WAVE') return null;
+    for(let p=12;p+8<=arr.byteLength;){ const t=tag(p), size=v.getUint32(p+4,true); p+=8;
+      if(t==='fmt '){ kind=v.getUint16(p,true); chans=v.getUint16(p+2,true); sr=v.getUint32(p+4,true); bits=v.getUint16(p+14,true); if(kind===0xFFFE) kind=v.getUint16(p+24,true); }
+      if(t==='data'){ const by=bits/8, n=Math.floor(Math.min(size,arr.byteLength-p)/(by*chans)), read=kind===3&&bits===32?o=>v.getFloat32(o,true):kind===1&&bits===16?o=>v.getInt16(o,true)/32768:kind===1&&bits===24?o=>(v.getUint8(o)|v.getUint8(o+1)<<8|v.getInt8(o+2)<<16)/8388608:null; if(!read||!n) return null;
+        const ch=Array.from({length:chans},()=>new Float32Array(n)); for(let i=0,o=p;i<n;i++) for(let c=0;c<chans;c++,o+=by) ch[c][i]=read(o); return {ch,sr}; }
+      p+=size+(size&1); }
+    return null; }
+
   // `api` is everything the desk may ask of Aura; app.js makes it (wireSampleDesk). The steps stand one under the other, and each
   // shows itself when the one before it is done.
   function mount(api){
@@ -570,9 +589,43 @@
     function drawWant(){
       const on=ask?ask.parts:[]; for(const b of partBtns) b.setAttribute('aria-pressed',String(b.dataset.part==='custom'?custom:on.includes(b.dataset.part)));
       const bad=ask&&(ask.problem||(ask.range&&stretchOf(ask.range,song.g,song.dur).problem)); heard.textContent=!ask?'Pick a part, or say it in your own words.':bad||[sayRequest(ask),...ask.notes].join(' '); goBtn.disabled=!ask||!!bad; }
-    function go(){}
+    // ----- the split -----
+    // What a part is made of. `bank` holds the song, what the splitter gave back, and the ad-libs found in the voice; every part is one of
+    // those or a difference between two, so parts always add back up to the song and always start where it starts.
+    let bank=null, clips=[], picked=[], job=null;
+    const MADE={instrumental:{song:1,vocals:-1},lead:{vocals:1,ads:-1},vocals:{vocals:1},adlibs:{ads:1},drums:{drums:1},bass:{bass:1},melody:{melody:1}}, STEMS={vocals:'vocals',drums:'drums',bass:'bass',melody:'other'};
+    const doing=el('p',{class:'refhint',id:'dkDoing',role:'status','aria-live':'polite'}), bar=el('progress',{id:'dkBar',max:1,value:0,'aria-label':'How far the split has come'}), stopBtn=button('dkStop','Cancel',()=>cancel()), work=step('dkWork',bar,doing,el('div',{class:'dkrow'},stopBtn));
+    const tell=(t,p)=>{ doing.textContent=t; if(p!=null) bar.value=p; }, wait=ms=>new Promise(r=>setTimeout(r,ms));
+    async function go(){
+      if(job) return; if(bank){ picked=ask.parts.length?ask.parts.slice():['instrumental','vocals']; return drawHear(); }
+      const mine=job={}, on=song; show(work,true); show(want,false); tell('Looking for the splitter on this Mac\u2026',0);
+      try{ const got=await splitHere(mine,on); if(job!==mine||song!==on) return; bank=got; await tellAndFind(mine); if(job!==mine) return; picked=ask.parts.length?ask.parts.slice():['instrumental','vocals']; show(work,false); show(want,true); drawHear(); }
+      catch(e){ if(job===mine){ show(work,false); show(want,true); heard.textContent=e.plain||'The split stopped before it finished. Nothing has changed.'; if(!e.plain) console.error(e); } }
+      finally{ if(job===mine) job=null; } }
+    const plain=t=>Object.assign(new Error(t),{plain:t});
+    async function splitHere(mine,on){
+      const e=await engine('/health'); if(!e) throw plain('The splitter is not running on this Mac.');
+      tell('Handing the song to the splitter\u2026',0); const r=await engine('/jobs',{method:'POST',headers:{'Content-Type':'audio/wav','X-Aura-Want':'drums,bass,other,vocals'},body:api.floatWav(on.buf)});
+      if(!r||!r.ok) throw plain('The splitter did not take the song.'); let j=await r.json(); mine.id=j.id; if(job!==mine){ erase(mine); return null; }
+      try{ while(j.state==='queued'||j.state==='running'){ tell(j.message,j.progress); await wait(250); if(job!==mine) return null; const s=await engine('/jobs/'+j.id); if(!s||!s.ok) throw plain('The splitter stopped answering.'); j=await s.json(); }
+        if(job!==mine) return null; if(j.state!=='done') throw plain(j.message);
+        const got={song:[on.ch[0],on.ch[1]||on.ch[0]]}; for(const k in STEMS){ tell('Taking the parts back\u2026',1); const s=await engine('/jobs/'+j.id+'/stems/'+STEMS[k]); const w=s&&s.ok?readWav(await s.arrayBuffer()):null; if(job!==mine) return null;
+          if(!w||w.sr!==on.sr||Math.abs(w.ch[0].length-on.ch[0].length)>1) throw plain('The splitter gave back a part that does not line up with the song, so Aura has not used it.'); got[k]=[w.ch[0],w.ch[1]||w.ch[0]]; }
+        return got; }
+      finally{ await erase(mine); } }
+    async function erase(j){ if(!j||!j.id||j.gone) return; j.gone=true; try{ await engine('/jobs/'+j.id,{method:'DELETE'}); }catch(e){} }
+    async function cancel(){ const j=job; job=null; show(work,false); show(want,true); drawWant(); await erase(j); }
+    async function tellAndFind(){ tell('Finding the ad-libs\u2026',1); await paint(); clips=findAdlibs(bank.vocals,song.sr).map((c,i)=>({...c,id:i+1,keep:true})); placeAds(); }
+    function placeAds(){ bank.ads=splitAdlibs(bank.vocals,song.sr,clips.filter(c=>c.keep)).ad; }
 
-    api.body.append(bring,card,want);
+    // ----- listening -----
+    const rows=el('div',{id:'dkRows',role:'group','aria-label':'Parts'}), clipBox=el('div',{id:'dkClips'}), hearing=step('dkHear',el('h3',{class:'dkq'},'Listen, and tick what you want to keep'),rows,clipBox);
+    function drawHear(){
+      rows.replaceChildren(...Object.keys(MADE).map(p=>el('div',{class:'dkpart',data:{row:p}},el('label',null,el('input',{type:'checkbox',checked:picked.includes(p),on:{change:e=>{ picked=e.target.checked?picked.filter(x=>!holds(x,p)).concat(p):picked.filter(x=>x!==p); drawHear(); }}}),' '+PARTS[p].label))));
+      clipBox.replaceChildren(el('p',{class:'refhint'},clips.length?'Ad-libs, found by where they sit, how loud they are and the gaps between lead phrases. Approximate: keep, drop or trim each one.':'No ad-libs found in this voice. Approximate: a quiet one in the middle, under the lead, cannot be told apart.'),...clips.map(c=>el('div',{class:'dkclip',data:{clip:String(c.id)}},clock(c.from)+' to '+clock(c.to))));
+      show(hearing,true); }
+
+    api.body.append(bring,card,want,work,hearing);
     for(const kind of ['dragenter','dragover']) api.drop.addEventListener(kind,e=>{ if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){ e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect='copy'; } });
     api.drop.addEventListener('drop',e=>{ const f=e.dataTransfer?[...e.dataTransfer.files]:[]; if(!f.length) return; e.preventDefault(); e.stopPropagation(); take(f); });
 
