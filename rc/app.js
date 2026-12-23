@@ -6622,10 +6622,11 @@
       m.vol=num(a[0],2,0,VOL_MAX); m.pan=clampN(a[1]|0,-100,100); m.mute=a[2]?1:0; m.solo=a[3]?1:0;
       m.lo=num(a[4],1,-12,12); m.mid=num(a[5],1,-12,12); m.hi=num(a[6],1,-12,12);
       m.rev=num(a[7],1,0,100); m.dly=num(a[8],1,0,100); });
+    // First what is on the lane: a loop from Sample a song has an id, so the one this song asks for is looked for.
+    loopFollows();
     // The restored mute bit describes a project whose reference is not the one in memory now — audio
     // is never persisted, so the two cannot be assumed to belong together. See guardSampleMute().
     guardSampleMute();
-    loopFollows();                     // except a loop from Sample a song, which has an id: that one is looked for
     if(Array.isArray(o.fx)){ fx.dlyTime=clampN(o.fx[0]|0,60,700); fx.dlyFb=clampN(o.fx[1]|0,0,70); fx.revSize=clampN(o.fx[2]|0,0,100); fx.comp=clampN(o.fx[3]|0,0,100); }
     if(o.pat) o.pat.forEach((pm,pi)=>{ if(pi<N_PATTERNS) ALL_IDS.forEach((id,ii)=>{ patterns[pi][id]=unmask(pm[ii]||0); }); });
     if(o.acc) o.acc.forEach((am,pi)=>{ if(pi<N_PATTERNS) drums.forEach((d,di)=>{ accents[pi][d.id]=unmask(am[di]||0); }); });
@@ -11800,7 +11801,7 @@
     if(!classicGuided() && !(DASH_PHONE&&DASH_PHONE.matches) && document.getElementById('studioEdHost')) setStudioEditor('ref');      // where Studio shows an import's own card
     return l.id; }
   function laneLoop(l,f){
-    cancelImportJob(); abExit(); refStopSrc(); refPos=0; stopSample();
+    cancelImportJob(); abExit(); refStopSrc(); refPos=0; stopSample(); setAside();
     const buf=new AudioBuffer({numberOfChannels:f.ch.length,length:f.ch[0].length,sampleRate:f.sr}); f.ch.forEach((c,i)=>buf.copyToChannel(c,i));
     smp.buf=buf; smp.name=l.name; smp.loop=l; smp.offset=0; smp.end=f.loop/f.sr; smp.rate=1; smp.half=false; smp.on=true; smp.file=null; smp.rms=null;
     smp.fmt='loop, '+l.bars+(l.bars===1?' bar':' bars'); smp.sr=f.sr; smp.chans=f.ch.length; smp.bytes=0; smp.bpm=l.bpm; smp.key=l.key; smp.mode=l.mode; smp.conf=1; smp.sugBpm=0;
@@ -11817,13 +11818,17 @@
   // An M. On a loop's lane it is his word on the loop too, so rights he confirmed while it was silent are not confirmed now.
   function flipMute(id){ mix[id].mute=mix[id].mute?0:1; if(id==='sample'&&smp.loop) provenance.confirmed=false; }
   // The loop a song asks for is the one on the lane: found again in this browser after a reload, an undo, or when a song is opened.
-  let walking=false;                   // true while Undo or Redo puts an earlier moment back
+  // A file he imported is not in the song. One that has to leave the lane for a loop is held here, so that Undo and Redo can put it back.
+  let walking=false, aside=null;       // `walking` is true while Undo or Redo puts an earlier moment back
+  function setAside(){ if(smp.buf&&!smp.loop) aside={smp:{...smp},imp,in:sampleIncluded}; }
+  function laneFile(a){
+    aside=null; Object.assign(smp,a.smp,{play:null}); imp=a.imp; sampleIncluded=a.in; guardSampleMute(); refSectHistReset(); sampleControls(); drawWave(); refreshSmpRate(); buildRemixPlan(); vocPaint(); renderRefCard(); renderRebuild(); refreshImportList(); paintImpMode(); syncBalance(); paintRefTab();
+    try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); } }
   function loopFollows(){
-    const want=sampleLoop, D=window.AuraSampleDesk;
-    if(!want){ if(smp.loop) emptyLane(); return; }
+    const want=sampleLoop, D=window.AuraSampleDesk; if(!walking) aside=null;
+    if(!want){ if(smp.loop){ emptyLane(); if(aside) laneFile(aside); } return; }
     if(smp.loop&&smp.loop.id===want.id){ smp.loop=want; loopChoice(want); refreshSmpRate(); return; }      // an Undo can change the tempo too
-    if(walking&&smp.buf&&!smp.loop){ sampleLoop=null; return; }      // a file brought in since then stays: there is no copy of it to bring back
-    if(smp.buf) emptyLane();
+    if(walking) setAside(); if(smp.buf) emptyLane();
     (D&&D.loops?D.loops.get(want.id):Promise.resolve(null)).catch(()=>null).then(f=>{ if(sampleLoop!==want) return;
       if(f) laneLoop(want,f); else toast('\u201c'+want.name+'\u201d is not in this browser, so its lane is empty. Make it again in \u201cSample a song\u201d.',9000); }); }
 
@@ -11870,6 +11875,7 @@
       // so a buffer too short to be music is a failure with its own message.
       if(buf.duration<MIN_MEDIA_SECONDS){
         const e=new Error('decoded '+buf.duration.toFixed(4)+'s'); e.auraReason='too-short'; throw e; }
+      const over=!!sampleLoop; if(over) pushHistory(); aside=null;      // it takes the place of a loop, and that is an edit of the song: one Undo brings the loop back
       smp.buf=buf; smp.name=file.name; smp.loop=null; sampleLoop=null; smp.offset=0; smp.end=null; smp.rate=1; smp.on=true; smp.file=file;   // rc.15: kept so the card can make it the beat
       try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); }   // the Atmosphere lane shows the import now, not on the next reload
       refSectHistReset();               // a new file is a new section; the old one's undos are gone
@@ -11884,7 +11890,7 @@
       // pushHistory() spends an undo step on it. The singer's next Cmd+Z would undo a mute they
       // never made instead of their last real edit. The mute is not an edit and must not be
       // undoable — guardSampleMute() re-asserts it on every restore anyway.
-      try{ hist.last=snapshot(); }catch(e){}
+      if(over) pushHistory(); else try{ hist.last=snapshot(); }catch(e){}
       smp.fmt=guessFormat(file); smp.sr=buf.sampleRate; smp.chans=buf.numberOfChannels; smp.bytes=file.size;
       inspectContext();                       // an imported file is a contextual object
       renderRefCard();
