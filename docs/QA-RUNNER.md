@@ -75,7 +75,7 @@ node qa/desk/browser.cjs --engines chromium,webkit,brave                  # the 
 
 Playwright is not a project dependency. Only `playwright-core` is installed, from an audited tarball, into
 `~/.local/share/aura-qa` (outside iCloud); the runner finds it there (`AURA_QA_PW` overrides the path).
-Browsers: `chromium-headless-shell` and `webkit` in `~/Library/Caches/ms-playwright`.
+Browsers: `chromium-headless-shell` and `webkit` in `~/.local/share/aura-qa/browsers` (they were in `~/Library/Caches`, which macOS empties).
 
 The `playwright` and `playwright-core` npm packages carry an agent surface (three `SKILL.md` files, agent
 and prompt templates, and `reinstall_*` scripts that delete and reinstall `/Applications/Google Chrome.app`).
