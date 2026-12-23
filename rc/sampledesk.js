@@ -529,6 +529,15 @@
     let head=tidy(n.artist)+' - '+tidy(n.title); while(size(head+tail)>240) head=[...head].slice(0,-1).join('').trimEnd();     // a Mac's limit is 255 bytes
     return head+tail; }
 
+  // ---------- what stays in this browser ----------
+  // The loops he put in his songs, by id, and the parts he ticked of the latest song. Both in this browser's own store, sent nowhere.
+  let shelf=null;
+  const shelves=()=>shelf||(shelf=new Promise((ok,no)=>{ const r=indexedDB.open('aura-desk',1); r.onupgradeneeded=()=>{ for(const s of ['loops','parts']) r.result.createObjectStore(s); }; r.onsuccess=()=>ok(r.result); r.onerror=()=>no(r.error); r.onblocked=()=>no(new Error('blocked')); }).catch(e=>{ shelf=null; throw e; }));
+  const inStore=(name,mode,work)=>shelves().then(d=>new Promise((ok,no)=>{ const t=d.transaction(name,mode), out={}; work(t.objectStore(name),out); t.oncomplete=()=>ok(out); t.onerror=()=>no(t.error); t.onabort=()=>no(t.error||new Error('stopped')); }));
+  // An id begins with its time, so the names sort by age; the oldest go when there are more than thirty.
+  const loops={ put:(id,f)=>inStore('loops','readwrite',st=>{ st.put({ch:f.ch,sr:f.sr,loop:f.loop},id); const q=st.getAllKeys(); q.onsuccess=()=>{ for(const k of q.result.sort().slice(0,-30)) st.delete(k); }; }),
+    get:id=>inStore('loops','readonly',(st,out)=>{ const q=st.get(id); q.onsuccess=()=>{ out.f=q.result; }; }).then(o=>o.f||null) };
+
   // ---------- the desk on the screen ----------
   // One element with its properties and what goes in it. Text goes in as text, so a name in a file or a title can never become part of the page.
   function el(tag,props,...kids){ const e=document.createElement(tag);
@@ -817,5 +826,5 @@
 
     return { opened(){}, closed(){ halt(); quiet(); if(busy) busy.abort(); busy=null; } }; }
 
-  root.AuraSampleDesk={ mount, pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch, chopsOf, renderFlip, keyShift, ideas, sayIdea, findAdlibs, splitAdlibs } };
+  root.AuraSampleDesk={ mount, loops, pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch, chopsOf, renderFlip, keyShift, ideas, sayIdea, findAdlibs, splitAdlibs } };
 })(typeof globalThis!=='undefined'?globalThis:window);

@@ -233,6 +233,9 @@
   const song=new Array(SONG_SLOTS).fill(null);
   // rc.15: the singer's own file this project is built on ({name, dur, size}), or null. See singOverMyBeat().
   let beat=null;
+  // The loop from Sample a song that is on the Sample lane: {id, name, tag, bars, bpm, key, mode, on}. Its sound is in this browser under
+  // `id` and nowhere else; `on` is the singer's own choice to have it in the track. Null when the lane holds anything else, or nothing.
+  let sampleLoop=null;
   // rc.18: how Aura made a beat ({v, seed, feel, bpm, key}), checked field by field; anything else is not one
   const beatGenOf=g=>(g&&Number.isInteger(g.v)&&g.v>0&&Number.isInteger(g.seed)&&g.seed>0&&g.seed<1000000&&['dark','emotional','dreamy'].includes(g.feel)
     &&[130,140,150].includes(g.bpm)&&Number.isInteger(g.key)&&g.key>=0&&g.key<12)?{v:g.v,seed:g.seed,feel:g.feel,bpm:g.bpm,key:g.key}:null;
@@ -6374,12 +6377,17 @@
       // rc.15 `beat`: the singer's own file this project is built on (its name, length and size; never its audio).
       // Additive and optional: written only for such a project, so every other project saves exactly as before.
       ...(beat ? { beat: { name: beat.name, dur: beat.dur, size: beat.size, ...(beat.gen ? { gen: beat.gen } : {}) } } : {}),   // rc.18: gen, how Aura made it
+      // `lp`: the loop from Sample a song on the Sample lane (its name, tag, bars and id; never its audio). Written only while there is one.
+      ...(sampleLoop ? { lp: { ...sampleLoop } } : {}),
       // While an energy preview plays, the previewed section's notes are the ones remembered when it
       // started (enSerialPat, with `lo` above), so an autosave mid-preview saves the original.
       pat:patterns.map((p,i)=>{ const sv=enSerialPat(i); return ALL_IDS.map(id=>maskOf(sv?sv.lanes[id]:p[id])); }),
       acc:accents.map((a,i)=>{ const sv=enSerialPat(i); return drums.map(d=>maskOf(sv?sv.acc[d.id]:a[d.id])); }),
       song:song.slice(), mute:{...mutes}, dv:drums.map(d=>Math.round(BUS_VOL[d.id]*100)), cp:currentPattern };
   }
+  // What a saved loop may say. A tag nobody knows counts as Demo Only, the strictest.
+  function loopOf(o){ if(!o||typeof o!=='object'||!/^[a-z0-9-]{8,40}$/.test(String(o.id))) return null;
+    return {id:String(o.id), name:String(o.name||'Loop').slice(0,200), tag:['mine','licensed'].includes(o.tag)?o.tag:'demo', bars:clampN(o.bars|0,1,64), bpm:clampN(o.bpm|0,60,160), key:clampN(o.key|0,0,11), mode:o.mode==='major'?'major':'minor', on:o.on?1:0}; }
   // ---------- readable .aura mapping (export/import ONLY; internal state stays compact) ----------
   // Compact keys are used by autosave and share links and must not change. Exported project
   // files translate to documented names so the format is self-describing.
@@ -6455,6 +6463,7 @@
     cancelImportJob();
     beat=(o.beat&&typeof o.beat.name==='string') ? {name:o.beat.name.slice(0,200), dur:Math.max(0,+o.beat.dur||0), size:Math.max(0,+o.beat.size||0), ...(beatGenOf(o.beat.gen)?{gen:beatGenOf(o.beat.gen)}:{})} : null;
     if(beat&&beat.gen) setTimeout(remakeBeatIfMade,60);   // rc.18: a beat Aura made comes back by itself
+    sampleLoop=loopOf(o.lp);
     if(o.k!=null) setKey(o.k, null);
     if(o.m) setKey(null, o.m);
     if(o.bpm){ bpmEl.value=o.bpm; bpmVal.textContent=o.bpm; }
@@ -6587,6 +6596,7 @@
     // The restored mute bit describes a project whose reference is not the one in memory now — audio
     // is never persisted, so the two cannot be assumed to belong together. See guardSampleMute().
     guardSampleMute();
+    loopFollows();                     // except a loop from Sample a song, which has an id: that one is looked for
     if(Array.isArray(o.fx)){ fx.dlyTime=clampN(o.fx[0]|0,60,700); fx.dlyFb=clampN(o.fx[1]|0,0,70); fx.revSize=clampN(o.fx[2]|0,0,100); fx.comp=clampN(o.fx[3]|0,0,100); }
     if(o.pat) o.pat.forEach((pm,pi)=>{ if(pi<N_PATTERNS) ALL_IDS.forEach((id,ii)=>{ patterns[pi][id]=unmask(pm[ii]||0); }); });
     if(o.acc) o.acc.forEach((am,pi)=>{ if(pi<N_PATTERNS) drums.forEach((d,di)=>{ accents[pi][d.id]=unmask(am[di]||0); }); });
@@ -10498,7 +10508,7 @@
     try{ updateExportLabel(); syncTakeUI(); paintVoxTrack(); }catch(_){} try{ renderStudioArrangement(); }catch(_){} try{ renderTakeRoom(); }catch(_){} }
   function ujApply(e, redo){
     if(e==='p'){ const A=redo?hist.future:hist.past, B=redo?hist.past:hist.future; if(!A.length) return false;
-      B.push(hist.last); hist.last=A.pop(); restore(hist.last); toast(redo?'Redo':'Undo'); return true; }
+      B.push(hist.last); hist.last=A.pop(); walking=true; try{ restore(hist.last); } finally{ walking=false; } toast(redo?'Redo':'Undo'); return true; }
     if(e&&e.t==='clip'){ const ok=withTrack(e.id,()=>{ const A=redo?takeHist.future:takeHist.past, B=redo?takeHist.past:takeHist.future; if(!A.length) return false;
         B.push(takeSnapshot()); takeRestore(A.pop()); take.sel=null; return true; });
       if(!ok) return false; voxDirty(e.id); ujTakeRedraw(); toast(redo?'Redo: the take':'Undo: the take'); return true; }
@@ -10560,7 +10570,7 @@
 
   function newProject(){ if(!confirm('Start a new project? Your current track will be cleared.')) return; newProjectNow(); }
   function newProjectNow(o){
-    cancelImportJob(); beat=null;                     // an analysis in flight must not land in the new project
+    cancelImportJob(); beat=null; sampleLoop=null; loopFollows();     // an analysis in flight must not land in the new project
     stop(); patterns.forEach((p,i)=>{ ALL_IDS.forEach(id=>p[id]=new Array(STEPS).fill(false)); p.melody=[];
       drums.forEach(d=>accents[i][d.id]=new Array(STEPS).fill(false)); });
     song.fill(null); renderAllSlots();   // else the new project shows the old song's shape
@@ -11681,6 +11691,7 @@
   function includeSample(on){
     mix.sample.mute=on?0:1;
     sampleIncluded=!mix.sample.mute;      // the singer asked for it, in so many words
+    if(smp.loop&&sampleLoop) sampleLoop.on=on?1:0;
     // Kept as the track, the song plays at its own speed; the project takes its tempo so Aura's parts line up
     // (Philip, 2026-11-03). The tempo control holds whole BPM, so it is the nearest one; the song itself is untouched.
     // A loop from Sample a song follows the project's tempo instead, so it leaves the tempo alone.
@@ -11691,6 +11702,29 @@
     if(playing){ stopSample(); sampleSrc=scheduleSample(ac,liveBus,now()+.05,null); }
     toast(mix.sample.mute?'Your recording is out of the track and out of your export'
                          :smp.loop?'Your loop is part of the track now, and will be in your export.':'Your recording is now part of the track, as it is, and will be in your export.'+tempoNote);
+  }
+  // Nothing on the Sample lane: the card's own Remove, and a song that has no loop where the last one had.
+  function emptyLane(){
+    const drop=document.getElementById('smpDrop');
+    // Teardown order matters: leave the comparison and stop the audition BEFORE the buffer goes,
+    // so no node is left pointing at a buffer that no longer exists. The import job is cancelled
+    // first of all — removing the reference while it is still being analysed must not let the
+    // analysis finish and repopulate the card for a file that is gone.
+    cancelImportJob();
+    abExit(); refStopSrc(); refPos=0;
+    stopSample(); smp.buf=null; smp.loop=null; smp.on=false; smp.bpm=0; smp.rms=null; paintRefTab();
+    smp.offset=0; smp.end=null; refSectHistReset();
+    {const sect=document.getElementById('refSect'); if(sect) sect.hidden=true;}
+    document.getElementById('smpWave').classList.remove('on');
+    document.getElementById('smpCtrls').style.display='none';
+    document.getElementById('smpPlan').style.display='none';
+    const ab=document.getElementById('refAB'); if(ab){ ab.hidden=true; }
+    const cmp=document.getElementById('refCompare'); if(cmp) cmp.setAttribute('aria-expanded','false');
+    if(drop) drop.textContent='Drop another audio or video file here to replace it';
+    voc.mode='full'; voc.buf=null; voc.ready=false; vocPaint();
+    smpStatus('No recording loaded'); clearRebuild(); renderRefCard(); refreshImportList();
+    syncBalance(); showAudioTab(false);
+    try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); }
   }
   // The controls on the import card, set to what is now on the lane: a file that was read, or a loop from Sample a song.
   function sampleControls(){
@@ -11711,18 +11745,31 @@
   // choice on its card puts it in the export. Its sound holds the start again after the end, for a player that reads a little past it;
   // the chosen part marks the loop itself, and a chosen part is what repeats (sampleRunsOnce).
   function placeLoop(f){
-    cancelImportJob(); abExit(); refStopSrc(); refPos=0; stopSample(); ensureCtx();
-    const buf=ac.createBuffer(f.ch.length,f.ch[0].length,f.sr); f.ch.forEach((c,i)=>buf.copyToChannel(c,i));
-    oneCheckpoint(()=>{
-      smp.buf=buf; smp.name=f.name; smp.loop={name:f.name,bars:f.bars,bpm:f.bpm}; smp.offset=0; smp.end=f.loop/f.sr; smp.rate=1; smp.half=false; smp.on=true; smp.file=null; smp.rms=null;
-      smp.fmt='loop, '+f.bars+(f.bars===1?' bar':' bars'); smp.sr=f.sr; smp.chans=f.ch.length; smp.bytes=0; smp.bpm=f.bpm; smp.key=f.key; smp.mode=f.mode; smp.conf=1; smp.sugBpm=0;
-      const half=document.getElementById('smpHalf'); if(half) half.checked=false;
-      if(f.setTempo&&+bpmEl.value!==f.bpm){ bpmEl.value=String(f.bpm); bpmVal.textContent=String(f.bpm); }
-      mix.sample.mute=1; impMuteOwner=null; sampleIncluded=false; applyGroupLive('sample'); syncMixerUI(); });
-    voc.mode='full'; voc.buf=null; voc.ready=false; clearRebuild(); vocPaint(); refSectHistReset(); inspectContext(); renderRefCard(); sampleControls(); drawWave(); refreshSmpRate(); buildRemixPlan(); refreshImportList(); syncBalance();
-    try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); }
-    smpStatus(f.name+': a loop of '+f.bars+(f.bars===1?' bar':' bars')+' at '+f.bpm+' BPM. It is muted until you include it.'); showAudioTab(true);
-    paintRefTab(); if(!classicGuided() && !(DASH_PHONE&&DASH_PHONE.matches) && document.getElementById('studioEdHost')) setStudioEditor('ref'); }      // where Studio shows an import's own card
+    const D=window.AuraSampleDesk, l=loopOf({id:Date.now().toString(36)+'-'+[...crypto.getRandomValues(new Uint8Array(5))].map(x=>x.toString(36).padStart(2,'0')).join(''), name:f.name, tag:f.tag, bars:f.bars, bpm:f.bpm, key:f.key, mode:f.mode, on:0});
+    oneCheckpoint(()=>{ beat=null; sampleLoop=l; if(f.setTempo&&+bpmEl.value!==f.bpm){ bpmEl.value=String(f.bpm); bpmVal.textContent=String(f.bpm); } laneLoop(l,f); });
+    D.loops.put(l.id,{ch:f.ch,sr:f.sr,loop:f.loop}).catch(e=>{ console.warn('Aura: the loop was not kept', e); toast('Your loop is in the song, but this browser would not keep its sound. Export before you close the page.',9000); });
+    smpStatus(l.name+': a loop of '+l.bars+(l.bars===1?' bar':' bars')+' at '+l.bpm+' BPM. It is muted until you include it.'); inspectContext(); showAudioTab(true);
+    if(!classicGuided() && !(DASH_PHONE&&DASH_PHONE.matches) && document.getElementById('studioEdHost')) setStudioEditor('ref'); }      // where Studio shows an import's own card
+  function laneLoop(l,f){
+    cancelImportJob(); abExit(); refStopSrc(); refPos=0; stopSample();
+    const buf=new AudioBuffer({numberOfChannels:f.ch.length,length:f.ch[0].length,sampleRate:f.sr}); f.ch.forEach((c,i)=>buf.copyToChannel(c,i));
+    smp.buf=buf; smp.name=l.name; smp.loop=l; smp.offset=0; smp.end=f.loop/f.sr; smp.rate=1; smp.half=false; smp.on=true; smp.file=null; smp.rms=null;
+    smp.fmt='loop, '+l.bars+(l.bars===1?' bar':' bars'); smp.sr=f.sr; smp.chans=f.ch.length; smp.bytes=0; smp.bpm=l.bpm; smp.key=l.key; smp.mode=l.mode; smp.conf=1; smp.sugBpm=0;
+    const half=document.getElementById('smpHalf'); if(half) half.checked=false;
+    loopChoice(l); voc.mode='full'; voc.buf=null; voc.ready=false; clearRebuild(); vocPaint(); refSectHistReset(); renderRefCard(); sampleControls(); drawWave(); refreshSmpRate(); buildRemixPlan(); refreshImportList(); syncBalance(); paintRefTab();
+    try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); } }
+  // In the track or not, as the singer left it. The loop is the song's own, so its choice is saved with the song.
+  function loopChoice(l){ sampleIncluded=!!l.on; impMuteOwner=null; mix.sample.mute=l.on?0:1; applyGroupLive('sample'); syncMixerUI(); }
+  // The loop a song asks for is the one on the lane: found again in this browser after a reload, an undo, or when a song is opened.
+  let walking=false;                   // true while Undo or Redo puts an earlier moment back
+  function loopFollows(){
+    const want=sampleLoop, D=window.AuraSampleDesk;
+    if(!want){ if(smp.loop) emptyLane(); return; }
+    if(smp.loop&&smp.loop.id===want.id){ smp.loop=want; loopChoice(want); return; }
+    if(walking&&smp.buf&&!smp.loop){ sampleLoop=null; return; }      // a file brought in since then stays: there is no copy of it to bring back
+    if(smp.buf) emptyLane();
+    (D&&D.loops?D.loops.get(want.id):Promise.resolve(null)).catch(()=>null).then(f=>{ if(sampleLoop!==want) return;
+      if(f) laneLoop(want,f); else toast('\u201c'+want.name+'\u201d is not in this browser, so its lane is empty. Make it again in \u201cSample a song\u201d.',9000); }); }
 
   async function loadSampleFile(file){
     if(!file) return;
@@ -11767,7 +11814,7 @@
       // so a buffer too short to be music is a failure with its own message.
       if(buf.duration<MIN_MEDIA_SECONDS){
         const e=new Error('decoded '+buf.duration.toFixed(4)+'s'); e.auraReason='too-short'; throw e; }
-      smp.buf=buf; smp.name=file.name; smp.loop=null; smp.offset=0; smp.end=null; smp.rate=1; smp.on=true; smp.file=file;   // rc.15: kept so the card can make it the beat
+      smp.buf=buf; smp.name=file.name; smp.loop=null; sampleLoop=null; smp.offset=0; smp.end=null; smp.rate=1; smp.on=true; smp.file=file;   // rc.15: kept so the card can make it the beat
       try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); }   // the Atmosphere lane shows the import now, not on the next reload
       refSectHistReset();               // a new file is a new section; the old one's undos are gone
       // A recording arrives as a REFERENCE, not as part of the track. scheduleSample() renders into
@@ -12510,26 +12557,7 @@
       urlIn.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); if(!urlBusy) go(); } });
     }
     wireDropTarget(document.getElementById('v-smp'));
-    document.getElementById('smpClear').addEventListener('click',()=>{
-      // Teardown order matters: leave the comparison and stop the audition BEFORE the buffer goes,
-      // so no node is left pointing at a buffer that no longer exists. The import job is cancelled
-      // first of all — removing the reference while it is still being analysed must not let the
-      // analysis finish and repopulate the card for a file that is gone.
-      cancelImportJob();
-      abExit(); refStopSrc(); refPos=0;
-      stopSample(); smp.buf=null; smp.on=false; smp.bpm=0; smp.rms=null; paintRefTab();
-      smp.offset=0; smp.end=null; refSectHistReset();
-      {const sect=document.getElementById('refSect'); if(sect) sect.hidden=true;}
-      document.getElementById('smpWave').classList.remove('on');
-      document.getElementById('smpCtrls').style.display='none';
-      document.getElementById('smpPlan').style.display='none';
-      const ab=document.getElementById('refAB'); if(ab){ ab.hidden=true; }
-      const cmp=document.getElementById('refCompare'); if(cmp) cmp.setAttribute('aria-expanded','false');
-      if(drop) drop.textContent='Drop another audio or video file here to replace it';
-      voc.mode='full'; voc.buf=null; voc.ready=false; vocPaint();
-      smpStatus('No recording loaded'); clearRebuild(); renderRefCard(); refreshImportList();
-      syncBalance(); showAudioTab(false);
-      try{ renderStudioArrangement(); }catch(e){ console.warn('Aura: lanes redraw failed', e); } });
+    document.getElementById('smpClear').addEventListener('click',()=>{ sampleLoop=null; emptyLane(); autosave(); });
     document.getElementById('smpHalf').addEventListener('change',e=>{ smp.half=e.target.checked; refreshSmpRate();
       if(playing){ stopSample(); sampleSrc=scheduleSample(ac,liveBus,now()+.05,null); } });
     document.getElementById('smpHP').addEventListener('input',e=>{ smp.hp=+e.target.value;
