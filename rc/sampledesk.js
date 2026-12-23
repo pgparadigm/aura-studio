@@ -101,5 +101,137 @@
       return {file:f,t,score:.7*t+.3*a-.15*differ-.005*Math.max(0,name.length-title.length-artist.length)}; })
       .filter(m=>m.t>=.6&&m.score>=.5).sort((x,y)=>y.score-x.score||x.file.name.localeCompare(y.file.name)).slice(0,n).map(({file,score})=>({file,score})); }
 
-  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs } };
+  // ---------- what he asks for ----------
+  // Local rules, no cloud. Everything is worked out in the five things a song can be split into here, and named again afterwards.
+  const ATOMS=['lead','adlibs','drums','bass','melody'], MUSIC=['drums','bass','melody'], VOICE=['lead','adlibs'];
+  const PARTS={
+    instrumental:{label:'Full Instrumental',say:'the full instrumental',of:MUSIC}, lead:{label:'Lead Vocal',say:'the lead vocal',of:['lead']},
+    vocals:{label:'All Vocals',say:'all the vocals',of:VOICE}, adlibs:{label:'Ad-Libs',say:'the ad-libs',of:['adlibs']},
+    drums:{label:'Drums',say:'the drums',of:['drums']}, bass:{label:'Bass',say:'the bass',of:['bass']}, melody:{label:'Melody',say:'the melody',of:['melody']} };
+  const VOCAL='(?:vocals?|voices?|vox|singing|singers?)';
+  // Read in this order: a longer name before the shorter one inside it.
+  const KIT='bass drums?|kicks?(?: drums?)?|snares?(?: drums?)?|(?:hi ?)?hats?|claps?|cymbals?|toms?|shakers?|rim ?shots?';
+  const INSTRUMENT='(?:(?:electric|acoustic|lead|rhythm) )?(?:pianos?|keys|keyboards?|guitars?|synths?|strings?|violins?|cellos?|horns?|brass|sax(?:ophone)?s?|trumpets?|flutes?|organs?|harps?)(?: leads?)?';
+  const NAMES=[
+    [new RegExp(KIT),['drums'],()=>'Aura can\u2019t split the drum kit, so this is all the drums.'],
+    [new RegExp(INSTRUMENT),['melody'],w=>'Aura can\u2019t pick out one instrument, so the '+w+' comes with the rest of the melody.'],
+    [new RegExp('(?:back(?:ing|ground|up)|bg) '+VOCAL+'|harmon(?:y|ies)|doubles?|ad libs?|adlibs?'),['adlibs']],
+    [new RegExp('(?:lead|main) '+VOCAL),['lead']],
+    [new RegExp(VOCAL+'|a ?capp?ell?as?'),VOICE],
+    [/drum (?:beat|kit|track|part|break|loop)s?|drums?|drumming|percussion/,['drums']],
+    [/bass ?lines?|sub ?bass|bass|808s?/,['bass']],
+    [/(?:full )?instrumentals?|karaoke|(?:backing|instrumental) track|beat|music/,MUSIC],
+    [/melod(?:y|ies)|chords?/,['melody']] ];
+  const named=set=>{                                        // five things back to the fewest names that say them
+    const out=[], has=a=>a.every(x=>set.has(x));
+    if(has(VOICE)) out.push('vocals'); else for(const x of VOICE) if(set.has(x)) out.push(x);
+    if(has(MUSIC)) out.unshift('instrumental'); else for(const x of MUSIC) if(set.has(x)) out.push(x);
+    return out; };
+
+  // Words that turn what follows away, words that turn it back, and words for the whole song.
+  const AWAY="don't (?:want|include|need|give me|keep|play)|do not (?:want|include|need|keep|play)|get rid of|leave out|take out|take away|cut out|without|w/o|minus|less|except(?: for)?|excluding|besides|but|remov(?:e|ing)|cut|drop|lose|mute|kill|strip|not|no";
+  const BACK='only|just|solo|isolate|keep|give me|extract|get|want|with|pull out|grab|use|plus|add';
+  const WHOLE='everything(?: else)?|all of it|(?:the )?(?:whole|full|entire) (?:song|track|mix|thing)|the (?:song|track|mix|original|rest)';
+  const TOKEN=new RegExp("(?<![a-z0-9'])(?:(?<away>"+AWAY+')|(?<back>'+BACK+')|(?<whole>'+WHOLE+')|(?<or>n?or)|'+NAMES.map(([r],i)=>'(?<n'+i+'>'+r.source+')').join('|')+")(?![a-z0-9'])|(?<comma>,)|(?<stop>[.;])",'g');
+
+  // "four bars", "twenty five seconds": numbers in words, as figures.
+  const ONES='zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+  const TENS={twenty:20,thirty:30,forty:40,fifty:50,sixty:60,ninety:90};
+  const figures=s=>s.replace(new RegExp('\\b('+Object.keys(TENS).join('|')+')(?: ('+ONES.slice(1,10).join('|')+'))?\\b','g'),(m,t,o)=>TENS[t]+(o?ONES.indexOf(o):0))
+    .replace(new RegExp('\\b('+ONES.join('|')+')\\b(?= (?:bars?|seconds?|minutes?)\\b)','g'),(m,o)=>ONES.indexOf(o));
+
+  // A moment: 0:42, 1:02:03.5, 42s, 42 seconds, 1 minute 5 seconds, bar 9. A bare number counts as seconds, but only where the words around it say a time.
+  const CLOCK='\\d{1,2}:\\d{2}:\\d{2}(?:\\.\\d+)?|\\d{1,3}:\\d{2}(?:\\.\\d+)?', SECS='(?:seconds?|secs?|s)\\b', MINS='(?:minutes?|mins?|m)\\b';
+  const MOMENT='(?:'+CLOCK+'|\\d+(?:\\.\\d+)? ?'+MINS+'(?: (?:and )?\\d+(?:\\.\\d+)? ?'+SECS+')?|\\d+(?:\\.\\d+)? ?'+SECS+'|bar \\d+)', NUM='\\d+(?:\\.\\d+)?';
+  function moment(x,unit){
+    let m; if((m=x.match(/^bar (\d+)$/))) return {bar:+m[1]};
+    if(x.includes(':')) return {t:x.split(':').reduce((a,v)=>a*60+ +v,0)};
+    if((m=x.match(new RegExp('^('+NUM+') ?'+MINS+'(?: (?:and )?('+NUM+'))?')))) return {t:+m[1]*60+(+m[2]||0)};
+    return {t:parseFloat(x)*(/^m/.test(unit||'')?60:1)}; }
+  const length=(n,unit)=>/^b/.test(unit)?{bars:+n}:{t:+n*(/^m/.test(unit)?60:1)};
+  const UNIT='bars?|seconds?|secs?|s|minutes?|mins?', FROM='(?:starting (?:at|from)|from|at|after|since|past)', TO='(?:to|until|till|through|thru)';
+  // Each rule takes its words out of the sentence, so that nothing in a time is read again as a part.
+  const STRETCH=[
+    [new RegExp(' (?:from |between )?('+MOMENT+') (?:'+TO+'|and) ('+MOMENT+')'),(m,a,b)=>({from:moment(a),to:moment(b)})],
+    [new RegExp(' (?:from |between )?('+NUM+') (?:'+TO+'|and) ('+NUM+') ?(seconds?|secs?|s|minutes?|mins?)\\b'),(m,a,b,u)=>({from:moment(a,u),to:moment(b,u)})],
+    [new RegExp(' bars? (\\d+) (?:'+TO+'|and) (?:bar )?(\\d+)'),(m,a,b)=>({from:{bar:+a},to:{bar:+b+1}})],
+    [new RegExp(' (?:from|between) ('+MOMENT+'|'+NUM+') (?:'+TO+'|and) ('+MOMENT+'|'+NUM+')'),(m,a,b)=>({from:moment(a),to:moment(b)})],
+    [new RegExp(' '+FROM+' ('+MOMENT+'),? (?:for )?('+NUM+') ?('+UNIT+')\\b'),(m,a,n,u)=>({from:moment(a),len:length(n,u)})],
+    [new RegExp(' ('+NUM+') ?('+UNIT+')\\b((?: of)?(?: [a-z,&\']+)*?) '+FROM+' ('+MOMENT+')'),(m,n,u,mid,a)=>({from:moment(a),len:length(n,u),keep:mid})],
+    [new RegExp(' (?:the )?(first|opening|last|final) (?:('+NUM+') ?)?('+UNIT+')\\b'),(m,w,n,u)=>{ const len=length(n||1,u); return w==='last'||w==='final'?{end:true,len}:{from:len.bars?{bar:1}:{t:0},len}; }],
+    [new RegExp(' (?:before|up to|'+TO+') ('+MOMENT+')'),(m,a)=>({to:moment(a)})],
+    [new RegExp(' (?:in|on|just) (bar \\d+)\\b'),(m,a)=>({from:moment(a),len:{bars:1}})],
+    [new RegExp(' '+FROM+' ('+MOMENT+')(?: on(?:wards?)?\\b)?'),(m,a)=>({from:moment(a)})] ];
+  function takeStretch(s){
+    for(const [re,make] of STRETCH){ const m=s.match(re); if(!m) continue;
+      const {keep='',...range}=make(...m); return {s:s.replace(re,keep+' '),range}; }
+    return {s,range:null}; }
+
+  const SECTION=/ the (hook|chorus|verse|bridge|intro|outro|pre ?chorus|refrain|break ?down|drop)(?= |[,.;])/;
+  const LATER=/ (?:slow(?:ed|er)?|sp(?:ed|eed)|faster|pitch(?:ed)?|transposed?|revers(?:e|ed)|backwards|chop(?:ped|s)?|stretch(?:ed)?|flip(?:ped)?|half ?time|double ?time)(?: it)?(?: up| down)?(?: (?:by )?\d+)?(?: (?:semitones?|octaves?))?(?= |[,.;])/g;
+  const FILLER=new Set(("a an the of my me us it its it's own this that these those some any all whole full entire part parts section bit piece track song file one in on to at for from as is are be been so then "+
+    "i i'd i'll im i'm you your we can could would will please pls like need let let's make making sound sounds version thing stuff now here there also too really very ok okay hey aura do does did have has got no's out off up bars bar").split(' '));
+  const TRY='Try \u201conly the ad-libs\u201d, \u201cdrums and bass, no vocals\u201d, \u201cthe vocal from 0:42 to 0:58\u201d or \u201cloop the best 4 bars\u201d.';
+  const LOOPS=[1,2,4,8];
+  function parseRequest(text){
+    let s=' '+String(text||'').toLowerCase().replace(/[\u2018\u2019]/g,"'").replace(/(\d) ?[-\u2013\u2014] ?(?=\d)/g,'$1 to ').replace(/[-_\u2013\u2014]/g,' ').replace(/\s+/g,' ')+' ';
+    s=figures(s);
+    let best=0; s=s.replace(/ (?:the )?(?:best|strongest|catchiest|tightest|nicest)(?: (\d+) ?bars?| (?:bar|part|bit|section|loop))?(?= |[,.;])/,(m,n)=>{ best=+n||4; return ' '; });
+    const cut=takeStretch(s), range=cut.range; s=cut.s;
+    let bars=0; const looped=/ (?:loop(?:s|ed|ing)?|on repeat|repeat(?:ed|ing)?)(?= |[,.;])/.test(s);
+    if(looped) s=s.replace(/ (\d+) ?bars?(?= |[,.;])/,(m,n)=>{ bars=+n; return ' '; });
+    const closed=range&&(range.to||range.len), loop=best||(looped&&!closed)?{bars:LOOPS.reduce((a,b)=>Math.abs(b-(best||bars||4))<=Math.abs(a-(best||bars||4))?b:a),best:true}:looped?{best:false}:null;
+    s=s.replace(/ (?:take|leave|cut|strip|keep) ([^,.;]*?) out(?= |[,.;])/g,' without $1 ;');
+    let section='', later=false; const notes=[], note=t=>{ if(!notes.includes(t)) notes.push(t); };
+    s=s.replace(SECTION,(m,w)=>{ section=w; return ' '; }).replace(LATER,()=>{ later=true; return ' '; });
+    const tokens=[...s.matchAll(TOKEN)].map(m=>{ const k=Object.keys(m.groups).find(g=>m.groups[g]!==undefined), n=/^n\d/.test(k)?NAMES[+k.slice(1)]:null;
+      if(n&&n[2]) note(n[2](m[0])); return {k,w:m[0],of:n?n[1]:null}; });
+    if(later) note('Chops, pitch and speed come after this, under Flip it.');
+    const missed=[...new Set(s.replace(TOKEN,' ').replace(/ (?:loop(?:s|ed|ing)?|on repeat|repeat(?:ed|ing)?|and)(?= )/g,' ').split(/[^\p{L}\p{N}':]+/u).filter(w=>w&&!FILLER.has(w)))].slice(0,4);
+    if(missed.length) note('I didn\u2019t catch '+missed.map(w=>'\u201c'+w+'\u201d').join(', ')+'.');
+    const want=new Set(), not=new Set(); let away='', whole=false;
+    tokens.forEach((t,i)=>{
+      if(t.k==='away') away=t.w; else if(t.k==='back'||t.k==='stop') away='';
+      else if(t.k==='whole'){ if(!away) whole=true; }
+      // "no vocals, drums and bass" asks for drums and bass; "no drums, bass or vocals" asks for neither. The "or" tells them apart.
+      else if(t.k==='comma'){ if(away==='no'||away==='not'){ let j=i+1; while(tokens[j]&&!/^(away|back|stop|or)$/.test(tokens[j].k)) j++; if(!tokens[j]||tokens[j].k!=='or') away=''; } }
+      else if(t.of) t.of.forEach(x=>(away?not:want).add(x)); });
+    if(!want.size&&(whole||not.size)) ATOMS.forEach(x=>want.add(x));
+    const left=new Set([...want].filter(x=>!not.has(x))), out={parts:named(left),without:named(not),range,loop,notes,problem:''};
+    if(section&&!range) out.problem='Aura can\u2019t tell where the '+section+' is. Say a time, like \u201cfrom 0:42 to 0:58\u201d.';
+    else if(!want.size&&!range&&!loop) out.problem='I didn\u2019t catch a part of the song in that. '+TRY;
+    else if(want.size&&!left.size) out.problem='That leaves nothing. Name at least one part to keep.';
+    else if(range&&range.from&&range.to&&(range.from.t>=range.to.t||range.from.bar>=range.to.bar)) out.problem='That stretch ends before it starts.';
+    return out; }
+
+  const list=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
+  const clock=t=>{ const m=Math.floor(t/60), s=Math.round((t-m*60)*10)/10; return m+':'+(s<10?'0':'')+s; };
+  const count=(n,unit)=>n+' '+unit+(n===1?'':'s'), span=len=>len.bars?count(len.bars,'bar'):count(len.t,'second');
+  const NAMED={instrumental:'full instrumental',lead:'lead vocal',vocals:'vocals',adlibs:'ad-libs',drums:'drums',bass:'bass',melody:'melody'};
+  function sayStretch(r){
+    if(!r) return 'the whole song';
+    if(r.end) return 'the last '+span(r.len);
+    const one=p=>p.bar?'bar '+p.bar:clock(p.t);
+    if(r.from&&r.to) return r.from.bar&&r.to.bar?(r.to.bar-1===r.from.bar?one(r.from):'bars '+r.from.bar+' to '+(r.to.bar-1)):'from '+one(r.from)+' to '+one(r.to);
+    if(r.from&&r.len) return r.from.bar&&r.len.bars===1?one(r.from):(r.from.t===0||r.from.bar===1)?'the first '+span(r.len):'from '+one(r.from)+' for '+span(r.len);
+    return r.from?'from '+one(r.from)+' to the end':'from the start to '+one(r.to); }
+  function sayRequest(q){
+    const names=q.parts.map(p=>NAMED[p]), all=!names.length, best=q.loop&&q.loop.best;
+    let t=best?'The best '+count(q.loop.bars,'bar')+' of '+(all?'everything':'the '+list(names)):all?'Everything':names.length===1?'Only the '+names[0]:list(names);
+    if(q.without.length&&names.length>1) t+=', without the '+list(q.without.map(p=>NAMED[p]));
+    if(q.range||!q.loop) t+=', '+sayStretch(q.range);
+    if(q.loop) t+=', as a loop';
+    return t[0].toUpperCase()+t.slice(1)+'.'; }
+
+  // ---------- the name of an export ----------
+  // Artist - Title (Part) | Vibe Vibe | BPM BPM. Nothing is filled in for him: a field he has not given stops the name.
+  const tidy=s=>String(s||'').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+/,'').trim();
+  const nameNeeds=n=>['artist','title','vibe'].filter(k=>!tidy(n[k])).concat(+n.bpm>0?[]:['bpm']);
+  function fileName(n){
+    if(nameNeeds(n).length) return '';
+    const vibe=tidy(n.vibe).replace(/(^| )(\p{L})/gu,(m,a,b)=>a+b.toUpperCase()), tail=' ('+tidy(n.part)+') | '+vibe+' | '+Math.round(n.bpm)+' BPM.'+n.ext, size=s=>new TextEncoder().encode(s).length;
+    let head=tidy(n.artist)+' - '+tidy(n.title); while(size(head+tail)>240) head=[...head].slice(0,-1).join('').trimEnd();     // a Mac's limit is 255 bytes
+    return head+tail; }
+
+  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds } };
 })(typeof globalThis!=='undefined'?globalThis:window);

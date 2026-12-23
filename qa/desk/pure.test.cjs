@@ -135,3 +135,85 @@ test('the best three matches come first, and a folder without the song gives non
   assert.deepEqual(top({ artist: '', title: '' }, files), []);
   assert.deepEqual(top({ artist: 'Some Artist', title: 'Midnight Train' }, []), []);
 });
+
+// ---------- what he asks for ----------
+const parts = t => P.parseRequest(t).parts.join('+');
+const each = (want, fn) => { for (const t in want) assert.deepEqual([t, fn(t)], [t, want[t]]); };
+// The break: a part he named left out, or one he did not name added.
+test('the parts he names are the parts he gets', () => {
+  each({ 'only the ad-libs': 'adlibs', 'Full Instrumental': 'instrumental', 'lead vocal': 'lead', 'ALL VOCALS': 'vocals', 'just the adlibs please': 'adlibs', 'ad libs': 'adlibs', 'the drums': 'drums', 'bassline': 'bass',
+    'give me the acapella': 'vocals', 'a cappella': 'vocals', 'just the singing': 'vocals', 'the main vocal': 'lead', 'backing vocals': 'adlibs', 'the harmonies': 'adlibs', 'drums and bass': 'drums+bass', 'bass, drums & melody': 'instrumental',
+    'the beat': 'instrumental', 'the drum beat': 'drums', 'karaoke version': 'instrumental', 'the 808s': 'bass', 'chords': 'melody', 'lead vocal and ad-libs': 'vocals', 'I want the voice and the drums': 'vocals+drums',
+    'isolate the bass': 'bass', 'can you pull out the vocals': 'vocals', 'drums, bass': 'drums+bass' }, parts);
+});
+
+// The break: "no vocals" giving him the vocals.
+test('no, without and everything but take parts away', () => {
+  each({ 'drums and bass, no vocals': 'drums+bass', 'no vocals': 'instrumental', 'without the voice': 'instrumental', 'the song without the drums': 'vocals+bass+melody', 'everything but the drums': 'vocals+bass+melody',
+    'everything except the ad-libs': 'instrumental+lead', 'vocals without ad-libs': 'lead', 'vocals, no adlibs': 'lead', 'instrumental without drums': 'bass+melody', 'no drums or bass': 'vocals+melody', 'no drums, bass or vocals': 'melody',
+    'without drums, bass and ad-libs': 'lead+melody', 'no vocals, drums and bass': 'drums+bass', 'no vocals, just drums': 'drums', 'remove the vocals': 'instrumental', 'take the vocals out': 'instrumental', "I don't want the drums": 'vocals+bass+melody',
+    'everything': 'instrumental+vocals', 'minus the bass': 'vocals+drums+melody', 'drums but no bass': 'drums', 'get rid of the vocals and the drums': 'bass+melody', 'keep the melody and lose the rest': 'melody',
+    'leave out the bass': 'vocals+drums+melody', 'not the drums, only the bass': 'bass' }, parts);
+  assert.match(P.parseRequest('drums without drums').problem, /leaves nothing/);
+});
+
+// The break: the wrong seconds cut out, or a time mistaken for a part.
+test('a stretch of the song, said in any of the usual ways', () => {
+  const R = t => { const r = P.parseRequest(t); return [r.parts.join('+'), r.range]; }, sec = (a, b) => ({ from: { t: a }, to: { t: b } });
+  each({ 'the vocal from 0:42 to 0:58': ['vocals', sec(42, 58)], 'drums 0:42-0:58': ['drums', sec(42, 58)], '0:42 \u2013 0:58, drums': ['drums', sec(42, 58)], 'drums between 0:42 and 0:58': ['drums', sec(42, 58)],
+    'drums 42s to 58s': ['drums', sec(42, 58)], 'drums from 42 to 58 seconds': ['drums', sec(42, 58)], 'drums from 42 to 58': ['drums', sec(42, 58)], 'drums 1:02.5 to 1:10': ['drums', sec(62.5, 70)],
+    'bass from 1:00 for 10 seconds': ['bass', { from: { t: 60 }, len: { t: 10 } }], 'bass at 1:00 for four bars': ['bass', { from: { t: 60 }, len: { bars: 4 } }], '4 bars of the drums from 1:00': ['drums', { from: { t: 60 }, len: { bars: 4 } }],
+    'the first 30 seconds of the bass': ['bass', { from: { t: 0 }, len: { t: 30 } }], 'vocals, first minute': ['vocals', { from: { t: 0 }, len: { t: 60 } }], 'drums, the first eight bars': ['drums', { from: { bar: 1 }, len: { bars: 8 } }],
+    'last ten seconds of the vocals': ['vocals', { end: true, len: { t: 10 } }], 'drums, last 4 bars': ['drums', { end: true, len: { bars: 4 } }], 'drums, bars 9 to 12': ['drums', { from: { bar: 9 }, to: { bar: 13 } }],
+    'bars 9-12 of the bass': ['bass', { from: { bar: 9 }, to: { bar: 13 } }], 'bass in bar 9': ['bass', { from: { bar: 9 }, len: { bars: 1 } }], 'drums after 1:30': ['drums', { from: { t: 90 } }], 'drums from 1:30 on': ['drums', { from: { t: 90 } }],
+    'drums until 0:30': ['drums', { to: { t: 30 } }], 'drums up to twenty five seconds': ['drums', { to: { t: 25 } }], 'drums from 1 minute 5 seconds to 1:20': ['drums', sec(65, 80)], 'no vocals from 0:42 to 0:58': ['instrumental', sec(42, 58)], 'drums': ['drums', null] }, R);
+  assert.match(P.parseRequest('drums from 0:58 to 0:42').problem, /ends before it starts/);
+});
+
+// The break: "the best 4 bars after 1:00" read as the four bars that start at 1:00.
+test('a loop: the best bars, or the bars he names', () => {
+  const L = t => { const r = P.parseRequest(t); return [r.parts.join('+'), r.loop, r.range]; }, best = n => ({ bars: n, best: true }), these = { best: false };
+  each({ 'loop the best 4 bars': ['', best(4), null], 'the best 4 bars of the drums': ['drums', best(4), null], 'a 4-bar loop of the bass': ['bass', best(4), null], 'loop the drums': ['drums', best(4), null], 'drum loop': ['drums', best(4), null],
+    'loop 8 bars of the melody': ['melody', best(8), null], 'best two bars, no vocals': ['instrumental', best(2), null], 'loop the best part of the bass': ['bass', best(4), null], 'the best 4 bars after 1:00': ['', best(4), { from: { t: 60 } }],
+    'loop the best 2 bars from 0:42 to 1:20': ['', best(2), { from: { t: 42 }, to: { t: 80 } }], 'loop bars 9 to 12': ['', these, { from: { bar: 9 }, to: { bar: 13 } }], 'drums from 0:42 to 0:58, looped': ['drums', these, { from: { t: 42 }, to: { t: 58 } }],
+    '4 bar loop from 0:42': ['', these, { from: { t: 42 }, len: { bars: 4 } }], 'loop the first 4 bars': ['', these, { from: { bar: 1 }, len: { bars: 4 } }], 'the best 3 bars': ['', best(4), null], 'loop 16 bars': ['', best(8), null], 'drums': ['drums', null, null] }, L);
+});
+
+// The break: a word it did not understand dropped in silence, or a hook "found" by guessing.
+test('what it cannot do, it says', () => {
+  const r = P.parseRequest;
+  for (const w of ['hook', 'chorus', 'verse', 'bridge', 'intro', 'drop']) assert.match(r('the ' + w).problem, new RegExp('can\u2019t tell where the ' + w + ' is. Say a time'), w);
+  assert.equal(r('the vocal in the hook, from 0:42 to 0:58').problem, '');
+  assert.deepEqual([r('the snare').parts, r('the snare').notes], [['drums'], ['Aura can\u2019t split the drum kit, so this is all the drums.']]);
+  assert.deepEqual(r('the bass drum').parts, ['drums']);
+  assert.deepEqual([r('just the piano').parts, r('just the piano').notes], [['melody'], ['Aura can\u2019t pick out one instrument, so the piano comes with the rest of the melody.']]);
+  assert.deepEqual([r('drums, slowed down').parts, r('drums, slowed down').notes], [['drums'], ['Chops, pitch and speed come after this, under Flip it.']]);
+  assert.deepEqual([r('the drums and the wibble').parts, r('the drums and the wibble').notes], [['drums'], ['I didn\u2019t catch \u201cwibble\u201d.']]);
+  assert.match(r('make it hotter').problem, /didn\u2019t catch a part of the song.*only the ad-libs.*0:42 to 0:58.*best 4 bars/);
+  assert.match(r('').problem, /didn\u2019t catch/); assert.match(r('4').problem, /didn\u2019t catch/);
+  for (const t of ['only the ad-libs', 'drums and bass, no vocals', 'the vocal from 0:42 to 0:58', 'loop the best 4 bars', 'can you please give me just the drums of this song', "I'd like the bass line on its own"]) assert.deepEqual([t, r(t).notes, r(t).problem], [t, [], '']);
+});
+
+// The break: the line saying one thing and the split doing another.
+test('it repeats back what it understood, in one line', () => {
+  each({ 'only the ad-libs': 'Only the ad-libs, the whole song.', 'drums and bass, no vocals': 'Drums and bass, without the vocals, the whole song.', 'the vocal from 0:42 to 0:58': 'Only the vocals, from 0:42 to 0:58.',
+    'loop the best 4 bars': 'The best 4 bars of everything, as a loop.', 'drums and bass, no vocals, from 0:42 to 0:58': 'Drums and bass, without the vocals, from 0:42 to 0:58.', 'no vocals': 'Only the full instrumental, the whole song.',
+    'everything but the drums': 'Vocals, bass and melody, without the drums, the whole song.', 'the best 2 bars of the drums from 1:00': 'The best 2 bars of the drums, from 1:00 to the end, as a loop.', 'loop bars 9 to 12 of the drums and the bass': 'Drums and bass, bars 9 to 12, as a loop.',
+    'the first 30 seconds of the bass': 'Only the bass, the first 30 seconds.', 'the last 4 bars of the melody': 'Only the melody, the last 4 bars.', 'bass at 1:02.5 for 4 bars': 'Only the bass, from 1:02.5 for 4 bars.', 'drums until 0:30': 'Only the drums, from the start to 0:30.',
+    'bass in bar 9': 'Only the bass, bar 9.', 'lead vocal': 'Only the lead vocal, the whole song.', 'everything': 'Full instrumental and vocals, the whole song.', 'from 0:42 to 0:58': 'Everything, from 0:42 to 0:58.', 'the last 1 second of the bass': 'Only the bass, the last 1 second.' },
+  t => P.sayRequest(P.parseRequest(t)));
+});
+
+// ---------- the name of an export ----------
+// The break: a name that is not his pattern, a gap papered over, or a slash that a Mac cannot store.
+test('an export is named his way, and what is missing is asked for', () => {
+  const n = { artist: 'Some Artist', title: 'Midnight Train', part: 'Drums', vibe: 'Dark Moody', bpm: 92, ext: 'wav' };
+  assert.equal(P.fileName(n), 'Some Artist - Midnight Train (Drums) | Dark Moody | 92 BPM.wav');
+  assert.equal(P.fileName({ ...n, bpm: 92.4, ext: 'mp3' }), 'Some Artist - Midnight Train (Drums) | Dark Moody | 92 BPM.mp3');
+  assert.equal(P.fileName({ ...n, artist: '  AC/DC: live? ', title: 'A|B "C" <D>\n', vibe: 'dark   moody' }), 'AC DC live - A B C D (Drums) | Dark Moody | 92 BPM.wav');
+  assert.equal(P.fileName({ ...n, artist: '.hidden' }).startsWith('hidden'), true);
+  assert.ok(new TextEncoder().encode(P.fileName({ ...n, title: '\u00e9'.repeat(400) })).length <= 240); assert.match(P.fileName({ ...n, title: 'x'.repeat(400) }), /x \(Drums\) \| Dark Moody \| 92 BPM\.wav$/);
+  assert.deepEqual(P.nameNeeds(n), []);
+  assert.deepEqual(P.nameNeeds({ artist: ' ', title: '', vibe: '', bpm: 0 }), ['artist', 'title', 'vibe', 'bpm']);
+  assert.equal(P.fileName({ ...n, artist: '' }), ''); assert.equal(P.fileName({ ...n, vibe: '??' }), '');
+});
