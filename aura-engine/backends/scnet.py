@@ -12,12 +12,13 @@ LICENCE_NOTE = ("Code and model file: MIT, by their author (starrytong/SCNet, is
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import struct
 import time
 import traceback
 
-RATE = 44100
+RATE = 44100            # the network's own; a song at another rate is brought here and its parts are taken back
 PIECE = 485100          # 11 seconds, the length this was timed on
 SOURCES = ("drums", "bass", "other", "vocals")
 
@@ -104,6 +105,22 @@ def write_wav(path, x, rate):
         f.write(frames)
 
 
+def resample(x, a, b, n):
+    """[2, any] at rate `a`, given at rate `b`: exactly n samples, starting at the same moment. A windowed sinc, 64 crossings to
+    each side: between 44.1 and 48 kHz it is flat to 20 kHz, and 70 dB down from 22.3 kHz up."""
+    import torch
+    g = math.gcd(a, b)
+    a, b = a // g, b // g
+    cut, wide, beta = 0.97 * min(a, b) / a, 64, 9.0
+    reach = math.ceil(wide / cut)
+    # Every b-th sample out sits at the same place between two samples in, so b short filters, moved on by a, make them all.
+    t = torch.arange(-reach, reach + a, dtype=torch.float64) - torch.arange(b, dtype=torch.float64)[:, None] * a / b
+    window = torch.special.i0(beta * (1 - (t * cut / wide) ** 2).clamp_min(0).sqrt()) / torch.special.i0(torch.tensor(beta).double())
+    filters = cut * torch.sinc(t * cut) * window * ((t * cut).abs() <= wide)
+    padded = torch.nn.functional.pad(x[:, None], (reach, reach + a))
+    return torch.nn.functional.conv1d(padded, filters.float()[:, None], stride=a).transpose(1, 2).reshape(len(x), -1)[:, :n]
+
+
 MODELS = os.environ.get("AURA_ENGINE_MODELS") or os.path.expanduser("~/.local/share/aura-engine/models")
 MODEL_ENDINGS = (".th", ".pth", ".pt", ".ckpt")
 
@@ -188,8 +205,9 @@ def separate(job, in_path, want):
     job.message = "Opening the model"
     net = load(path, network)
     song, rate = read_wav(in_path)
+    n = song.shape[-1]
     if rate != RATE:
-        raise Plain("This splitter works at 44.1 kHz, and Aura sent a different rate.")
+        song = resample(song, rate, RATE, math.ceil(n * RATE / rate))
 
     def tell(done):
         job.progress = done * 0.96
@@ -207,5 +225,6 @@ def separate(job, in_path, want):
     job.message = "Writing the parts"
     for k, stem in enumerate(SOURCES):
         if stem in want:
-            write_wav(os.path.join(job.dir, stem + ".wav"), parts[k], RATE)
+            part = parts[k] if rate == RATE else resample(parts[k], RATE, rate, n)
+            write_wav(os.path.join(job.dir, stem + ".wav"), part, rate)
             job.stems[stem] = stem + ".wav"

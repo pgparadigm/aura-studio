@@ -575,6 +575,47 @@ class Scnet(unittest.TestCase):
                                 "print(m.missing(sys.argv[2]))", SCNET, d], capture_output=True, text=True, timeout=30)
             self.assertEqual(r.stdout.strip(), "PyTorch is not set up for the splitter on this Mac.", r.stderr)
 
+    # The break: a song at a video's rate refused, handed to the network as if it were at the network's own (every note 8% flat), or
+    # given back at another rate, a different length, or late against the song.
+    def test_a_song_at_another_rate_comes_back_at_its_own(self):
+        import math
+        import types
+        import torch
+        m, heard = scnet_module(), []
+        shares = self.SHARES
+
+        class Net:
+            def to(self, device):
+                return self
+
+            def __call__(self, x):
+                heard.append(x.to("cpu"))
+                return torch.stack([x * s for s in shares], dim=1)
+
+        def tones(rate, n):                                              # the same three seconds, written down at any rate
+            t = torch.arange(n, dtype=torch.float64) / rate
+            swell = torch.sin(math.pi * (t / 3).clamp(0, 1)) ** 2
+            return torch.stack([sum(0.1 * swell * torch.sin(2 * math.pi * f * t + i) for i, f in enumerate(notes))
+                                for notes in ((110, 1000, 9000), (55, 440, 15000))]).float()
+
+        m.find_model, m.load = lambda: ("model", None), lambda path, build: Net()
+        for rate in (44100, 48000, 96000):
+            heard.clear()
+            n = rate * 3 + 17
+            song = tones(rate, n)
+            with self.subTest(rate=rate), tempfile.TemporaryDirectory() as d:
+                with open(os.path.join(d, "input"), "wb") as f:
+                    f.write(self.wav(3, 32, struct.pack("<%df" % (2 * n), *song.t().reshape(-1).tolist()), rate=rate))
+                job = types.SimpleNamespace(dir=d, stems={}, progress=0.0, message="")
+                m.separate(job, os.path.join(d, "input"), ["drums", "vocals"])
+                self.assertEqual(job.stems, {"drums": "drums.wav", "vocals": "vocals.wav"})
+                its, true = heard[1][0], tones(44100, heard[1].shape[-1])        # the second piece starts where the song does
+                self.assertGreater(float((its * true).sum() / (its.norm() * true.norm())), 0.99999)
+                for stem, share in (("drums", shares[0]), ("vocals", shares[3])):
+                    back, at = m.read_wav(os.path.join(d, stem + ".wav"))
+                    self.assertEqual((at, tuple(back.shape)), (rate, (2, n)))
+                    self.assertLess(float((back / share - song).abs().max()), 3e-4)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
