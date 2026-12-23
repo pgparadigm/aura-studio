@@ -5477,7 +5477,10 @@
     dkPrevFocus=(opener&&opener.nodeType===1)?opener:document.activeElement;
     if(!desk) desk=D.mount({ body:document.getElementById('dkBody'), drop:w, load:loadSampleUrl,
       ctx:()=>{ ensureCtx(); return ac; }, hush:()=>{ if(playing) stop(); }, decode:decodeOwnRate, whyNot:describeMediaFailure, floatWav:encodeWavFloat,
-      guess:buf=>({bpm:detectBPM(buf), key:detectKey(buf)}) });
+      guess:buf=>({bpm:detectBPM(buf), key:detectKey(buf)}),
+      // today's own Backing control, at the settings it opens with (vocApplyMode), and its test for a recording with no middle
+      rough:(buf,mode)=>separateStereo(buf,mode,vocSharpFor(mode,60),35), mono:buf=>stereoWidthOf(buf).mono,
+      unload:()=>{ cancelImportJob(); if(urlFetchCtl) urlFetchCtl.abort(); } });
     w.classList.add('on'); setWelcomeInert(true); const card=w.querySelector('.dkcard'); card.setAttribute('tabindex','-1'); card.focus(); desk.opened(); }
   function closeSampleDesk(){ const w=document.getElementById('sampleDesk'); if(!w||!w.classList.contains('on')) return;
     desk.closed(); w.classList.remove('on'); setWelcomeInert(!!document.querySelector('.welcome.on')); const back=dkPrevFocus; dkPrevFocus=null; refocus(back); }

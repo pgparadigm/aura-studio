@@ -1,5 +1,6 @@
 // The desk on a real page, in Chromium and in Safari's engine, with the real engine behind it and a stand-in splitter that knows the answer.
-//   node qa/desk/browser.cjs [--engines chromium,webkit] [--only words in a test's name]
+//   node qa/desk/browser.cjs [--engines chromium,webkit,brave] [--only words in a test's name]
+// Each test has an engine, a port and a folder of its own, so a song held open or a missing model in one is never felt in another.
 // Every request the page makes is written down. Nothing is let out of this Mac: an outside address gets the answer the test gives it, or none.
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process'), net = require('net'), assert = require('assert/strict');
@@ -11,8 +12,9 @@ module.exports = { test, song, assert, fs, path, ROOT };
 
 // The made song, written once and kept between runs under the fingerprint of the code that makes it.
 function madeSong() {
-  const how = { bars: 12, sameBars: [1, 5, 4] }, mark = require('crypto').createHash('sha1').update(fs.readFileSync(path.join(__dirname, 'song.cjs'))).update(JSON.stringify(how)).digest('hex').slice(0, 12), dir = path.join(os.tmpdir(), 'aura-desk-made-' + mark), names = ['drums', 'bass', 'melody', 'lead', 'adlibs'];
-  if (!fs.existsSync(dir)) { const s = song.make(how), t = fs.mkdtempSync(dir + '-'), w = (f, ch) => fs.writeFileSync(path.join(t, f), song.wav(ch, s.sr)); fs.mkdirSync(path.join(t, 'parts')); w('mix.wav', s.mix); for (const [f, p] of [['drums', 'drums'], ['bass', 'bass'], ['other', 'melody'], ['vocals', 'vocals']]) w('parts/' + f + '.wav', s.parts[p]);
+  const how = { bars: 12, sameBars: [1, 5, 4], v: 2 }, mark = require('crypto').createHash('sha1').update(fs.readFileSync(path.join(__dirname, 'song.cjs'))).update(JSON.stringify(how)).digest('hex').slice(0, 12), dir = path.join(os.tmpdir(), 'aura-desk-made-' + mark), names = ['drums', 'bass', 'melody', 'lead', 'adlibs'];
+  for (const old of fs.readdirSync(os.tmpdir())) if (old.startsWith('aura-desk-made-') && path.join(os.tmpdir(), old) !== dir) fs.rmSync(path.join(os.tmpdir(), old), { recursive: true, force: true });      // an older made song
+  if (!fs.existsSync(dir)) { const s = song.make(how), t = fs.mkdtempSync(dir + '-'), w = (f, ch) => fs.writeFileSync(path.join(t, f), song.wav(ch, s.sr)); fs.mkdirSync(path.join(t, 'parts')); w('Mara Vell - Night Bus.wav', s.mix); for (const [f, p] of [['drums', 'drums'], ['bass', 'bass'], ['other', 'melody'], ['vocals', 'vocals']]) w('parts/' + f + '.wav', s.parts[p]);
     for (const p of names) for (const c of [0, 1]) fs.writeFileSync(path.join(t, p + c), Buffer.from(s.parts[p][c].buffer)); const { parts, mix, ...facts } = s; fs.writeFileSync(path.join(t, 'facts.json'), JSON.stringify(facts)); try { fs.renameSync(t, dir); } catch (e) { fs.rmSync(t, { recursive: true, force: true }); } }
   const read = f => { const b = fs.readFileSync(path.join(dir, f)); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); }, parts = Object.fromEntries(names.map(p => [p, [read(p + 0), read(p + 1)]])); parts.vocals = [0, 1].map(c => parts.lead[c].map((v, i) => v + parts.adlibs[c][i]));
   return { ...JSON.parse(fs.readFileSync(path.join(dir, 'facts.json'))), dir, parts }; }
@@ -30,31 +32,37 @@ async function hears(T) {
   near.sort((a, b) => b[0] - a[0]); let top = null; for (const [, c] of near.slice(0, 40)) for (let o = Math.max(0, c - 8); o < c + 8; o++) { const f = fit(o, 64); if (!top || f.rest < top.rest) top = { ...f, o }; }
   const f = fit(top.o, 1); names.forEach((p, i) => { out[p] = Math.round(f.w[i] * 100) / 100; }); return { ...out, rest: Math.round(f.rest * 1e4) / 1e4, at: top.o / 44100 }; }
 
+// An engine with a folder of its own. Its parts are links to the made song's, beside which a test may put `wait` (the split never ends) or `gone` (no model).
+async function engineFor(made) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aura-desk-')), port = await new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+  for (const d of ['jobs', 'music', 'parts']) fs.mkdirSync(path.join(tmp, d)); for (const f of fs.readdirSync(path.join(made.dir, 'parts'))) fs.symlinkSync(path.join(made.dir, 'parts', f), path.join(tmp, 'parts', f));
+  const child = spawn(PY, [path.join(ROOT, 'aura-engine/server.py'), '--port', port, '--root', path.join(tmp, 'jobs'), '--backends', path.join(__dirname, 'truth'), '--app', path.join(ROOT, 'rc')], { env: { ...process.env, AURA_TEST_PARTS: path.join(tmp, 'parts') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let words = ''; child.stderr.on('data', d => { words += d; }); child.stdout.on('data', d => { words += d; }); const base = 'http://127.0.0.1:' + port + '/', over = new Promise(r => child.on('exit', r));
+  for (let i = 0; ; i++) { try { if ((await fetch(base + 'health')).ok) break; } catch (e) {} if (i > 200) throw new Error('the engine did not start: ' + words); await new Promise(r => setTimeout(r, 50)); }
+  const stop = async () => { child.kill('SIGTERM'); await Promise.race([over, new Promise(r => setTimeout(r, 3000))]); }; return { tmp, base, stop, clear: async () => { await stop(); fs.rmSync(tmp, { recursive: true, force: true }); } }; }
+
+const BRAVE = '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', SITE = 'https://pgparadigm.github.io/aura-studio/rc/', TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 async function main() {
-  const only = arg('only', ''), kinds = arg('engines', 'chromium,webkit').split(','), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aura-desk-')), port = await new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
-for (const d of ['jobs', 'music']) fs.mkdirSync(path.join(tmp, d)); const made = madeSong(); fs.cpSync(path.join(made.dir, 'parts'), path.join(tmp, 'parts'), { recursive: true }); fs.copyFileSync(path.join(made.dir, 'mix.wav'), path.join(tmp, 'Mara Vell - Night Bus.wav'));
-  const engine = spawn(PY, [path.join(ROOT, 'aura-engine/server.py'), '--port', port, '--root', path.join(tmp, 'jobs'), '--backends', path.join(__dirname, 'truth'), '--app', path.join(ROOT, 'rc')], { env: { ...process.env, AURA_TEST_PARTS: path.join(tmp, 'parts') }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let words = ''; engine.stderr.on('data', d => { words += d; }); engine.stdout.on('data', d => { words += d; }); const base = 'http://127.0.0.1:' + port + '/';
-  for (let i = 0; ; i++) { try { if ((await fetch(base + 'health')).ok) break; } catch (e) {} if (i > 100) throw new Error('the engine did not start: ' + words); await new Promise(r => setTimeout(r, 50)); }
-  let bad = 0; const t0 = Date.now(), use = tests.filter(t => t.name.toLowerCase().includes(only.toLowerCase()));
-  try { await Promise.all(kinds.map(async kind => {
-    const browser = await playwright[kind].launch({ headless: true, args: kind === 'chromium' ? ['--autoplay-policy=no-user-gesture-required'] : [] });
-    const queue = use.slice(), one = async t => { const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true }), asked = [], errors = [], answers = {}, t1 = Date.now();
+  const only = arg('only', ''), kinds = arg('engines', 'chromium,webkit').split(','), made = madeSong(); let bad = 0; const t0 = Date.now(), use = tests.filter(t => t.name.toLowerCase().includes(only.toLowerCase()));
+  await Promise.all(kinds.map(async kind => {
+    // Brave is Philip's own browser: the same engine as Chrome, but it alters the numbers a page reads from a sound. An empty throwaway profile, never his.
+    const browser = await playwright[kind === 'brave' ? 'chromium' : kind].launch({ headless: true, executablePath: kind === 'brave' ? BRAVE : undefined, args: kind === 'webkit' ? [] : ['--autoplay-policy=no-user-gesture-required'] });
+    const queue = use.slice(), one = async t => { const t1 = Date.now(), eng = await engineFor(made), base = eng.base, ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true }), asked = [], errors = [], answers = {};
       await ctx.route('**/*', r => { const u = r.request().url(); if (u.startsWith(base) || /^(blob|data):/.test(u)) { asked.push({ url: u.slice(base.length - 1), method: r.request().method(), own: true }); return r.continue(); }
-        asked.push({ url: u, method: r.request().method(), own: false }); const a = Object.keys(answers).find(k => u.startsWith(k)); return a ? r.fulfill(answers[a](u)) : r.abort(); });
+        if (u.startsWith(SITE)) { const f = path.join(ROOT, 'rc', decodeURIComponent(new URL(u).pathname.slice(new URL(SITE).pathname.length)) || 'index.html'); return fs.existsSync(f) ? r.fulfill({ status: 200, contentType: TYPES[path.extname(f)] || 'application/octet-stream', body: fs.readFileSync(f) }) : r.fulfill({ status: 404, body: '' }); }      // the public address, answered with this folder's files
+        asked.push({ url: u, method: r.request().method(), own: false }); const a = Object.keys(answers).find(k => u.startsWith(k)); return a ? Promise.resolve(answers[a](u)).then(x => x ? r.fulfill(x) : r.abort()).catch(() => {}) : r.abort(); });
       await ctx.addInitScript(() => { try { for (const k of ['aura-seen', 'aura-tour-done']) if (localStorage.getItem(k) === null) localStorage.setItem(k, '1'); } catch (e) {}      // not his first visit
         // The page's loudspeaker, listened to: everything sent to it goes to a meter as well. The sound card runs at the song's own rate.
         for (const k of ['AudioContext', 'webkitAudioContext']) if (window[k]) { const O = window[k]; window[k] = class extends O { constructor(o) { super({ ...o, sampleRate: 44100 }); } }; }
         const connect = AudioNode.prototype.connect; AudioNode.prototype.connect = function (to, ...r) { if (to instanceof AudioDestinationNode && !(to.context instanceof OfflineAudioContext)) { if (!to.context.ear) { const a = to.context.ear = window.__ear = to.context.createAnalyser(); a.fftSize = 16384; } connect.call(this, to.context.ear); } return connect.call(this, to, ...r); }; });
       const page = await ctx.newPage(); page.on('pageerror', e => errors.push(String(e))); page.setDefaultTimeout(process.env.RED ? 2500 : 9000);
-      const T = { page, ctx, base, made, tmp, kind, asked, answers, errors, out: () => asked.filter(a => !a.own).map(a => a.method + ' ' + a.url), file: path.join(tmp, 'Mara Vell - Night Bus.wav'),
-        say: sel => page.locator(sel).innerText(), sees: sel => page.locator(sel).isVisible(),
-        async open() { await page.goto(base); await page.locator('#pathSample').click(); await page.locator('#sampleDesk.on').waitFor(); } };
+      const T = { page, ctx, base, made, tmp: eng.tmp, eng, kind, asked, answers, errors, out: () => asked.filter(a => !a.own).map(a => a.method + ' ' + a.url), file: path.join(made.dir, 'Mara Vell - Night Bus.wav'),
+        say: sel => page.locator(sel).innerText(), sees: sel => page.locator(sel).isVisible(), hold: on => on ? fs.writeFileSync(path.join(eng.tmp, 'parts/wait'), '') : fs.rmSync(path.join(eng.tmp, 'parts/wait'), { force: true }),
+        async open(at) { await page.goto(at || base); await page.locator('#pathSample').click(); await page.locator('#sampleDesk.on').waitFor(); } };
       try { await t.fn(T); assert.deepEqual(errors, [], 'the page reported an error'); console.log('ok     ' + kind.padEnd(9) + t.name + '  (' + (Date.now() - t1) + ' ms)'); }
       catch (e) { bad++; console.log('FAILED ' + kind.padEnd(9) + t.name + '\n         ' + String(e && e.message || e).split('\n').slice(0, 6).join('\n         ')); if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-' + kind + '.png' }).catch(() => {}); }
-      await ctx.close(); };
-    await Promise.all([0, 1].map(async () => { while (queue.length) await one(queue.shift()); })); await browser.close(); })); }
-  finally { engine.kill('SIGTERM'); await new Promise(r => { engine.on('exit', r); setTimeout(r, 3000); }); fs.rmSync(tmp, { recursive: true, force: true }); }
+      await ctx.close(); await eng.clear(); };
+    try { await Promise.all([0, 1].map(async () => { while (queue.length) await one(queue.shift()); })); } finally { await browser.close(); } }));
   console.log((use.length * kinds.length - bad) + ' passed, ' + bad + ' failed, ' + (Date.now() - t0) + ' ms'); process.exitCode = bad || !use.length ? 1 : 0; }
 
 // ---------- links ----------
@@ -65,8 +73,8 @@ test('a streaming link never fetches a song: YouTube is asked for a title, the o
   await T.open(); T.answers['https://www.youtube.com/oembed'] = () => ({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ title: 'Mara Vell - Night Bus (Official Video)', author_name: 'Mara Vell' }) });
   for (const [link, asks] of Object.entries(LINKS)) { T.asked.length = 0; await T.page.locator('#dkLink').fill(link); await T.page.waitForTimeout(60); assert.deepEqual(T.out(), [], 'before Load: ' + link);
     await T.page.locator('#dkLoad').click(); await T.page.waitForTimeout(250); const out = T.out(); assert.equal(out.length, asks, link + ' sent ' + out.join(', ')); assert.equal(T.asked.filter(a => a.own).length, 0, 'and nothing to the engine');
-    if (asks) { assert.match(out[0], /^GET https:\/\/www\.youtube\.com\/oembed\?/); assert.ok(!/secret|t=42|t%3D42/.test(out[0]), 'more than the video was sent: ' + out[0]); assert.match(await T.say('#dkSay'), /Mara Vell.*Night Bus/); }
-    else assert.ok((await T.say('#dkSay')).length > 10, 'nothing was said about ' + link); }
+    if (asks) { assert.match(out[0], /^GET https:\/\/www\.youtube\.com\/oembed\?/); assert.ok(!/secret|t=42|t%3D42/.test(out[0]), 'more than the video was sent: ' + out[0]); assert.match(await T.say('#dkFindSay'), /Mara Vell.*Night Bus/); }
+    else { const names = /apple|soundcloud/.test(link); assert.equal(await T.sees('#dkFind'), names, names ? 'the name in the link was not used: ' + link : 'still asking about the link before'); assert.ok((await T.say(names ? '#dkFindSay' : '#dkSay')).length > 10, 'nothing was said about ' + link); } }      // some links name their song in the address itself
   const kept = await T.page.evaluate(() => JSON.stringify(Object.entries(localStorage))); assert.ok(!/youtu|spotify|dQw4w9WgXcQ|Night Bus/i.test(kept), 'the link or the reply was kept');
 });
 
@@ -80,7 +88,7 @@ test('a dropped song is read here, and he can correct its tempo, its key and whe
   const d = await T.page.evaluateHandle(() => { const t = new DataTransfer(); t.items.add(new File([new Uint8Array(64)], 'notes.wav', { type: 'audio/wav' })); return t; });
   await T.page.dispatchEvent('#sampleDesk', 'drop', { dataTransfer: d }); await T.page.waitForFunction(() => /notes\.wav/.test(document.getElementById('dkSay').textContent) && !/Reading/.test(document.getElementById('dkSay').textContent)); assert.match(await T.say('#dkCard'), /Night Bus/, 'a file it cannot read threw the song away');
 });
-const opened = async T => { await T.open(); await T.page.locator('#dkFile').setInputFiles(T.file); await T.page.locator('#dkAsk').waitFor(); }, part = (T, p) => T.page.locator('#dkParts [data-part="' + p + '"]');
+const opened = async (T, at) => { await T.open(at); await T.page.locator('#dkFile').setInputFiles(T.file); await T.page.locator('#dkAsk').waitFor(); }, part = (T, p) => T.page.locator('#dkParts [data-part="' + p + '"]');
 
 // ---------- what he wants ----------
 // The break: a request acted on before he has seen how it was understood, or a button that says one thing while the line says another.
@@ -94,8 +102,7 @@ test('it says back what it understood, from the words or from the buttons, befor
   assert.equal(await T.page.locator('#dkGo').isEnabled(), true); assert.deepEqual(T.asked, [], 'something was sent before he pressed the button');
 });
 const split = async (T, words = 'only the ad-libs') => { await opened(T); await T.page.locator('#dkAsk').fill(words); await T.page.locator('#dkGo').click(); await T.page.locator('#dkHear').waitFor({ timeout: 15000 }); };
-const left = T => [...new Set(T.asked.map(x => (x.url.match(/jobs\/([0-9a-f]{32})/) || [])[1]).filter(Boolean))].filter(id => fs.existsSync(path.join(T.tmp, 'jobs', id))).length,      // this page's own songs: both browsers share the engine
-  ticked = T => T.page.locator('#dkRows [data-row]:has(input:checked)').evaluateAll(r => r.map(x => x.dataset.row));
+const left = T => fs.readdirSync(path.join(T.tmp, 'jobs')).length, ticked = T => T.page.locator('#dkRows [data-row]:has(input:checked)').evaluateAll(r => r.map(x => x.dataset.row));
 
 // ---------- the split ----------
 // The break: the song left behind on the Mac after the split, or a part he did not ask for ticked for export.
@@ -121,6 +128,77 @@ test('each ad-lib is a clip he can hear, keep, drop or trim, and what he drops g
   await clip('.dkkeep').click(); h = await seek(T, 16.7); assert.ok(Math.abs(h.lead - 1) < 0.05 && Math.abs(h.adlibs - 1) < 0.05); await p.locator('#dkRows [data-row="adlibs"] input').uncheck(); h = await seek(T, 16.7); assert.ok(Math.abs(h.lead - 1) < 0.05 && h.adlibs < 0.05, 'kept again, so out of the lead: ' + JSON.stringify(h));
   await clip('[data-trim="from+"]').click(); await clip('[data-trim="from+"]').click(); await clip('[data-trim="to-"]').click(); assert.deepEqual(await at(), ['0:16.91', '0:17.39']); await p.locator('#dkPlay').click();
   await clip('.dkhear').click(); await p.waitForTimeout(420); h = await hears(T); assert.ok(h.adlibs > 0.9 && h.lead < 0.05 && h.drums < 0.05, 'the clip alone: ' + JSON.stringify(h)); await p.waitForTimeout(700); assert.equal(await T.say('#dkPlay'), 'Play', 'it stops at the end of the clip');
+});
+
+// ---------- stopping ----------
+// The break: a Cancel that only hides the progress, and leaves his song or a working model behind.
+test('cancel stops the split, erases the song at once, and keeps what he asked for', async T => {
+  T.hold(true); await opened(T); const p = T.page; await p.locator('#dkAsk').fill('only the ad-libs'); await p.locator('#dkGo').click(); await p.locator('#dkDoing', { hasText: 'piece 1 of 4' }).waitFor(); assert.equal(left(T), 1);
+  await p.locator('#dkStop').click(); await p.locator('#dkWant').waitFor(); assert.equal(await T.sees('#dkDoing'), false); for (let i = 0; left(T) && i < 40; i++) await p.waitForTimeout(50); assert.equal(left(T), 0, 'the song is still on the Mac'); assert.equal(T.asked.filter(a => a.method === 'DELETE').length, 1);
+  assert.equal(await p.locator('#dkAsk').inputValue(), 'only the ad-libs'); assert.match(await T.say('#dkHeard'), /ad-libs/i); assert.equal(await T.sees('#dkHear'), false); T.hold(false); await p.locator('#dkGo').click(); await p.locator('#dkHear').waitFor(); assert.deepEqual(await ticked(T), ['adlibs']);
+});
+// The break: a page closed in the middle of a split that leaves his song on the Mac until the engine's own clean-up minutes later.
+test('closing the desk lets the split go on; closing the page erases the song', async T => {
+  T.hold(true); await opened(T); const p = T.page; await part(T, 'drums').click(); await p.locator('#dkGo').click(); await p.locator('#dkDoing', { hasText: 'piece 1 of 4' }).waitFor(); await p.locator('#dkClose').click(); await p.locator('#sampleDesk.on').waitFor({ state: 'detached' }); assert.equal(left(T), 1, 'the split was thrown away');
+  await p.locator('#pathSample').click(); T.hold(false); await p.locator('#dkHear').waitFor(); assert.equal(left(T), 0); assert.deepEqual(await ticked(T), ['drums']);
+  await T.page.locator('#dkFile').setInputFiles(T.file); await p.locator('#dkHear').waitFor({ state: 'hidden' }); T.hold(true); await p.locator('#dkGo').click(); await p.locator('#dkDoing', { hasText: 'piece 1 of 4' }).waitFor(); assert.equal(left(T), 1); await T.ctx.unroute('**/*'); await p.goto('about:blank');      // this file's own watcher swallows Safari's last message, so it steps aside first
+  for (let i = 0; left(T) && i < 40; i++) await new Promise(r => setTimeout(r, 50)); assert.equal(left(T), 0, 'the song is still on the Mac');
+});
+
+// ---------- several songs ----------
+// The break: a second song heard as the first one, because the desk kept the first one's parts.
+test('several files wait in line, and the next song starts clean', async T => {
+  const p = T.page, more = ['Lio - Day Train.wav', 'Mara Vell - Morning.wav'].map((n, i) => { const f = path.join(T.tmp, n); fs.writeFileSync(f, song.wav(T.made.parts.melody.map(c => c.slice(i * 44100, (i + 9) * 44100)), 44100)); return f; });
+  await T.open(); await p.locator('#dkFile').setInputFiles([T.file, ...more]); await p.locator('#dkAsk').waitFor(); assert.match(await T.say('#dkCard'), /Night Bus/); assert.match(await T.say('#dkLine'), /2 more.*Day Train.*Morning/s);
+  await part(T, 'drums').click(); await p.locator('#dkGo').click(); await p.locator('#dkHear').waitFor(); await p.locator('#dkPlay').click(); await p.locator('#dkNext').click(); await p.locator('#dkCard .dkname', { hasText: 'Day Train' }).waitFor(); assert.match(await T.say('#dkLine'), /1 more.*Morning/s); assert.equal(await T.sees('#dkHear'), false, 'the first song\'s parts are still there'); await p.waitForTimeout(500); assert.equal((await hears(T)).at, null, 'the first song is still playing');
+  await p.locator('#dkGo').click(); await p.locator('#dkNo, #dkHear').first().waitFor(); assert.equal(T.asked.filter(a => a.method === 'POST').length, 2, 'the second song was never split'); await p.locator('#dkNext').click(); await p.locator('#dkCard .dkname', { hasText: 'Morning' }).waitFor(); assert.equal(await T.sees('#dkLine'), false);
+});
+
+// ---------- without the splitter ----------
+const doingNothing = async T => { assert.equal(T.asked.filter(a => a.method === 'POST').length, 0, 'the song was handed over'); assert.equal(left(T), 0); };
+// The break: a dead end, or an approximate split that does not say it is one.
+test('with no model on this Mac it says why, and offers the approximate split or another try', async T => {
+  fs.writeFileSync(path.join(T.tmp, 'parts/gone'), ''); await opened(T); const p = T.page; await part(T, 'instrumental').click(); await p.locator('#dkGo').click(); await p.locator('#dkRough').waitFor(); assert.match(await T.say('#dkWhy'), /model file is not on this Mac/i); await doingNothing(T);
+  fs.rmSync(path.join(T.tmp, 'parts/gone')); await p.locator('#dkAgain').click(); await p.locator('#dkHear').waitFor(); assert.deepEqual(await ticked(T), ['instrumental']); assert.equal(await T.sees('#dkRough'), false); assert.ok(!/approximate split/i.test(await T.say('#dkHear')), 'a real split was called approximate');
+});
+const rows = T => T.page.locator('#dkRows [data-row]').evaluateAll(r => r.map(x => x.dataset.row));
+// The break: parts offered that this way of splitting cannot make, or a "voice" that is only the song again.
+test('with the splitter not running, the approximate split gives an instrumental and a voice, and says what it is', async T => {
+  await opened(T); await T.eng.stop(); const p = T.page; await part(T, 'drums').click(); await p.locator('#dkGo').click(); await p.locator('#dkRough').waitFor(); assert.match(await T.say('#dkWhy'), /Start Sample Desk/);
+  await p.locator('#dkRough').click(); await p.locator('#dkHear').waitFor(); assert.match(await T.say('#dkHear'), /Approximate/); assert.match(await T.say('#dkHear'), /drums/i, 'nothing was said about the drums he asked for'); assert.deepEqual(await rows(T), ['instrumental', 'vocals']); assert.equal(await p.locator('#dkClips [data-clip]').count(), 0);
+  const only = async r => { for (const x of ['instrumental', 'vocals']) await p.locator('#dkRows [data-row="' + x + '"] input').setChecked(x === r); return seek(T, 16.7); }; await p.locator('#dkPlay').click(); const band = await only('instrumental'), voice = await only('vocals');
+  assert.ok(band.lead < 0.35 * voice.lead && voice.adlibs < 0.5 * band.adlibs, 'the two are not apart: ' + JSON.stringify({ band, voice }));
+});
+// The break: the website reaching for a program on his Mac, which a browser would refuse, or on somebody else's.
+test('on the public page nothing on this Mac is looked for, and it says where real parts are made', async T => {
+  await opened(T, SITE); const p = T.page; await part(T, 'instrumental').click(); T.asked.length = 0; await p.locator('#dkGo').click(); await p.locator('#dkRough').waitFor(); assert.deepEqual(T.asked, []); assert.match(await T.say('#dkWhy'), /on your Mac.*Start Sample Desk/); assert.equal(await T.sees('#dkAgain'), false, 'a second try cannot help here');
+  await p.locator('#dkRough').click(); await p.locator('#dkHear').waitFor(); assert.deepEqual(await ticked(T), ['instrumental']); assert.deepEqual(T.asked, []);
+});
+
+// ---------- his music folder ----------
+const MUSIC = { 'Mara Vell/Night Bus.wav': 1, 'Mara Vell/Night Bus (Live).wav': 1, 'Mara Vell/Morning.wav': 0, 'Old/Mara Vell - Night Bus demo.mp3': 0, 'Old/The Night.mp3': 0, 'Other/Day Train.flac': 0, 'Other/cover.jpg': 0, 'Other/Night Bus.txt': 0 };
+const folderAt = T => { const dir = path.join(T.tmp, 'music'); for (const [f, real] of Object.entries(MUSIC)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); if (real) fs.copyFileSync(T.file, path.join(dir, f)); else fs.writeFileSync(path.join(dir, f), 'x' + f); } return dir; };
+const print = dir => fs.readdirSync(dir, { recursive: true }).sort().map(f => { const s = fs.statSync(path.join(dir, f)); return f + ' ' + s.mtimeMs + ' ' + s.ctimeMs + ' ' + s.mode + ' ' + (s.isFile() ? require('crypto').createHash('sha1').update(fs.readFileSync(path.join(dir, f))).digest('hex') : 'folder'); });
+// The break: a song opened without his word, a file that is not a song offered, or anything in the folder touched.
+test('a streaming link finds his own copy: the best three from his folder, and he says which', async T => {
+  const dir = folderAt(T), before = print(dir), p = T.page; T.answers['https://www.youtube.com/oembed'] = () => ({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ title: 'Mara Vell - Night Bus (Official Video)', author_name: 'Mara Vell' }) });
+  await p.addInitScript(() => { delete window.showDirectoryPicker; }); await T.open(); await p.locator('#dkLink').fill('https://youtu.be/dQw4w9WgXcQ'); await p.locator('#dkLoad').click(); await p.locator('#dkFolder').waitFor(); assert.match(await T.say('#dkFind'), /Night Bus/); T.asked.length = 0;
+  await p.locator('#dkFolderIn').setInputFiles(dir); await p.locator('#dkMatches [data-match]').first().waitFor(); const found = await p.locator('#dkMatches [data-match]').allInnerTexts(); assert.equal(found.length, 3, found.join(' / ')); assert.match(found[0], /Night Bus\.wav/); assert.ok(found.every(x => /Night Bus/.test(x)), found.join(' / ')); assert.equal(await T.sees('#dkCard'), false, 'opened before he said which');
+  await p.locator('#dkMatches [data-match]').first().click(); await p.locator('#dkCard').waitFor(); assert.match(await T.say('#dkCard'), /Mara Vell.*Night Bus/s); assert.equal(await T.sees('#dkFind'), false); assert.deepEqual(T.asked.filter(a => !a.own || a.method !== 'GET' || /jobs|health/.test(a.url)), [], 'something was sent'); assert.deepEqual(print(dir), before, 'the folder changed');
+});
+
+// ---------- links to his own files ----------
+// The break: the share page fetched instead of the file, a second request, or a dead end when a host refuses.
+test('a link to a file, or a Dropbox link, opens the song with one request', async T => {
+  await T.open(); const p = T.page, wav = () => ({ status: 200, contentType: 'audio/wav', headers: { 'access-control-allow-origin': '*' }, body: fs.readFileSync(T.file) }); T.answers['https://files.example.com/'] = wav; T.answers['https://dl.dropboxusercontent.com/'] = wav;
+  for (const [link, asks] of [['https://files.example.com/music/Mara%20Vell%20-%20Night%20Bus.wav', /^GET https:\/\/files\.example\.com\/music\/Mara%20Vell%20-%20Night%20Bus\.wav$/], ['https://www.dropbox.com/scl/fi/abc123/Mara%20Vell%20-%20Night%20Bus.wav?rlkey=k1&dl=0', /^GET https:\/\/dl\.dropboxusercontent\.com\/scl\/fi\/abc123\//]]) {
+    T.asked.length = 0; await p.locator('#dkLink').fill(link); await p.locator('#dkLoad').click(); await p.waitForFunction(() => /Night Bus/.test(document.querySelector('#dkCard').innerText) && document.querySelector('#dkLoad').innerText === 'Load', null, { timeout: 5000 }).catch(async () => { throw new Error('not opened: ' + await T.say('#dkSay') + ' | asked: ' + T.out().join(', ') + ' | card: ' + await T.say('#dkCard')); }); const out = T.out(); assert.equal(out.length, 1, out.join(', ')); assert.match(out[0], asks); assert.match(await T.say('#dkCard'), /Mara Vell/); await p.locator('#dkCard').evaluate(e => { e.innerText = ''; }); }
+  delete T.answers['https://files.example.com/']; await p.locator('#dkLink').fill('https://files.example.com/other.wav'); await p.locator('#dkLoad').click(); await p.locator('#dkSay', { hasText: 'drop it here' }).waitFor(); assert.ok(!/use Import/i.test(await T.say('#dkSay')));
+});
+// The break: a Cancel after which the song turns up all the same.
+test('a link that takes too long can be cancelled, and the song does not turn up later', async T => {
+  await T.open(); const p = T.page; let give; T.answers['https://files.example.com/'] = () => new Promise(r => { give = () => r({ status: 200, contentType: 'audio/wav', headers: { 'access-control-allow-origin': '*' }, body: fs.readFileSync(T.file) }); });
+  await p.locator('#dkLink').fill('https://files.example.com/slow.wav'); await p.locator('#dkLoad').click(); await p.locator('#dkLoad', { hasText: 'Cancel' }).waitFor(); await p.locator('#dkLoad').click(); await p.locator('#dkLoad', { hasText: 'Load' }).waitFor(); assert.match(await T.say('#dkSay'), /Stopped/); give(); await p.waitForTimeout(700); assert.equal(await T.sees('#dkCard'), false);
 });
 
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });

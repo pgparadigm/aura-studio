@@ -52,9 +52,10 @@ WORKER = os.path.join(HERE, "worker.py")
 VERSION = "0.1.0"
 NAME = "aura-engine"
 
-# A job is abandoned if nothing touches it for this long. The browser polls while it cares; silence
-# means the tab was closed and the audio must not be left on disk.
-JOB_TTL_SECONDS = 15 * 60
+# A job is abandoned if nothing touches it for this long. The browser polls four times a second while it cares (once a minute at
+# worst, in a tab left in the background); silence means the tab was closed and the audio must not be left on disk. Counted on
+# a clock that stands still while the Mac sleeps, so a lid closed in the middle of a split does not throw it away.
+JOB_TTL_SECONDS = 3 * 60
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 
 # Stem names are a closed set. They are used to build filenames, so they must never come from the
@@ -93,13 +94,13 @@ class Job:
         self.message = "waiting its turn"
         self.error = None
         self.stems = {}                # name -> filename inside self.dir
-        self.touched = time.time()
+        self.touched = time.monotonic()
         self.cancel = threading.Event()
         self.lock = threading.Lock()   # held while the splitter's process is started or stopped
         self.proc = None               # that process, while there is one
 
     def touch(self):
-        self.touched = time.time()
+        self.touched = time.monotonic()
 
     def public(self):
         return {
@@ -214,7 +215,7 @@ class Engine:
     def _sweeper(self):
         """Erase abandoned jobs. A closed browser tab must not leave a singer's music on disk."""
         while not self._stop.wait(min(30, self.idle / 2)):
-            now = time.time()
+            now = time.monotonic()
             with self.lock:
                 stale = [j for j in self.jobs.values() if now - j.touched > self.idle]
                 for j in stale:

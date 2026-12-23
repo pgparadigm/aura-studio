@@ -595,17 +595,23 @@
     // those or a difference between two, so parts always add back up to the song and always start where it starts.
     let bank=null, clips=[], picked=[], job=null;
     const MADE={instrumental:{song:1,vocals:-1},lead:{vocals:1,ads:-1},vocals:{vocals:1},adlibs:{ads:1},drums:{drums:1},bass:{bass:1},melody:{melody:1}}, STEMS={vocals:'vocals',drums:'drums',bass:'bass',melody:'other'};
+    // Without the splitter: the app's own Backing, which only knows the middle of the stereo picture from its sides.
+    const ROUGH={instrumental:{music:1},vocals:{vocals:1}}; let rough=false; const made=()=>rough?ROUGH:MADE, picks=()=>{ const p=ask.parts.filter(x=>made()[x]); return p.length?p:['instrumental','vocals']; };
     const doing=el('p',{class:'refhint',id:'dkDoing',role:'status','aria-live':'polite'}), bar=el('progress',{id:'dkBar',max:1,value:0,'aria-label':'How far the split has come'}), stopBtn=button('dkStop','Cancel',()=>cancel()), work=step('dkWork',bar,doing,el('div',{class:'dkrow'},stopBtn));
+    const why=el('p',{class:'dkheard',id:'dkWhy',role:'status'}), again=button('dkAgain','Try again',()=>go(),'primary'), without=step('dkNo',why,el('div',{class:'dkrow'},button('dkRough','Use the approximate split',()=>go(true)),again));
     const tell=(t,p)=>{ doing.textContent=t; if(p!=null) bar.value=p; }, wait=ms=>new Promise(r=>setTimeout(r,ms));
-    async function go(){
-      if(job) return; if(bank){ picked=ask.parts.length?ask.parts.slice():['instrumental','vocals']; return drawHear(); }
-      const mine=job={}, on=song; show(work,true); show(want,false); tell('Looking for the splitter on this Mac\u2026',0);
-      try{ const got=await splitHere(mine,on); if(job!==mine||song!==on) return; bank=got; await tellAndFind(mine); if(job!==mine) return; picked=ask.parts.length?ask.parts.slice():['instrumental','vocals']; show(work,false); show(want,true); drawHear(); }
-      catch(e){ if(job===mine){ show(work,false); show(want,true); heard.textContent=e.plain||'The split stopped before it finished. Nothing has changed.'; if(!e.plain) console.error(e); } }
+    async function go(roughly){
+      if(job) return; if(bank&&(roughly||!rough)){ picked=picks(); return drawHear(); }
+      const mine=job={}, on=song; halt(); show(work,true); show(want,false); show(without,false); show(hearing,false); tell(roughly?'Working through the recording\u2026':'Looking for the splitter on this Mac\u2026',0);
+      try{ const got=await (roughly?splitRough:splitHere)(mine,on); if(job!==mine||song!==on) return; bank=got; rough=!!roughly; clips=[]; if(!rough) await tellAndFind(mine); if(job!==mine) return; picked=picks(); show(work,false); show(want,true); drawHear(); }
+      catch(e){ if(job===mine){ show(work,false); show(want,true); why.textContent=e.plain||'The split stopped before it finished. Nothing has changed.'; show(without,true); show(again,atHome()); if(!e.plain) console.error(e); } }
       finally{ if(job===mine) job=null; } }
     const plain=t=>Object.assign(new Error(t),{plain:t});
+    async function splitRough(mine,on){
+      if(api.mono(on.buf)) throw plain('This recording is the same on both sides, so there is no middle to take out. It needs the real splitter.');
+      const two=b=>[b.getChannelData(0),b.getChannelData(1)], got={song:[on.ch[0],on.ch[1]]}; await paint(); got.music=two(api.rough(on.buf,'music')); bar.value=.5; await paint(); if(job!==mine) return null; got.vocals=two(api.rough(on.buf,'lead')); return got; }
     async function splitHere(mine,on){
-      const e=await engine('/health'); if(!e) throw plain('The splitter is not running on this Mac.');
+      if(!atHome()) throw plain('This page cannot make real parts. For those, open Aura on your Mac with \u201cStart Sample Desk\u201d.'); const e=await engine('/health'); if(!e) throw plain('The splitter is not running on this Mac. Open Aura with \u201cStart Sample Desk\u201d and it runs by itself.'); const b=e.backends||[]; if(!b.some(x=>x.available)) throw plain('The splitter cannot work yet. '+(b.map(x=>x.why).filter(Boolean)[0]||'It has no model.'));
       tell('Handing the song to the splitter\u2026',0); const r=await engine('/jobs',{method:'POST',headers:{'Content-Type':'audio/wav','X-Aura-Want':'drums,bass,other,vocals'},body:api.floatWav(on.buf)});
       if(!r||!r.ok) throw plain('The splitter did not take the song.'); let j=await r.json(); mine.id=j.id; if(job!==mine){ erase(mine); return null; }
       try{ while(j.state==='queued'||j.state==='running'){ tell(j.message,j.progress); await wait(250); if(job!==mine) return null; const s=await engine('/jobs/'+j.id); if(!s||!s.ok) throw plain('The splitter stopped answering.'); j=await s.json(); }
@@ -615,6 +621,8 @@
         return got; }
       finally{ await erase(mine); } }
     async function erase(j){ if(!j||!j.id||j.gone) return; j.gone=true; try{ await engine('/jobs/'+j.id,{method:'DELETE'}); }catch(e){} }
+    // The page is going: the song must not stay on the Mac waiting for it. `keepalive` lets this one small message out after the page has gone.
+    root.addEventListener('pagehide',()=>{ if(job&&job.id&&!job.gone){ job.gone=true; engine('/jobs/'+job.id,{method:'DELETE',keepalive:true}).catch(()=>{}); } });
     async function cancel(){ const j=job; job=null; show(work,false); show(want,true); drawWant(); await erase(j); }
     async function tellAndFind(){ tell('Finding the ad-libs\u2026',1); await paint(); clips=findAdlibs(bank.vocals,song.sr).map((c,i)=>({...c,id:i+1,keep:true})); placeAds(); }
     function placeAds(){ bank.ads=splitAdlibs(bank.vocals,song.sr,clips.filter(c=>c.keep)).ad; }
@@ -627,7 +635,7 @@
     // Everything plays at once, in step, and only the levels change: so a solo, a mute or the original is heard at the same moment of the
     // song. `where` is that moment. This has its own way to the loudspeaker and never touches the song Aura is working on.
     let playing=null, where=0, original=false; const solo=new Set(), muted=new Set();
-    const levels=()=>{ const g={}, on=original?null:solo.size?[...solo]:picked.filter(p=>!muted.has(p)); if(!on) g.song=1; else for(const p of on) for(const k in MADE[p]) g[k]=(g[k]||0)+MADE[p][k]; return g; };
+    const levels=()=>{ const g={}, on=original?null:solo.size?[...solo]:picked.filter(p=>!muted.has(p)); if(!on) g.song=1; else for(const p of on) for(const k in made()[p]) g[k]=(g[k]||0)+made()[p][k]; return g; };
     const spot=()=>playing?Math.min(song.dur,playing.from+playing.ctx.currentTime-playing.t0):where;
     function buffer(ctx,ch){ const b=ctx.createBuffer(ch.length,ch[0].length,song.sr); ch.forEach((x,i)=>b.copyToChannel(x,i)); return b; }
     function play(from,only){
@@ -643,24 +651,28 @@
     function drawTime(){ if(!song) return; const t=spot(); slide.max=String(song.dur); if(document.activeElement!==slide||playing) slide.value=String(t); time.textContent=clock(Math.floor(t))+' of '+clock(Math.round(song.dur)); playBtn.textContent=playing?'Stop':'Play'; for(const b of ab) b.setAttribute('aria-pressed',String((b.dataset.ab==='original')===original)); }
     function tick(){ if(!playing) return; drawTime(); setTimeout(tick,120); }
 
-    const rows=el('div',{id:'dkRows',role:'group','aria-label':'Parts'}), clipBox=el('div',{id:'dkClips'}), hearing=step('dkHear',el('h3',{class:'dkq'},'Listen, and tick what you want to keep'),el('div',{class:'dkrow'},playBtn,slide,time),el('div',{class:'createopts',role:'group','aria-label':'Compare'},ab),rows,clipBox);
+    const rows=el('div',{id:'dkRows',role:'group','aria-label':'Parts'}), clipBox=el('div',{id:'dkClips'}), how=el('p',{class:'dkheard',id:'dkHow'}), hearing=step('dkHear',el('h3',{class:'dkq'},'Listen, and tick what you want to keep'),how,el('div',{class:'dkrow'},playBtn,slide,time),el('div',{class:'createopts',role:'group','aria-label':'Compare'},ab),rows,clipBox);
     const toggle=(set,p)=>()=>{ if(!set.delete(p)) set.add(p); if(original){ original=false; drawTime(); } relevel(); drawHear(); };
     function drawHear(){
-      rows.replaceChildren(...Object.keys(MADE).map(p=>el('div',{class:'dkpart',data:{row:p}},el('label',null,el('input',{type:'checkbox',checked:picked.includes(p),on:{change:e=>{ picked=e.target.checked?picked.filter(x=>!holds(x,p)).concat(p):picked.filter(x=>x!==p); relevel(); drawHear(); }}}),' '+PARTS[p].label),
+      const lost=ask.parts.filter(p=>!made()[p]).map(p=>PARTS[p].label); show(how,rough); how.textContent=rough?'Approximate split: Aura kept, or took out, what sits in the middle of the stereo picture, and some of the kick and bass goes with the voice.'+(lost.length?' '+lost.join(', ')+': only the real splitter can give you that.':''):'';
+      rows.replaceChildren(...Object.keys(made()).map(p=>el('div',{class:'dkpart',data:{row:p}},el('label',null,el('input',{type:'checkbox',checked:picked.includes(p),on:{change:e=>{ picked=e.target.checked?picked.filter(x=>!holds(x,p)).concat(p):picked.filter(x=>x!==p); relevel(); drawHear(); }}}),' '+PARTS[p].label),
         el('button',{type:'button',class:'refbtn ghost dksolo','aria-pressed':String(solo.has(p)),'aria-label':'Hear only '+PARTS[p].say,on:{click:toggle(solo,p)}},'Solo'),el('button',{type:'button',class:'refbtn ghost dkmute','aria-pressed':String(muted.has(p)),'aria-label':'Mute '+PARTS[p].say,on:{click:toggle(muted,p)}},'Mute'))));
       drawTime();
-      clipBox.replaceChildren(el('p',{class:'refhint'},clips.length?'Ad-libs, found by where they sit, how loud they are and the gaps between lead phrases. Approximate: keep, drop or trim each one.':'No ad-libs found in this voice. Approximate: a quiet one in the middle, under the lead, cannot be told apart.'),...clips.map(c=>{ const small=(end,by,text,what)=>el('button',{type:'button',class:'refbtn ghost',data:{trim:end+(by>0?'+':'-')},'aria-label':what,disabled:!c.keep,on:{click:trim(c,end,by)}},text); if(c.keep) c.side=c.how==='gap'?'in a gap':sideOf(c)+', over the lead';
+      if(rough) clipBox.replaceChildren(); else clipBox.replaceChildren(el('p',{class:'refhint'},clips.length?'Ad-libs, found by where they sit, how loud they are and the gaps between lead phrases. Approximate: keep, drop or trim each one.':'No ad-libs found in this voice. Approximate: a quiet one in the middle, under the lead, cannot be told apart.'),...clips.map(c=>{ const small=(end,by,text,what)=>el('button',{type:'button',class:'refbtn ghost',data:{trim:end+(by>0?'+':'-')},'aria-label':what,disabled:!c.keep,on:{click:trim(c,end,by)}},text); if(c.keep) c.side=c.how==='gap'?'in a gap':sideOf(c)+', over the lead';
         return el('div',{class:'dkclip'+(c.keep?'':' off'),data:{clip:String(c.id)}},el('span',{class:'dkwhen'},fine(c.from)+' to '+fine(c.to)),el('span',{class:'dksoft'},c.side+(c.conf<.5?', maybe':'')),
           el('button',{type:'button',class:'refbtn ghost dkhear',disabled:!c.keep,on:{click:()=>play(c.from,{of:'ads',to:c.to+.02})}},'Hear'),el('button',{type:'button',class:'refbtn ghost dkkeep',on:{click:()=>changeClip(c,{keep:!c.keep})}},c.keep?'Drop':'Keep'),
           el('span',{class:'dktrim'},'Start ',small('from',-.05,'\u2212','Start earlier'),small('from',.05,'+','Start later'),' End ',small('to',-.05,'\u2212','End earlier'),small('to',.05,'+','End later'))); }));
       show(hearing,true); }
 
-    api.body.append(bring,card,want,work,hearing);
+    api.body.append(bring,card,want,without,work,hearing);
     for(const kind of ['dragenter','dragover']) api.drop.addEventListener(kind,e=>{ if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){ e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect='copy'; } });
     api.drop.addEventListener('drop',e=>{ const f=e.dataTransfer?[...e.dataTransfer.files]:[]; if(!f.length) return; e.preventDefault(); e.stopPropagation(); take(f); });
 
     // ----- the song -----
-    function take(files){ try{ api.ctx(); }catch(e){} return open(files[0]); }
+    let waiting=[]; const next=()=>{ const f=waiting.shift(); if(f) open(f); };
+    function take(files){ try{ api.ctx(); }catch(e){} show(find,false); waiting=files.slice(1).concat(waiting); return open(files[0]); }
+    // Nothing of the song before is left: not its parts, its ad-libs, what was soloed, or a split still under way.
+    function clear(){ halt(); if(job){ const j=job; job=null; erase(j); } bank=null; rough=false; clips=[]; picked=[]; solo.clear(); muted.clear(); original=false; where=0; for(const k in bufs) delete bufs[k]; for(const s of [work,hearing,without]) show(s,false); }
     // Read here, on this device. The song already on the desk stays until the new one has been read.
     async function open(file,named){
       const mine=++opening; say('Reading '+file.name+'\u2026'); await paint();
@@ -668,7 +680,7 @@
         if(buf.duration>600) return say(file.name+' is longer than ten minutes. The desk takes one song at a time, up to ten minutes.');
         const ch=Array.from({length:Math.min(2,buf.numberOfChannels)},(x,i)=>buf.getChannelData(i)), n=parseFile(file.name), guess=api.guess(buf);
         await paint(); if(mine!==opening) return;
-        song={name:file.name,artist:n.artist||(named?named.artist:''),title:n.title||(named?named.title:''),buf,ch,sr:buf.sampleRate,dur:buf.duration,g:listen(ch,buf.sampleRate,guess.bpm),key:guess.key.key,mode:guess.key.mode,sure:{},alt:guess.key.alt};
+        clear(); song={name:file.name,artist:n.artist||(named?named.artist:''),title:n.title||(named?named.title:''),buf,ch,sr:buf.sampleRate,dur:buf.duration,g:listen(ch,buf.sampleRate,guess.bpm),key:guess.key.key,mode:guess.key.mode,sure:{},alt:guess.key.alt};
         song.sure={bpm:howSure(song.g.conf),key:guess.key.alt?'close call, could be '+KEYS[guess.key.alt.key]+' '+guess.key.alt.mode:howSure(guess.key.conf)}; say(''); drawCard(); }
       catch(e){ if(mine!==opening) return; const why=await api.whyNot(file,e).catch(()=>null); say(why&&why.message||'Aura could not read '+file.name+' in this browser. Try a WAV or an MP3 of it.'); } }
     // What was read in it, each with how sure Aura is, and each his to correct.
@@ -678,16 +690,27 @@
       const move=d=>()=>{ const to=g.one+d; if(to<0||to>=g.beats.length) return; g.one=to; song.sure.one='yours'; drawCard(); };
       const focus=document.activeElement&&document.activeElement.id; card.replaceChildren(el('div',{class:'dkrow dkname'},el('b',null,nameOf(song)),el('span',{class:'dksoft'},clock(Math.round(song.dur)))),
         el('div',{class:'dkfacts'},el('label',null,'Tempo ',tempo,' BPM ',el('span',{class:'dksoft'},song.sure.bpm)),el('label',null,'Key ',key,' ',el('span',{class:'dksoft'},song.sure.key)),
-          el('span',null,'Bar 1 at ',el('span',{id:'dkOne'},clock(g.beats[g.one]||0)),' ',button('dkOneSooner','A beat sooner',move(-1)),button('dkOneLater','A beat later',move(1)))));
+          el('span',null,'Bar 1 at ',el('span',{id:'dkOne'},clock(g.beats[g.one]||0)),' ',button('dkOneSooner','A beat sooner',move(-1)),button('dkOneLater','A beat later',move(1)))),
+        waiting.length?el('div',{class:'dkrow',id:'dkLine'},el('span',{class:'dksoft'},waiting.length+' more in line: '+waiting.map(f=>nameOf(parseFile(f.name))).join(', ')),button('dkNext','Next song',next)):'');
       show(card,true); show(want,true); drawWant(); if(focus&&/^dk(Bpm|Key|One)/.test(focus)){ const again=document.getElementById(focus); if(again) again.focus(); } }
 
 
     // The song a link stands for, looked for by name. Aura never takes the sound from a streaming service.
-    function look(name){ say('Looking for '+nameOf(name)+'. Choose your music folder, or drop a file of it that you have the right to use.'); }
+    // So he shows his music folder once a visit, and the three names that come closest are his to choose from. The folder is only ever read:
+    // a list of names, and then the one file he picks.
+    let folder=null, wanted=null; const SOUND=/\.(wav|aiff?|mp3|m4a|aac|flac|ogg|opus|mp4|mov)$/i, inFolder=f=>f.path.split('/').slice(0,-1).join(' / ');
+    const folderIn=el('input',{type:'file',id:'dkFolderIn',webkitdirectory:true,multiple:true,hidden:true,on:{change:()=>{ const f=[...folderIn.files]; folderIn.value=''; if(f.length) shown(f.map(x=>({name:x.name,path:x.webkitRelativePath||x.name,get:async()=>x}))); }}});
+    const findSay=el('p',{class:'dkheard',id:'dkFindSay',role:'status'}), matches=el('div',{id:'dkMatches',class:'dkmatches'}), folderBtn=button('dkFolder','Choose my music folder',()=>folderIn.click()), find=step('dkFind',findSay,matches,el('div',{class:'dkrow'},folderBtn,folderIn),el('p',{class:'refhint'},'Read only: Aura looks at the names, and changes nothing in it. Your browser may call this an upload. Nothing leaves this device.')); bring.after(find);
+    function shown(files){ folder=files.filter(f=>SOUND.test(f.name)); if(wanted) look(wanted); }
+    function look(name){
+      wanted=name; say(''); matches.replaceChildren(); show(find,true); const best=folder?matchSongs(name,folder):[];
+      findSay.textContent=!folder?'That is '+nameOf(name)+'. Show Aura your music folder and it looks for your own copy, or drop the file here.':best.length?'Is one of these '+nameOf(name)+'? Pick it, or drop another file.':'No song in that folder looks like '+nameOf(name)+'. Drop a file of it that you have the right to use.';
+      matches.append(...best.map(({file},i)=>el('button',{type:'button',class:'createopt',data:{match:String(i+1)},on:{click:async()=>{ try{ api.ctx(); }catch(e){} const f=await file.get(); show(find,false); open(f,wanted); }}},el('b',null,file.name),' ',el('span',{class:'dksoft'},inFolder(file)))));
+      folderBtn.textContent=folder?'Another folder':'Choose my music folder'; }
 
     async function load(){
-      if(busy){ busy.abort(); busy=null; return; }
-      const l=classifyLink(link.value);
+      if(busy){ busy.abort(); busy=null; loadBtn.textContent='Load'; return say('Stopped. Nothing was loaded.'); }
+      const l=classifyLink(link.value); show(find,false);
       if(l.kind==='none') return say('Paste a link, type a song\u2019s name, or drop a file.');
       if(l.kind==='bad') return say('That is not a web address Aura can read. Paste a link, or type the song\u2019s name.');
       if(l.kind==='name') return look(parseFile(l.name));
@@ -697,7 +720,9 @@
       if(l.kind==='dropbox'&&!l.url) return say('That Dropbox link is a folder. Open it, and paste the link of the song itself.');
       const mine=busy=new AbortController(); loadBtn.textContent='Cancel';
       try{ if(l.kind==='youtube'){ say('Asking YouTube for the title. Nothing else is asked for, and no sound.'); const n=await askTitle(l.id,mine.signal); if(busy!==mine) return;
-          if(n) look(n); else say('YouTube did not give the title. Type the song\u2019s name instead.'); } }
+          if(n) look(n); else say('YouTube did not give the title. Type the song\u2019s name instead.'); }
+        // The sound has to be woken by this very press, or there is nothing to read the song with.
+        else { try{ api.ctx(); }catch(e){} mine.signal.addEventListener('abort',api.unload); await api.load(l.url,{file:f=>{ if(busy===mine) return open(f,l.name?parseFile(l.name):null); }, say:t=>{ if(busy===mine) say(t.replace(/download the file, then use import\. the result is identical\./i,'Download the file, then drop it here.')); }}); } }
       finally{ if(busy===mine||!busy){ busy=null; loadBtn.textContent='Load'; } } }
 
     return { opened(){}, closed(){ halt(); if(busy) busy.abort(); busy=null; } }; }
