@@ -8,6 +8,7 @@ import http.client
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -253,6 +254,65 @@ class OwnProcess(unittest.TestCase):
             self.assertEqual(going, sorted(going))
             self.assertGreaterEqual(len(set(going) & {0.25, 0.5, 0.75}), 3, seen)
             self.assertIn("Step 2 of 4", [m for _, _, m in seen])
+
+
+RC = os.path.join(ROOT, "rc")
+
+
+class ServesAura(unittest.TestCase):
+    # The break: Aura opened from anywhere else, where a browser will not let the page talk to the engine.
+    def test_aura_opens_at_the_engines_own_address(self):
+        with Engine() as e:
+            for path, name, kind in (("/", "index.html", "text/html; charset=utf-8"),
+                                     ("/app.js?v=13.9.0", "app.js", "text/javascript; charset=utf-8"),
+                                     ("/styles.css", "styles.css", "text/css; charset=utf-8"),
+                                     ("/knowledge/craft-song.js", "knowledge/craft-song.js", "text/javascript; charset=utf-8"),
+                                     ("/icon-192.png", "icon-192.png", "image/png")):
+                status, headers, body = e.get(path)
+                with open(os.path.join(RC, name), "rb") as f:
+                    self.assertEqual((path, status, headers["Content-Type"], body == f.read()), (path, 200, kind, True))
+
+    # The break: a file name taken from the request and joined to a folder.
+    def test_nothing_but_aura_can_be_read(self):
+        with Engine() as e:
+            for path in ("/../LOCAL-ENGINE-SECURITY.md", "/..%2fLOCAL-ENGINE-SECURITY.md", "/%2e%2e/aura-engine/server.py",
+                         "/app.js/../../aura-engine/server.py", "//etc/hosts", "/../../../../../../../../etc/hosts",
+                         "/.nojekyll", "/knowledge/", "/knowledge", "/index.html/", "/APP.JS", "/brand/aura-mark.svg"):
+                status, _, body = e.get(path)
+                self.assertEqual((path, status, json.loads(body)), (path, 404, {"error": "no-such-route"}))
+
+    # The break: Aura gaining a file that the engine's list does not know, so the page half loads from this Mac only.
+    def test_the_list_is_everything_aura_loads(self):
+        def read(name):
+            with open(os.path.join(RC, name), encoding="utf-8") as f:
+                return f.read()
+        html, css = read("index.html"), read("styles.css")
+        named = set(re.findall(r'<(?:link|script)[^>]*?(?:href|src)="([^"#:]+)"', html))
+        named |= {i["src"] for i in json.loads(read("site.webmanifest"))["icons"]}
+        named |= set(re.findall(r"url\(['\"]?([^'\"):#]+)['\"]?\)", css))
+        self.assertGreater(len(named), 14)
+        listed = set(server_module().APP_FILES)
+        self.assertEqual({n.split("?")[0] for n in named} - listed, set(), "loaded by Aura, not on the engine's list")
+        self.assertEqual([n for n in listed if not os.path.isfile(os.path.join(RC, n))], [], "on the list, not in Aura")
+
+    # The break: a web page somewhere else reaching the engine through this Mac's own browser.
+    def test_only_a_page_from_this_mac_is_answered(self):
+        with Engine() as e:
+            for path in ("/", "/app.js", "/health"):
+                self.assertEqual(e.get(path, Host="aura.example")[0], 403, path)
+                for origin in ("https://pgparadigm.github.io", "http://aura.example", "null", "http://127.0.0.1.aura.example"):
+                    self.assertEqual(e.get(path, Origin=origin)[0], 403, (path, origin))
+                self.assertEqual(e.get(path, Origin="http://127.0.0.1:%d" % e.port)[0], 200, path)
+            status, _, _ = e.req("POST", "/jobs", body=b"song", headers={"Origin": "http://aura.example"})
+            self.assertEqual((status, os.listdir(e.jobs)), (403, []))
+
+    # The break: listening to the whole network instead of this Mac alone.
+    def test_no_other_device_can_reach_it(self):
+        with Engine() as e:
+            out = subprocess.run(["/usr/sbin/lsof", "-nP", "-a", "-p", str(e.p.pid), "-iTCP", "-sTCP:LISTEN"],
+                                 capture_output=True, text=True, timeout=20).stdout
+            names = [line.split()[-2] for line in out.splitlines()[1:]]
+            self.assertEqual(names, ["127.0.0.1:%d" % e.port], out)
 
 
 if __name__ == "__main__":

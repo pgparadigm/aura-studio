@@ -61,6 +61,20 @@ MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 STEM_NAMES = ("instrumental", "lead", "backing", "vocals", "drums", "bass", "other", "full")
 JOB_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
+# Aura itself, so that the page and the engine share one address: browsers let a page talk to a program on this Mac only
+# when the page came from this Mac too. This is the whole list. A request is looked up in it and never made into a path.
+APP_FILES = (
+    "index.html", "app.js", "beatgen.js", "styles.css", "site.webmanifest",
+    "favicon.ico", "favicon-16.png", "favicon-32.png", "favicon-48.png", "apple-touch-icon.png",
+    "icon-192.png", "icon-512.png",
+    "knowledge/aura-knowledge.js", "knowledge/craft-rhythm.js", "knowledge/craft-song.js",
+    "knowledge/craft-voice.js", "knowledge/tools-router.js",
+    "vendor/lame-1.2.1.js",
+)
+APP_ROUTES = {"/": "index.html", **{"/" + name: name for name in APP_FILES}}
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+         ".webmanifest": "application/manifest+json", ".png": "image/png", ".ico": "image/x-icon"}
+
 # What the page is told when a splitter fails. A backend may raise an exception with a `plain` sentence of its own;
 # anything else is a library's words, which can carry folder names, and stays in the engine's own window.
 STOPPED = "The splitter stopped before it finished. The engine's own window says why."
@@ -180,8 +194,9 @@ class Registry:
 
 
 class Engine:
-    def __init__(self, root: str, backends: str, idle: float = JOB_TTL_SECONDS):
+    def __init__(self, root: str, backends: str, app: str, idle: float = JOB_TTL_SECONDS):
         self.root = root
+        self.app = app
         self.idle = idle
         os.makedirs(self.root, mode=0o700, exist_ok=True)
         self.jobs = {}
@@ -364,7 +379,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._guard():
             return
         path = self.path.split("?")[0]
-        if path in ("/health", "/"):
+        if path in APP_ROUTES:
+            name = APP_ROUTES[path]
+            try:
+                with open(os.path.join(ENGINE.app, name), "rb") as f:
+                    return self._send(200, raw=f.read(), ctype=TYPES[os.path.splitext(name)[1]])
+            except OSError:
+                return self._send(404, {"error": "aura-is-not-here"})
+        if path == "/health":
             return self._send(200, {
                 "name": NAME, "version": VERSION, "ready": True,
                 "shipsWeights": False,
@@ -444,6 +466,7 @@ def options(argv=None):
     ap.add_argument("--root", default=os.path.join(tempfile.gettempdir(), "aura-engine-jobs"))
     ap.add_argument("--backends", default=os.path.join(HERE, "backends"),
                     help="the folder of splitters (the tests give their own)")
+    ap.add_argument("--app", default=os.path.join(os.path.dirname(HERE), "rc"), help="Aura's own folder")
     ap.add_argument("--idle", type=float, default=JOB_TTL_SECONDS,
                     help="seconds without a question about a job before it is stopped and erased")
     return ap.parse_args(argv)
@@ -453,7 +476,7 @@ def main():
     global ENGINE
     args = options()
 
-    ENGINE = Engine(args.root, args.backends, args.idle)
+    ENGINE = Engine(args.root, args.backends, args.app, args.idle)
 
     def bye(*_):
         sys.stderr.write("\naura-engine: erasing jobs and stopping\n")
