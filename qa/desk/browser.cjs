@@ -160,7 +160,7 @@ test('several files wait in line, and the next song starts clean', async T => {
 // The break: the first of the files he dropped cannot be read, and there is no way on to the ones behind it.
 test('a file that cannot be read does not hold up the songs behind it', async T => {
   const p = T.page, bad = path.join(T.tmp, 'broken.wav'); fs.writeFileSync(bad, 'this is not a sound'); await T.open(); await p.locator('#dkFile').setInputFiles([bad, T.file]);
-  await p.locator('#dkSay', { hasText: 'broken.wav' }).waitFor(); await p.locator('#dkNext').waitFor(); assert.match(await T.say('#dkLine'), /1 more in line: Mara Vell/); assert.doesNotMatch(await T.say('#dkSay'), /Reading/);
+  await p.locator('#dkSay', { hasText: /^(?!Reading)[^]*broken\.wav/ }).waitFor(); assert.match(await T.say('#dkLine'), /1 more in line: Mara Vell/);
   await p.locator('#dkNext').click(); await p.locator('#dkCard .dkname', { hasText: 'Night Bus' }).waitFor(); assert.equal(await T.sees('#dkLine'), false); assert.equal(await T.say('#dkSay'), '');
 });
 // The break: he presses Save and goes on to the next song, and the files he asked for never come.
