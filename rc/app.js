@@ -5470,6 +5470,23 @@
     const x=document.getElementById('bsClose'); if(x) x.addEventListener('click',closeBeatSheet);
   }
 
+  // ---------- Sample Desk: its screen is sampledesk.js, and this is everything it may ask of Aura ----------
+  let desk=null, dkPrevFocus=null;
+  function openSampleDesk(opener){ const w=document.getElementById('sampleDesk'), D=window.AuraSampleDesk;
+    if(!w||!D||!D.mount){ toast('Sample Desk did not load in this browser. Reload the page to try again.'); return; }
+    dkPrevFocus=(opener&&opener.nodeType===1)?opener:document.activeElement;
+    if(!desk) desk=D.mount({ body:document.getElementById('dkBody'), drop:w, load:loadSampleUrl,
+      ctx:()=>{ ensureCtx(); return ac; }, decode:decodeOwnRate, whyNot:describeMediaFailure,
+      guess:buf=>({bpm:detectBPM(buf), key:detectKey(buf)}) });
+    w.classList.add('on'); setWelcomeInert(true); const card=w.querySelector('.dkcard'); card.setAttribute('tabindex','-1'); card.focus(); desk.opened(); }
+  function closeSampleDesk(){ const w=document.getElementById('sampleDesk'); if(!w||!w.classList.contains('on')) return;
+    desk.closed(); w.classList.remove('on'); setWelcomeInert(!!document.querySelector('.welcome.on')); const back=dkPrevFocus; dkPrevFocus=null; refocus(back); }
+  function wireSampleDesk(){
+    const w=document.getElementById('sampleDesk'), go=document.getElementById('pathSample'); if(!w||!go) return;
+    go.addEventListener('click',()=>openSampleDesk(go)); document.getElementById('dkClose').addEventListener('click',closeSampleDesk);
+    w.addEventListener('keydown',e=>{ if(e.key==='Tab') trapTab(w,e); });
+    document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&w.classList.contains('on')){ e.preventDefault(); closeSampleDesk(); } }); }
+
   // ---------- Create something (UI) ----------
   const createChoice = { lane:'reggaeton', tempo:'mid', mood:'romantic', start:'aura' };
   function renderCreateSheet(){
@@ -5563,7 +5580,7 @@
 
   function wireCraftUI(){
     wireRightsAndFinish(); wireIntention(); wireArchitect(); wireTransitions(); wireEmotionMap();
-    wireMixCheck(); wireLyricStudio(); wireVocalCoach(); wireFindSound(); wireCreate(); wireBeatSheet();
+    wireMixCheck(); wireLyricStudio(); wireVocalCoach(); wireFindSound(); wireCreate(); wireBeatSheet(); wireSampleDesk();
   }
 
   // ---------- mixer UI ----------
@@ -11438,6 +11455,7 @@
     cv.addEventListener('pointercancel',up);
   }
   function smpStatus(t){ const el=document.getElementById('smpStatus'); if(el) el.textContent=t; }
+  const smpStatusLine=smpStatus;
   function refreshSmpRate(){ const el=document.getElementById('smpRate');
     if(el) el.textContent='rate '+sampleRate().toFixed(2)+'×'; }
 
@@ -11518,7 +11536,9 @@
     return null;
   }
   let urlFetchCtl=null;   // lets the Cancel press abort a stalled socket, not just orphan it
-  async function loadSampleUrl(url){
+  // `to` is Sample Desk's: where the file goes and where the words go. Without it, both go to Import, as always.
+  async function loadSampleUrl(url,to){
+    const smpStatus=to?to.say:smpStatusLine;
     const refusal=urlRefusal(url);
     if(refusal){ smpStatus(refusal); return; }
     cancelImportJob();
@@ -11560,7 +11580,7 @@
       if(m){ let media=m[1];
         try{ media=new URL(media,url).href; }catch(e){}
         smpStatus('That page points at audio, following it…');
-        return loadSampleUrl(media); }
+        return loadSampleUrl(media,to); }
       smpStatus('That link is a page, and Aura couldn’t find audio on it. Paste a direct audio link, or '+URL_FALLBACK.toLowerCase());
       return;
     }
@@ -11594,7 +11614,8 @@
     urlFetchCtl=null;
     // From here it IS a local import: same decode, same MIN_MEDIA_SECONDS, same analysis,
     // same muted-reference rights model, same Preview→Apply. Zero new downstream surface.
-    return loadSampleFile(new File([blob],name,{type:blob.type}));
+    const file=new File([blob],name,{type:blob.type});
+    return to?to.file(file):loadSampleFile(file);
   }
 
   // rc.18 (2026-12-15): an imported song is decoded at its OWN rate. decodeAudioData resamples to the rate of the context

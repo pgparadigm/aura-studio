@@ -65,7 +65,7 @@ JOB_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 # Aura itself, so that the page and the engine share one address: browsers let a page talk to a program on this Mac only
 # when the page came from this Mac too. This is the whole list. A request is looked up in it and never made into a path.
 APP_FILES = (
-    "index.html", "app.js", "beatgen.js", "styles.css", "site.webmanifest",
+    "index.html", "app.js", "beatgen.js", "sampledesk.js", "styles.css", "site.webmanifest",
     "favicon.ico", "favicon-16.png", "favicon-32.png", "favicon-48.png", "apple-touch-icon.png",
     "icon-192.png", "icon-512.png",
     "knowledge/aura-knowledge.js", "knowledge/craft-rhythm.js", "knowledge/craft-song.js",

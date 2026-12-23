@@ -190,6 +190,9 @@
           <button type="button" class="bpath" id="importPick">
             <b>Import a song</b><span>Upload audio or video and Aura will map the backing track into editable parts.</span>
           </button>
+          <button type="button" class="bpath" id="pathSample">
+            <b>Sample a song</b><span>Bring in a song and take only the part you want from it.</span>
+          </button>
           <!-- The desktop shell hides the old .vibes strip, and with it the only "Create something"
                button outside the first-run Welcome. Same action, placed with the other two ways in. -->
           <button type="button" class="bpath" id="pathCreate">
@@ -1454,6 +1457,16 @@
     </div>
   </div>
 
+  <!-- Sample Desk: bring in a song, say what to take from it, take only that. This is its frame; the desk is sampledesk.js. -->
+  <div class="welcome" id="sampleDesk" role="dialog" aria-modal="true" aria-labelledby="dkTitle">
+    <div class="wcard createcard dkcard">
+      <button type="button" class="ghost wclose" id="dkClose" aria-label="Close Sample Desk">✕</button>
+      <h2 id="dkTitle">Sample a song</h2>
+      <p>Bring in a song, say what you want from it, and take only that. The song stays on this device.</p>
+      <div id="dkBody"></div>
+    </div>
+  </div>
+
   <div class="cue" id="cue"></div>
   <div class="toast" id="toast"></div>
 
@@ -1471,6 +1484,8 @@
 <script src="vendor/lame-1.2.1.js"></script>
 <!-- rc.18: Make a beat, Aura's own melodic trap (no DOM, no network; app.js renders and loads what it writes) -->
 <script src="beatgen.js?v=13.9.0-rc.19"></script>
+<!-- Sample Desk (its screen is built when it is first opened; what it may ask of the network is in docs/NETWORK-RULE.md) -->
+<script src="sampledesk.js?v=13.9.0-rc.19"></script>
 <script src="app.js?v=13.9.0-rc.19"></script>
 </body>
 </html>

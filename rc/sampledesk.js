@@ -529,5 +529,95 @@
     let head=tidy(n.artist)+' - '+tidy(n.title); while(size(head+tail)>240) head=[...head].slice(0,-1).join('').trimEnd();     // a Mac's limit is 255 bytes
     return head+tail; }
 
-  root.AuraSampleDesk={ pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch, chopsOf, renderFlip, keyShift, ideas, sayIdea, findAdlibs, splitAdlibs } };
+  // ---------- the desk on the screen ----------
+  // One element with its properties and what goes in it. Text goes in as text, so a name in a file or a title can never become part of the page.
+  function el(tag,props,...kids){ const e=document.createElement(tag);
+    for(const [k,v] of Object.entries(props||{})){ if(v==null||v===false) continue; if(k==='on') for(const n in v) e.addEventListener(n,v[n]); else if(k==='class') e.className=v; else if(k==='data') Object.assign(e.dataset,v); else if(k in e&&typeof v!=='string') e[k]=v; else e.setAttribute(k,v===true?'':v); }
+    e.append(...kids.flat(9).filter(x=>x!=null&&x!==false)); return e; }
+  const nameOf=n=>(n.artist?n.artist+' \u2013 ':'')+n.title, KEYS=['C','C\u266f','D','E\u266d','E','F','F\u266f','G','A\u266d','A','B\u266d','B'];
+  const paint=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));      // lets the page show a line before the work that holds it up
+  const howSure=c=>c>.6?'sure':c>.35?'fairly sure':'not sure, check it';
+
+  // The title of a YouTube video, asked of YouTube's public oEmbed address when he presses Load, with the video's id and nothing else.
+  // One of the two places in this file that can reach the network (docs/NETWORK-RULE.md). The answer is used once and not kept.
+  async function askTitle(id,signal){
+    try{ const r=await fetch(oembedUrl(id),{signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'}); if(!r.ok) return null; const d=await r.json(), n=parseTitle(d.title,d.author_name); return n.title?n:null; }catch(e){ return null; } }
+
+  // `api` is everything the desk may ask of Aura; app.js makes it (wireSampleDesk). The steps stand one under the other, and each
+  // shows itself when the one before it is done.
+  function mount(api){
+    let busy=null;                                         // what Load is waiting for, so a second press can stop it
+    let song=null, opening=0;                              // the song on the desk: {name, artist, title, buf, ch, sr, dur, g (its beats), key, mode, sure}
+    const button=(id,text,click,cls)=>el('button',{type:'button',class:'refbtn '+(cls||'ghost'),id,on:{click}},text), step=(id,...kids)=>el('section',{class:'dkstep',id,hidden:true},...kids), show=(e,on)=>{ e.hidden=!on; };
+    const link=el('input',{id:'dkLink',type:'text',autocomplete:'off',spellcheck:'false',placeholder:'Paste a link or drop a song',on:{keydown:e=>{ if(e.key==='Enter'){ e.preventDefault(); load(); } }}}),
+      loadBtn=el('button',{type:'button',class:'refbtn primary',id:'dkLoad',on:{click:()=>load()}},'Load'),
+      status=el('p',{class:'refhint',id:'dkSay',role:'status','aria-live':'polite'});
+    const say=t=>{ status.textContent=t; };
+    const picker=el('input',{type:'file',id:'dkFile',multiple:true,hidden:true,accept:'audio/*,video/*,.wav,.aif,.aiff,.mp3,.m4a,.flac,.ogg,.opus,.mp4,.mov',on:{change:()=>{ const f=[...picker.files]; picker.value=''; if(f.length) take(f); }}});
+    const bring=el('section',{class:'dkstep',id:'dkBring'},el('label',{for:'dkLink',class:'dkq'},'Paste a link or drop a song'),el('div',{class:'dkrow'},link,loadBtn),el('div',{class:'dkrow'},button('dkPick','Choose a file',()=>{ api.ctx(); picker.click(); }),picker),status), card=step('dkCard');
+    // ----- what he wants: a line of words and a row of buttons that always say the same thing -----
+    let ask=null, custom=false, chosen=[];                  // `ask` is what was understood; `chosen` is what the buttons hold
+    const heard=el('p',{class:'dkheard',id:'dkHeard',role:'status','aria-live':'polite'}), words=el('input',{id:'dkAsk',type:'text',autocomplete:'off',placeholder:'Or say it: only the ad-libs, loop the best 4 bars, the vocal from 0:42 to 0:58',on:{input:()=>{ custom=false; read(); },keydown:e=>{ if(e.key==='Enter'&&!goBtn.disabled) goBtn.click(); }}});
+    const partBtns=Object.keys(PARTS).concat('custom').map(p=>el('button',{type:'button',class:'createopt',data:{part:p},on:{click:()=>choose(p)}},p==='custom'?'Custom':PARTS[p].label)), goBtn=button('dkGo','Split it',()=>go(),'primary');
+    const want=step('dkWant',el('label',{for:'dkAsk',class:'dkq'},'What do you want from it?'),el('div',{class:'createopts',id:'dkParts',role:'group','aria-label':'Parts of the song'},partBtns),el('div',{class:'dkrow'},words),heard,el('div',{class:'dkrow'},goBtn));
+    const holds=(a,b)=>PARTS[a].of.some(x=>PARTS[b].of.includes(x));
+    // One tap, one part. With Custom on, taps add and take away, and a part that is already inside another one replaces it.
+    function choose(p){
+      if(p==='custom') custom=!custom; else if(!custom) chosen=[p]; else chosen=chosen.includes(p)?chosen.filter(x=>x!==p):chosen.filter(x=>!holds(x,p)).concat(p);
+      const order=Object.keys(PARTS); chosen.sort((a,b)=>order.indexOf(a)-order.indexOf(b)); words.value=''; ask={parts:chosen,without:[],range:null,loop:null,notes:[],problem:chosen.length?'':'Pick at least one part.'}; drawWant(); }
+    function read(){ if(!words.value.trim()){ ask=chosen.length?{parts:chosen,without:[],range:null,loop:null,notes:[],problem:''}:null; return drawWant(); }
+      ask=parseRequest(words.value); if(ask.parts.length) chosen=ask.parts; drawWant(); }
+    function drawWant(){
+      const on=ask?ask.parts:[]; for(const b of partBtns) b.setAttribute('aria-pressed',String(b.dataset.part==='custom'?custom:on.includes(b.dataset.part)));
+      const bad=ask&&(ask.problem||(ask.range&&stretchOf(ask.range,song.g,song.dur).problem)); heard.textContent=!ask?'Pick a part, or say it in your own words.':bad||[sayRequest(ask),...ask.notes].join(' '); goBtn.disabled=!ask||!!bad; }
+    function go(){}
+
+    api.body.append(bring,card,want);
+    for(const kind of ['dragenter','dragover']) api.drop.addEventListener(kind,e=>{ if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){ e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect='copy'; } });
+    api.drop.addEventListener('drop',e=>{ const f=e.dataTransfer?[...e.dataTransfer.files]:[]; if(!f.length) return; e.preventDefault(); e.stopPropagation(); take(f); });
+
+    // ----- the song -----
+    function take(files){ try{ api.ctx(); }catch(e){} return open(files[0]); }
+    // Read here, on this device. The song already on the desk stays until the new one has been read.
+    async function open(file,named){
+      const mine=++opening; say('Reading '+file.name+'\u2026'); await paint();
+      try{ const buf=await api.decode(await file.arrayBuffer()); if(mine!==opening) return; if(!(buf.duration>1)) throw Object.assign(new Error('too short'),{auraReason:'too-short'});
+        if(buf.duration>600) return say(file.name+' is longer than ten minutes. The desk takes one song at a time, up to ten minutes.');
+        const ch=Array.from({length:Math.min(2,buf.numberOfChannels)},(x,i)=>buf.getChannelData(i)), n=parseFile(file.name), guess=api.guess(buf);
+        await paint(); if(mine!==opening) return;
+        song={name:file.name,artist:n.artist||(named?named.artist:''),title:n.title||(named?named.title:''),buf,ch,sr:buf.sampleRate,dur:buf.duration,g:listen(ch,buf.sampleRate,guess.bpm),key:guess.key.key,mode:guess.key.mode,sure:{},alt:guess.key.alt};
+        song.sure={bpm:howSure(song.g.conf),key:guess.key.alt?'close call, could be '+KEYS[guess.key.alt.key]+' '+guess.key.alt.mode:howSure(guess.key.conf)}; say(''); drawCard(); }
+      catch(e){ if(mine!==opening) return; const why=await api.whyNot(file,e).catch(()=>null); say(why&&why.message||'Aura could not read '+file.name+' in this browser. Try a WAV or an MP3 of it.'); } }
+    // What was read in it, each with how sure Aura is, and each his to correct.
+    function drawCard(){
+      const g=song.g, tempo=el('input',{id:'dkBpm',type:'number',min:'40',max:'220',step:'0.1',value:String(Math.round(g.bpm*10)/10),'aria-label':'Tempo in BPM',on:{change:()=>{ const v=+tempo.value; if(!(v>=40&&v<=220)){ tempo.value=String(Math.round(song.g.bpm*10)/10); return; } song.g=listen(song.ch,song.sr,v); song.sure.bpm='yours'; drawCard(); }}});
+      const key=el('select',{id:'dkKey','aria-label':'Key',on:{change:()=>{ song.key=parseInt(key.value,10); song.mode=/m$/.test(key.value)?'minor':'major'; song.sure.key='yours'; drawCard(); }}},['major','minor'].map(m=>KEYS.map((k,i)=>el('option',{value:i+(m==='minor'?'m':''),selected:i===song.key&&m===song.mode},k+' '+m))));
+      const move=d=>()=>{ const to=g.one+d; if(to<0||to>=g.beats.length) return; g.one=to; song.sure.one='yours'; drawCard(); };
+      const focus=document.activeElement&&document.activeElement.id; card.replaceChildren(el('div',{class:'dkrow dkname'},el('b',null,nameOf(song)),el('span',{class:'dksoft'},clock(Math.round(song.dur)))),
+        el('div',{class:'dkfacts'},el('label',null,'Tempo ',tempo,' BPM ',el('span',{class:'dksoft'},song.sure.bpm)),el('label',null,'Key ',key,' ',el('span',{class:'dksoft'},song.sure.key)),
+          el('span',null,'Bar 1 at ',el('span',{id:'dkOne'},clock(g.beats[g.one]||0)),' ',button('dkOneSooner','A beat sooner',move(-1)),button('dkOneLater','A beat later',move(1)))));
+      show(card,true); show(want,true); drawWant(); if(focus&&/^dk(Bpm|Key|One)/.test(focus)){ const again=document.getElementById(focus); if(again) again.focus(); } }
+
+
+    // The song a link stands for, looked for by name. Aura never takes the sound from a streaming service.
+    function look(name){ say('Looking for '+nameOf(name)+'. Choose your music folder, or drop a file of it that you have the right to use.'); }
+
+    async function load(){
+      if(busy){ busy.abort(); busy=null; return; }
+      const l=classifyLink(link.value);
+      if(l.kind==='none') return say('Paste a link, type a song\u2019s name, or drop a file.');
+      if(l.kind==='bad') return say('That is not a web address Aura can read. Paste a link, or type the song\u2019s name.');
+      if(l.kind==='name') return look(parseFile(l.name));
+      if(l.kind==='stream') return l.name?look(parseTitle(l.name)):say('Aura never takes sound from a streaming service, and that link does not say which song it is. Type the song\u2019s name instead.');
+      if(l.kind==='gdrive') return say('Google Drive does not let a page read that file. Download it, then drop it here.');
+      if(l.kind==='manifest') return say('That is a stream, not a file. Drop a file you have the right to use.');
+      if(l.kind==='dropbox'&&!l.url) return say('That Dropbox link is a folder. Open it, and paste the link of the song itself.');
+      const mine=busy=new AbortController(); loadBtn.textContent='Cancel';
+      try{ if(l.kind==='youtube'){ say('Asking YouTube for the title. Nothing else is asked for, and no sound.'); const n=await askTitle(l.id,mine.signal); if(busy!==mine) return;
+          if(n) look(n); else say('YouTube did not give the title. Type the song\u2019s name instead.'); } }
+      finally{ if(busy===mine||!busy){ busy=null; loadBtn.textContent='Load'; } } }
+
+    return { opened(){}, closed(){ if(busy) busy.abort(); busy=null; } }; }
+
+  root.AuraSampleDesk={ mount, pure:{ classifyLink, oembedUrl, parseTitle, parseFile, matchSongs, PARTS, parseRequest, sayRequest, fileName, nameNeeds, findBeats, listen, hear, barTime, barCount, stretchOf, bestLoops, stretch, pitch, chopsOf, renderFlip, keyShift, ideas, sayIdea, findAdlibs, splitAdlibs } };
 })(typeof globalThis!=='undefined'?globalThis:window);
