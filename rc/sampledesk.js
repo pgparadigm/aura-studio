@@ -710,21 +710,23 @@
     function files(){ const order=Object.keys(made()).filter(p=>picked.includes(p)), of=part=>fileName({artist:song.artist,title:song.title,vibe:song.vibe||'',bpm:song.g.bpm,part,ext:fmt.value}); return how2.value==='mix'&&order.length>1?[{parts:order,name:of(listed(order.map(partName)))}]:order.map(p=>({parts:[p],name:of(partName(p))})); }
     function drawOut(){ for(const f of fields) f.fill(); show(cutLine,!!asked()); savedLine.textContent=''; drawName(); show(saving,true); }
     function drawName(){ keepSoon(); const f=files(), need=nameNeeds({artist:song.artist,title:song.title,vibe:song.vibe||'',bpm:song.g.bpm}); nameLine.textContent=!f.length?'Tick at least one part above.':need.length?'The name still needs '+listed(need.map(k=>NEEDS[k]))+'.':f.length>1?f.length+' files in one zip: '+f.map(x=>x.name).join(', '):f[0].name; return {f,need}; }
-    function render(parts,r){
-      const n=song.n, a=r?Math.round(r.from*song.sr):0, b=r?Math.min(n,Math.round(r.to*song.sr)):n, out=[new Float32Array(n),new Float32Array(n)], g={}; for(const p of parts) for(const k in made()[p]) g[k]=(g[k]||0)+made()[p][k];
-      for(const k in g) if(g[k]) for(const c of [0,1]){ const s=bank[k][c], o=out[c], v=g[k]; for(let i=a;i<b;i++) o[i]+=v*s[i]; }
-      if(r){ const f=Math.min(Math.round(.003*song.sr),(b-a)>>1); for(const o of out) for(let i=0;i<f;i++){ o[a+i]*=i/f; o[b-1-i]*=i/f; } } return out; }
-    const blobOf=async ch=>{ const b={numberOfChannels:2,sampleRate:song.sr,length:ch[0].length,getChannelData:c=>ch[c]}; return fmt.value==='mp3'?api.mp3(b):new Blob([api.wav24(b)],{type:'audio/wav'}); };
+    // `now` is what the parts are made of. Whoever takes a while takes it once, when he presses: what he changes during it counts for the next one.
+    const asIs=()=>({bank:{...bank},made:made(),n:song.n,sr:song.sr});
+    function render(parts,r,now=asIs()){
+      const {n,sr}=now, a=r?Math.round(r.from*sr):0, b=r?Math.min(n,Math.round(r.to*sr)):n, out=[new Float32Array(n),new Float32Array(n)], g={}; for(const p of parts) for(const k in now.made[p]) g[k]=(g[k]||0)+now.made[p][k];
+      for(const k in g) if(g[k]) for(const c of [0,1]){ const s=now.bank[k][c], o=out[c], v=g[k]; for(let i=a;i<b;i++) o[i]+=v*s[i]; }
+      if(r){ const f=Math.min(Math.round(.003*sr),(b-a)>>1); for(const o of out) for(let i=0;i<f;i++){ o[a+i]*=i/f; o[b-1-i]*=i/f; } } return out; }
+    const blobOf=async (ch,sr,ext)=>{ const b={numberOfChannels:2,sampleRate:sr,length:ch[0].length,getChannelData:c=>ch[c]}; return ext==='mp3'?api.mp3(b):new Blob([api.wav24(b)],{type:'audio/wav'}); };
     const stillNeeds=(need,say)=>{ say.textContent='Aura never guesses a name. Fill in '+listed(need.map(k=>NEEDS[k]))+' and press Save again.'; const i=fields[['artist','title','vibe'].indexOf(need[0])]; if(i) i.focus(); };
     async function save(){
       const {f,need}=drawName(); if(!f.length) return; if(need.length) return stillNeeds(need,savedLine);
-      const r=asked(), cut=r&&cutBox.checked, sr=song.sr; saveBtn.disabled=true; savedLine.textContent='Writing\u2026'; await paint();
-      try{ let peak=0; for(const x of f) for(const o of render(x.parts,r)) for(let i=0;i<o.length;i++){ const v=Math.abs(o[i]); if(v>peak) peak=v; }
+      const r=asked(), cut=r&&cutBox.checked, now=asIs(), sr=now.sr, ext=fmt.value, zip=f.length>1?fileName({artist:song.artist,title:song.title,vibe:song.vibe,bpm:song.g.bpm,part:'Parts',ext:'zip'}):''; saveBtn.disabled=true; savedLine.textContent='Writing\u2026'; await paint();
+      try{ let peak=0; for(const x of f) for(const o of render(x.parts,r,now)) for(let i=0;i<o.length;i++){ const v=Math.abs(o[i]); if(v>peak) peak=v; }
         // A part can be louder than the song it was in. All files are then turned down by the same amount, so they still fit together.
         const down=peak>.999?.999/peak:1, done=[];
-        for(const x of f){ await paint(); let ch=render(x.parts,r); if(down<1) for(const o of ch) for(let i=0;i<o.length;i++) o[i]*=down; if(cut) ch=ch.map(o=>o.slice(Math.round(r.from*sr),Math.round(r.to*sr)));
-          done.push({name:x.name,blob:await blobOf(ch)}); }
-        const zip=done.length>1?fileName({artist:song.artist,title:song.title,vibe:song.vibe,bpm:song.g.bpm,part:'Parts',ext:'zip'}):''; api.download(zip||done[0].name,zip?await api.zip(done):done[0].blob);
+        for(const x of f){ await paint(); let ch=render(x.parts,r,now); if(down<1) for(const o of ch) for(let i=0;i<o.length;i++) o[i]*=down; if(cut) ch=ch.map(o=>o.slice(Math.round(r.from*sr),Math.round(r.to*sr)));
+          done.push({name:x.name,blob:await blobOf(ch,sr,ext)}); }
+        api.download(zip||done[0].name,zip?await api.zip(done):done[0].blob);
         savedLine.textContent='In your downloads: '+(zip||done[0].name)+(down<1?'. Turned down '+(-20*Math.log10(down)).toFixed(1)+' dB so that nothing clips.':''); }
       catch(e){ console.error(e); savedLine.textContent='Aura could not write that file. Nothing was saved.'; }
       finally{ saveBtn.disabled=false; } }
@@ -742,11 +744,11 @@
     const barsAsked=()=>{ const s=asked(), total=barCount(song.g), near=t=>{ let b=1; while(b<=total&&Math.abs(barTime(song.g,b+1)-t)<Math.abs(barTime(song.g,b)-t)) b++; return b; }, bar=Math.min(total,near(s.from)); return {bar,bars:Math.max(1,Math.min(16,total-bar+1,near(s.to)-bar))}; };
     const bestFor=(parts,bars)=>{ const total=barCount(song.g); while(bars>1&&bars>total) bars>>=1; const within=asked(), b=(within&&bestLoops(song.g,earOf(parts),bars,within,1)[0])||bestLoops(song.g,earOf(parts),bars,null,1)[0]; return {bar:b?b.bar:1,bars}; };
     // The loop as sound, kept until something in it changes. A loop that would end inside a bar is played twice, so it comes out whole.
-    async function sound(f){
-      const bpm=tempoOf(), key=JSON.stringify([f,bpm]); if(lastLoop&&lastLoop.key===key) return lastLoop; const on=song, cut=pieces(f), speed=f.speed*countOf(bpm), beats=f.slots.reduce((a,s)=>a+(s.rest||cut[s.c].beats),0);
+    async function sound(flip){
+      const f={...flip}, bpm=tempoOf(), key=JSON.stringify([f,bpm]); if(lastLoop&&lastLoop.key===key) return lastLoop; const on=song, now=asIs(), mine=lastLoop={}, cut=pieces(f), speed=f.speed*countOf(bpm), beats=f.slots.reduce((a,s)=>a+(s.rest||cut[s.c].beats),0);
       let slots=f.slots; for(let k=0;k<3&&beats%4===0&&(beats*slots.length/f.slots.length/speed)%4;k++) slots=slots.concat(slots);
-      const a=Math.max(0,cut[0].from-.1), b=Math.min(on.dur,cut[cut.length-1].to+.1), parts={}; for(const p of f.parts){ await paint(); parts[p]=render([p]).map(c=>c.slice(Math.round(a*on.sr),Math.round(b*on.sr))); } await paint(); const shift=Math.round(a*on.sr)/on.sr;
-      const r=renderFlip({slots,semis:f.semis,speed},cut.map(c=>({...c,from:c.from-shift,to:c.to-shift})),{parts,sr:on.sr,bpm}); return lastLoop={...r,key,bpm}; }
+      const a=Math.max(0,cut[0].from-.1), b=Math.min(on.dur,cut[cut.length-1].to+.1), parts={}; for(const p of f.parts){ await paint(); parts[p]=render([p],null,now).map(c=>c.slice(Math.round(a*on.sr),Math.round(b*on.sr))); } await paint(); const shift=Math.round(a*on.sr)/on.sr;
+      const r=renderFlip({slots,semis:f.semis,speed},cut.map(c=>({...c,from:c.from-shift,to:c.to-shift})),{parts,sr:on.sr,bpm}), got={...r,key,bpm}; if(lastLoop===mine) lastLoop=got; return got; }      // not kept if the parts or the count changed while it was made
     function quiet(){ if(!looping) return; const l=looping; looping=null; try{ l.src.stop(); }catch(e){} l.src.disconnect(); l.btn.textContent=l.was; }
     async function repeat(f,btn){
       const mine=looping&&looping.btn===btn, on=song; quiet(); if(mine) return; halt(); api.hush(); const ctx=api.ctx(), was=btn.textContent; btn.disabled=true; btn.textContent='Making it\u2026';
@@ -794,21 +796,21 @@
     fit.addEventListener('change',()=>{ quiet(); show(placed,false); drawTable(); });
     // His pieces, as he laid them out and shaped them, one pad each and no more than the sixteen pads there are. A rest gets no pad.
     async function toPads(){
-      flipSay.textContent='Cutting the pieces\u2026'; const on=song; try{ const r=await sound(flip); if(song!==on) return; flipSay.textContent='';
-        const spots=r.spots.slice(0,Math.min(16,flip.slots.filter(s=>!s.rest).length)), one=new Float32Array(spots.reduce((a,s)=>a+s.to-s.from,0)), cuts=[]; let at=0;
+      flipSay.textContent='Cutting the pieces\u2026'; const on=song, f={...flip}; try{ const r=await sound(f); if(song!==on) return; flipSay.textContent='';
+        const spots=r.spots.slice(0,Math.min(16,f.slots.filter(s=>!s.rest).length)), one=new Float32Array(spots.reduce((a,s)=>a+s.to-s.from,0)), cuts=[]; let at=0;
         for(const s of spots){ cuts.push({start:at/on.sr,end:(at+s.to-s.from)/on.sr}); for(let i=s.from;i<s.to;i++) one[at++]=(r.ch[0][i]+r.ch[1][i])/2; }
-        song.pads.push(api.pads({ch:one,sr:on.sr,cuts,name:loopName(),tag:on.tag})); }
+        song.pads.push(api.pads({ch:one,sr:on.sr,cuts,name:loopName(f),tag:on.tag})); }
       catch(e){ console.error(e); flipSay.textContent='Aura could not cut those pieces. Your song has not changed.'; } }
     // The loop as a file of its own: exactly its bars long, so it repeats without a gap, and named with the tempo it plays at.
     async function saveLoop(){
       const n={artist:song.artist,title:song.title,vibe:song.vibe||'',bpm:tempoOf(),part:listed(flip.parts.map(partName))+' Loop',ext:fmt.value}, need=nameNeeds(n); if(need.length) return stillNeeds(need,flipSay);
-      flipSay.textContent='Writing\u2026'; const on=song; try{ const r=await sound(flip); if(song!==on) return; const blob=await blobOf(r.ch.map(c=>c.slice(0,r.loop))); if(song!==on) return; api.download(fileName(n),blob); flipSay.textContent='In your downloads: '+fileName(n); }
+      flipSay.textContent='Writing\u2026'; const on=song; try{ const r=await sound(flip); if(song!==on) return; const blob=await blobOf(r.ch.map(c=>c.slice(0,r.loop)),on.sr,n.ext); if(song!==on) return; api.download(fileName(n),blob); flipSay.textContent='In your downloads: '+fileName(n); }
       catch(e){ console.error(e); flipSay.textContent='Aura could not write that file. Nothing was saved.'; } }
-    const loopName=()=>nameOf(song)+' ('+listed(flip.parts.map(partName))+' loop)';
+    const loopName=f=>nameOf(song)+' ('+listed(f.parts.map(partName))+' loop)';
     async function into(sure){
       const there=api.holds(); show(swap,false); if(there&&!sure){ swapSay.textContent='That lane already holds '+there+'. It holds one thing at a time.'; return show(swap,true); }
-      flipSay.textContent='Making the loop\u2026'; const on=song; try{ const r=await sound(flip); if(song!==on) return; flipSay.textContent=''; const drums=flip.parts.length===1&&flip.parts[0]==='drums', k=((song.key+(drums?0:flip.semis))%12+12)%12;
-        song.made.add(api.place({tag:song.tag,ch:r.ch,loop:r.loop,sr:song.sr,bars:r.bars,bpm:r.bpm,name:loopName(),key:k,mode:song.mode,setTempo:fit.value==='own'})); if(!mine.hidden) drawMine(); drawTable(); show(placed,true); }
+      flipSay.textContent='Making the loop\u2026'; const on=song, f={...flip}, setTempo=fit.value==='own'; try{ const r=await sound(f); if(song!==on) return; flipSay.textContent=''; const drums=f.parts.length===1&&f.parts[0]==='drums', k=((song.key+(drums?0:f.semis))%12+12)%12;
+        song.made.add(api.place({tag:song.tag,ch:r.ch,loop:r.loop,sr:song.sr,bars:r.bars,bpm:r.bpm,name:loopName(f),key:k,mode:song.mode,setTempo})); if(!mine.hidden) drawMine(); drawTable(); show(placed,true); }
       catch(e){ console.error(e); flipSay.textContent='Aura could not make that loop. Your song has not changed.'; } }
 
     // ----- the loop that is in his song now, whatever is on the desk: whose it is, whether it is in the track, and the way out -----
