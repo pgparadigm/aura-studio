@@ -95,7 +95,7 @@ class Job:
         os.makedirs(self.dir, mode=0o700, exist_ok=True)
         self.state = "queued"          # queued | running | done | cancelled | failed
         self.progress = 0.0
-        self.message = "waiting its turn"
+        self.message = "Waiting its turn"
         self.error = None
         self.stems = {}                # name -> filename inside self.dir
         self.touched = time.monotonic()
@@ -263,7 +263,7 @@ class Engine:
             if job.cancel.is_set():
                 return
             job.state = "running"
-            job.message = "working"
+            job.message = "Starting the splitter"
             job.proc = subprocess.Popen(
                 [sys.executable, WORKER, self.registry.folder, b["file"], job.dir, ",".join(want)],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)

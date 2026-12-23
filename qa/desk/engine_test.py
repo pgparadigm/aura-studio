@@ -257,6 +257,17 @@ class OwnProcess(unittest.TestCase):
             self.assertGreaterEqual(len(set(going) & {0.25, 0.5, 0.75}), 3, seen)
             self.assertIn("Step 2 of 4", [m for _, _, m in seen])
 
+    # The break: a bare "working" on the screen between two sentences. What a waiting or running job says is shown as it is.
+    def test_what_it_says_while_he_waits_is_fit_for_the_screen(self):
+        with Engine() as e:
+            ids, seen = [e.start_job("steps")["id"] for _ in range(2)], set()
+            for jid in ids:
+                while (j := e.json("GET", "/jobs/" + jid)[1])["state"] in ("queued", "running"):
+                    seen |= {m["message"] for m in (e.json("GET", "/jobs/" + i)[1] for i in ids) if m["state"] in ("queued", "running")}
+                    time.sleep(0.02)
+            self.assertGreaterEqual(len(seen), 3, seen)
+            self.assertEqual([m for m in seen if not m[0].isupper()], [], seen)
+
 
 RC = os.path.join(ROOT, "rc")
 
