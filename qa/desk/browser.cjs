@@ -1,5 +1,5 @@
 // The desk on a real page, in Chromium and in Safari's engine, with the real engine behind it and a stand-in splitter that knows the answer.
-//   node qa/desk/browser.cjs [--engines chromium,webkit,brave] [--only words in a test's name]
+//   node qa/desk/browser.cjs [--engines chromium,webkit,brave] [--only words in a test's name] [--part 2/6: every sixth test, from the second]
 // Each test has an engine, a port and a folder of its own, so a song held open or a missing model in one is never felt in another.
 // Every request the page makes is written down. Nothing is let out of this Mac: an outside address gets the answer the test gives it, or none.
 'use strict';
@@ -46,7 +46,7 @@ async function engineFor(made) {
 
 const BRAVE = '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', SITE = 'https://pgparadigm.github.io/aura-studio/rc/', TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 async function main() {
-  const only = arg('only', ''), kinds = arg('engines', 'chromium,webkit').split(','), made = madeSong(); let bad = 0; const t0 = Date.now(), use = tests.filter(t => t.name.toLowerCase().includes(only.toLowerCase()));
+  const only = arg('only', ''), kinds = arg('engines', 'chromium,webkit').split(','), made = madeSong(); let bad = 0; const t0 = Date.now(), [part, parts] = arg('part', '1/1').split('/').map(Number), use = tests.filter(t => t.name.toLowerCase().includes(only.toLowerCase())).filter((t, i) => i % parts === part - 1);
   await Promise.all(kinds.map(async kind => {
     // Brave is Philip's own browser: the same engine as Chrome, but it alters the numbers a page reads from a sound. An empty throwaway profile, never his.
     const browser = await playwright[kind === 'brave' ? 'chromium' : kind].launch({ headless: true, executablePath: kind === 'brave' ? BRAVE : undefined, args: kind === 'webkit' ? [] : ['--autoplay-policy=no-user-gesture-required'] });
@@ -272,6 +272,13 @@ test('the song file keeps the loop by its name and id, never its sound; another 
 test('a loop that is in his track is not swapped for another without asking', async T => {
   const p = T.page, now = () => p.evaluate(() => JSON.parse(localStorage.getItem('aura-studio-v6')).lp); await placeLoop(T, true); const mine = await now(); assert.equal(mine.on, 1); await p.locator('#pathSample').evaluate(b => b.click());
   await p.locator('#dkIn').click(); await p.locator('#dkSwap').waitFor(); assert.ok((await T.say('#dkSwap')).includes(mine.name)); await p.locator('#dkSwapNo').click(); assert.deepEqual(await now(), mine);
+});
+// The break: the loop's record left in the song when another recording takes its lane, so a reload puts the loop back; or that recording heard at once, because the loop was.
+test('another recording dropped on Aura takes the place of the loop, muted, and the loop does not come back', async T => {
+  const p = T.page, clip = name => p.locator('.sa-lane[data-lane="atmosphere"] .sa-clip[title*="' + name + '"]'); await placeLoop(T, true); assert.equal(await clip('Night Bus').count(), 1); assert.deepEqual([(await lane(T)).muted, (await lane(T)).saved], [false, 1]);
+  const d = await p.evaluateHandle(b => { const t = new DataTransfer(); t.items.add(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], 'another song.wav', { type: 'audio/wav' })); return t; }, song.wav(T.made.parts.bass, 44100).toString('base64'));
+  await p.dispatchEvent('#v-smp', 'drop', { dataTransfer: d }); await clip('another song').waitFor({ timeout: 15000 }); assert.equal((await lane(T)).muted, true);
+  await p.reload(); await p.locator('#pathSample').waitFor({ state: 'attached' }); await p.waitForTimeout(1200); assert.deepEqual([(await lane(T)).saved, await clip('Night Bus').count()], [null, 0]);
 });
 // The break: a loop he can no longer mute, tag or take out once the page has been reloaded, because the desk has forgotten it.
 test('after a reload the desk shows the loop in his song: he can say whose it is, mute it, and take it out', async T => {
