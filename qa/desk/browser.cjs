@@ -116,7 +116,7 @@ const left = T => fs.readdirSync(path.join(T.tmp, 'jobs')).length, ticked = T =>
 // ---------- the split ----------
 // The break: the song left behind on the Mac after the split, or a part he did not ask for ticked for export.
 test('it splits on this Mac, ticks only the part he asked for, and leaves nothing behind', async T => {
-  await opened(T); await T.page.locator('#dkAsk').fill('only the ad-libs'); T.asked.length = 0; await T.page.locator('#dkGo').click(); await T.page.locator('#dkStop').waitFor(); await T.page.waitForFunction(() => /piece \d of 4/.test(document.getElementById('dkDoing').textContent));
+  T.hold(true); await opened(T); await T.page.locator('#dkAsk').fill('only the ad-libs'); T.asked.length = 0; await T.page.locator('#dkGo').click(); await T.page.locator('#dkStop').waitFor(); await T.page.waitForFunction(() => /piece \d of 4/.test(document.getElementById('dkDoing').textContent)); T.hold(false);
   await T.page.locator('#dkHear').waitFor({ timeout: 15000 }); assert.deepEqual(await ticked(T), ['adlibs']); assert.equal(await T.page.locator('#dkClips [data-clip]').count(), 5); assert.match(await T.say('#dkClips'), /Approximate/);
   assert.deepEqual(T.out(), []); const sent = T.asked.map(a => a.method + ' ' + a.url.replace(/[0-9a-f]{32}/, 'ID')); assert.equal(sent.filter(x => x === 'POST /jobs').length, 1); assert.equal(sent[sent.length - 1], 'DELETE /jobs/ID'); assert.equal(left(T), 0, 'the song is still on the Mac');
 });
