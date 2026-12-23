@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -32,9 +33,9 @@ def free_port():
 class Engine:
     """The real engine, running. Use it in a `with`."""
 
-    def __init__(self, *extra, backends=STANDINS, env=None):
+    def __init__(self, *extra, backends=STANDINS, env=None, jobs=None):
         self.dir = tempfile.mkdtemp(prefix="aura-engine-test-")
-        self.jobs = os.path.join(self.dir, "jobs")
+        self.jobs = jobs or os.path.join(self.dir, "jobs")
         self.port = free_port()
         self.log_path = os.path.join(self.dir, "log.txt")
         self.log = open(self.log_path, "w+b")
@@ -313,6 +314,82 @@ class ServesAura(unittest.TestCase):
                                  capture_output=True, text=True, timeout=20).stdout
             names = [line.split()[-2] for line in out.splitlines()[1:]]
             self.assertEqual(names, ["127.0.0.1:%d" % e.port], out)
+
+
+class LeavesNothing(unittest.TestCase):
+    # The break: erasing the whole folder the engine was pointed at, with whatever else is in it.
+    def test_it_erases_its_own_jobs_and_nothing_else(self):
+        with Engine() as e:
+            mine = os.path.join(e.jobs, "holiday.mp3")
+            with open(mine, "w") as f:
+                f.write("not the engine's")
+            j = e.wait(e.start_job("echo")["id"])
+            self.assertTrue(os.path.isdir(os.path.join(e.jobs, j["id"])))
+            e.stop()
+            self.assertEqual(os.listdir(e.jobs), ["holiday.mp3"])
+
+    # The break: a song left on the disk by a crash, and never looked for again.
+    def test_a_song_left_by_a_crash_goes_at_the_next_start(self):
+        with Engine() as e:
+            j = e.wait(e.start_job("echo")["id"])
+            e.p.kill()
+            e.p.wait()
+            left = os.path.join(e.jobs, j["id"])
+            self.assertTrue(os.path.isdir(left))
+            with Engine(jobs=e.jobs):
+                self.assertFalse(os.path.exists(left))
+
+    # The break: closing the engine's window ending it on the spot, with the song still on the disk.
+    def test_closing_its_window_erases_too(self):
+        with Engine() as e:
+            e.wait(e.start_job("echo")["id"])
+            e.p.send_signal(signal.SIGHUP)
+            e.p.wait(8)
+            self.assertFalse(os.path.exists(e.jobs))
+
+
+class Starts(unittest.TestCase):
+    """A stand-in for macOS's `open`, first on the PATH, writes down what it was asked to open."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="aura-open-")
+        self.asked = os.path.join(self.d, "asked")
+        with open(os.path.join(self.d, "open"), "w") as f:
+            f.write('#!/bin/sh\necho "$1" >> "%s"\n' % self.asked)
+        os.chmod(os.path.join(self.d, "open"), 0o755)
+        self.env = {"PATH": self.d + ":" + os.environ["PATH"]}
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def opened(self):
+        until(3, lambda: os.path.exists(self.asked))
+        with open(self.asked) as f:
+            return f.read().split()
+
+    # The break: starting it and being left to find the address.
+    def test_starting_it_opens_aura(self):
+        with Engine("--open", env=self.env) as e:
+            self.assertEqual(self.opened(), ["http://127.0.0.1:%d/" % e.port])
+
+    # The break: a second double-click stopping with an error, or erasing the songs of the engine already running.
+    def test_starting_it_twice_opens_the_one_already_running(self):
+        with Engine() as e:
+            j = e.wait(e.start_job("echo")["id"])
+            r = subprocess.run([sys.executable, SERVER, "--port", str(e.port), "--root", e.jobs, "--open"],
+                               env={**os.environ, **self.env}, capture_output=True, text=True, timeout=20)
+            self.assertEqual((r.returncode, self.opened()), (0, ["http://127.0.0.1:%d/" % e.port]), r.stderr)
+            self.assertEqual(e.get("/jobs/%s/stems/vocals" % j["id"])[0], 200)
+
+    # The break: taking another program's port for Aura's and opening whatever is there.
+    def test_another_programs_port_is_left_alone(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            r = subprocess.run([sys.executable, SERVER, "--port", str(s.getsockname()[1]), "--open"],
+                               env={**os.environ, **self.env}, capture_output=True, text=True, timeout=20)
+        self.assertEqual((r.returncode, os.path.exists(self.asked)), (1, False), r.stderr)
+        self.assertIn("in use by another program", r.stderr)
 
 
 if __name__ == "__main__":

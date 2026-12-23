@@ -44,6 +44,7 @@ import tempfile
 import threading
 import time
 import traceback
+import urllib.request
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -199,6 +200,9 @@ class Engine:
         self.app = app
         self.idle = idle
         os.makedirs(self.root, mode=0o700, exist_ok=True)
+        for name in os.listdir(self.root):              # songs left by an engine that crashed
+            if JOB_ID_RE.match(name):
+                shutil.rmtree(os.path.join(self.root, name), ignore_errors=True)
         self.jobs = {}
         self.lock = threading.Lock()
         self.registry = Registry(backends)
@@ -313,7 +317,10 @@ class Engine:
             for j in list(self.jobs.values()):
                 j.erase()
             self.jobs.clear()
-        shutil.rmtree(self.root, ignore_errors=True)
+        try:
+            os.rmdir(self.root)          # only when it is empty: the folder may hold things that are not the engine's
+        except OSError:
+            pass
 
 
 ENGINE: Engine | None = None
@@ -467,39 +474,57 @@ def options(argv=None):
     ap.add_argument("--backends", default=os.path.join(HERE, "backends"),
                     help="the folder of splitters (the tests give their own)")
     ap.add_argument("--app", default=os.path.join(os.path.dirname(HERE), "rc"), help="Aura's own folder")
+    ap.add_argument("--open", action="store_true", help="open Aura in the browser once it is ready")
     ap.add_argument("--idle", type=float, default=JOB_TTL_SECONDS,
                     help="seconds without a question about a job before it is stopped and erased")
     return ap.parse_args(argv)
 
 
+def already_running(port):
+    """True when the program on this port is an Aura engine. Anything else there is someone else's and is left alone."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/health" % port, timeout=2) as r:
+            return json.load(r).get("name") == NAME
+    except (OSError, ValueError):
+        return False
+
+
 def main():
     global ENGINE
     args = options()
+    url = "http://127.0.0.1:%d/" % args.port
+    try:
+        httpd = Server(("127.0.0.1", args.port), Handler)
+    except OSError:
+        ours = already_running(args.port)
+        sys.stderr.write("Aura is already running. Opening it.\n" if ours else
+                         "Port %d is in use by another program, so the splitter cannot start.\n" % args.port)
+        if ours and args.open:
+            subprocess.run(["open", url], check=False)
+        return 0 if ours else 1
 
     ENGINE = Engine(args.root, args.backends, args.app, args.idle)
 
     def bye(*_):
-        sys.stderr.write("\naura-engine: erasing jobs and stopping\n")
+        sys.stderr.write("\nErasing any songs and stopping.\n")
         ENGINE.shutdown()
         sys.exit(0)
 
-    signal.signal(signal.SIGINT, bye)
-    signal.signal(signal.SIGTERM, bye)
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):      # Ctrl+C, a request to stop, a closed window
+        signal.signal(sig, bye)
 
-    avail = [b["name"] for b in ENGINE.registry.public() if b["available"]]
-    sys.stderr.write(
-        "aura-engine %s on http://127.0.0.1:%d\n"
-        "  jobs: %s (erased on finish, cancel, timeout and shutdown)\n"
-        "  backends available: %s\n"
-        "  ships model weights: no\n"
-        % (VERSION, args.port, args.root, ", ".join(avail) if avail else "none — Aura uses its own browser path")
-    )
+    sys.stderr.write("Aura is at %s\nIt answers this Mac only. Songs are erased once Aura has their parts.\n" % url)
+    for b in ENGINE.registry.public():
+        sys.stderr.write("  %s: %s\n" % (b["name"], b["why"] or "ready"))
+    if args.open:
+        subprocess.run(["open", url], check=False)
     try:
-        with Server(("127.0.0.1", args.port), Handler) as httpd:
+        with httpd:
             httpd.serve_forever()
     finally:
         ENGINE.shutdown()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
