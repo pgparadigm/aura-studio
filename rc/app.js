@@ -5495,7 +5495,7 @@
       rough:(buf,mode)=>separateStereo(buf,mode,vocSharpFor(mode,60),35), mono:buf=>stereoWidthOf(buf).mono,
       unload:()=>{ cancelImportJob(); if(urlFetchCtl) urlFetchCtl.abort(); },
       // the lane holds one thing; what a loop would push out is named, and he is asked. A muted reference is not in his song, so it is not asked about
-      holds:()=>beat?'the beat this song is built on, '+beat.name:smp.buf&&!smp.loop&&sampleIncluded?smp.name:'',
+      holds:()=>beat?'the beat this song is built on, '+beat.name:smp.buf&&sampleIncluded?smp.name:'',
       place:f=>{ if(playing) stop(); return placeLoop(f); }, loop:()=>sampleLoop, tag:tagLoop, include:()=>{ if(smp.loop){ if(playing) stop(); includeSample(true); closeSampleDesk(); } }, close:closeSampleDesk,
       bpm:()=>+bpmEl.value, key:()=>({key:keyRoot,mode:keyMode}),
       wav24:encodeWav24, mp3:mp3Ok()?b=>encodeMp3(b,320):null, zip:storedZip, download:downloadFile });

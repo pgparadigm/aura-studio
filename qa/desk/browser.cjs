@@ -263,7 +263,12 @@ test('the song file keeps the loop by its name and id, never its sound; another 
   assert.deepEqual(await wrong(() => {}), []); for (const bad of [x => { x.schemaVersion = 8; }, x => { x.project.sampleLoop.tag = 'free'; }, x => { delete x.project.sampleLoop.tag; }, x => { x.project.sampleLoop.id = '../../x'; }]) assert.ok((await wrong(bad)).length, 'the format accepts ' + bad);
   const a = path.join(T.tmp, 'plain.aura'), b = path.join(T.tmp, 'loop.aura'); fs.writeFileSync(a, plain.bytes); fs.writeFileSync(b, f.bytes); await p.locator('#auraFile').setInputFiles(a); await on(false); await p.locator('#auraFile').setInputFiles(b); assert.equal((await on(true)).muted, false);
   const c2 = await T.ctx.browser().newContext(), q = await c2.newPage(); await q.goto(T.base); await q.locator('#auraFile').setInputFiles(b); await q.locator('#toast', { hasText: 'is not in this browser' }).waitFor(); assert.match(await q.locator('#toast').innerText(), /Night Bus/); assert.equal(await q.locator('.sa-lane[data-lane="atmosphere"] .sa-clip').count(), 0); await c2.close();
+});// The break: the loop he put in his track gone because he tried another one.
+test('a loop that is in his track is not swapped for another without asking', async T => {
+  const p = T.page, now = () => p.evaluate(() => JSON.parse(localStorage.getItem('aura-studio-v6')).lp); await placeLoop(T, true); const mine = await now(); assert.equal(mine.on, 1); await p.locator('#pathSample').evaluate(b => b.click());
+  await p.locator('#dkIn').click(); await p.locator('#dkSwap').waitFor(); assert.ok((await T.say('#dkSwap')).includes(mine.name)); await p.locator('#dkSwapNo').click(); assert.deepEqual(await now(), mine);
 });
+
 // ---------- whose it is ----------
 // The break: a loop from someone else's record that calls itself his, or a second song that takes over the first one's tag.
 test('every song is Demo Only until he says otherwise, and its loop carries what he said', async T => {
