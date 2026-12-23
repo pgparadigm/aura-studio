@@ -15,6 +15,8 @@ Useful flags:
 | `--engines chromium,webkit` | which browsers (both by default) |
 | `--jobs gate,a,b,c,d,e` | which suites (all by default); `gate` is the ship gate |
 | `--only <text>` | only jobs whose id contains the text |
+| `--part <k/m>` | every m-th of the chosen jobs, from the k-th: `1/8` to `8/8` are together the whole run, so a run that has to stop loses one piece |
+| `--list` | print the jobs this call would run, and run none |
 | `--skip <text>` | leave out jobs whose id contains the text (the live run skips `e2ExportJitter`, which needs `/rc-base/` on the same origin) |
 | `--snapshot` | serve a frozen copy of `rc/` and `qa/` taken at start, so a long run tests one build while you edit |
 | `--base-root <dir>` | an older build (a directory holding its `rc/`) for the `base: true` comparisons, also served at `/rc-base/` |

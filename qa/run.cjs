@@ -6,7 +6,7 @@
 // job names. The checks themselves run inside the page, against the shipped /rc/ build.
 //
 //   node qa/run.cjs [--engines chromium,webkit] [--jobs a,b,c,d,e,gate] [--only <job id substring>]
-//                   [--base <url>] [--out <file.json>] [--sr 44100|48000]
+//                   [--base <url>] [--out <file.json>] [--sr 44100|48000] [--part 2/8] [--list]
 //
 // --base defaults to a static server this script starts on 127.0.0.1 over the repository root, so
 // /rc/ and /qa/ are served side by side. Pass the live site's root to check the published build.
@@ -28,6 +28,10 @@ const ONLY = arg('only', '');
 // --skip leaves out jobs whose id contains the text (for example a check that needs a local older build)
 const SKIP = arg('skip', '');
 const OUT = arg('out', '');
+// --part 2/8 runs every eighth of the chosen jobs, from the second: eight such calls are the whole run, and a run that has to stop
+// loses one piece of it and not all (2026-12-23: two gates were lost whole when the Mac ran short of disk).
+const [PART, PARTS] = arg('part', '1/1').split('/').map(Number);
+if (!(Number.isInteger(PART) && Number.isInteger(PARTS) && PART >= 1 && PART <= PARTS)) { console.error('--part is written k/m, for example 2/8'); process.exit(2); }
 // --snapshot serves a frozen copy of rc/, qa/ and docs/ taken at start, so a long run tests ONE build even
 // while the working tree is being edited (without it, files are served live from disk).
 let ROOT = path.resolve(__dirname, '..');
@@ -245,7 +249,9 @@ async function runJob(browser, base, j) {
   if (!base) { server = await serve(RC_ROOT ? path.resolve(RC_ROOT) : undefined); base = 'http://127.0.0.1:' + server.address().port; }
   base = base.replace(/\/$/, '');
   if (BASE_ROOT) { baseServer = await serve(path.resolve(BASE_ROOT)); baseUrl = 'http://127.0.0.1:' + baseServer.address().port; }
-  const jobs = J.filter(j => WANT.includes(j.suite) && (!ONLY || j.id.includes(ONLY)) && (!SKIP || !j.id.includes(SKIP)));
+  const jobs = J.filter(j => WANT.includes(j.suite) && (!ONLY || j.id.includes(ONLY)) && (!SKIP || !j.id.includes(SKIP))).filter((_, i) => i % PARTS === PART - 1);
+  // --list prints the jobs this call would run, and runs none of them.
+  if (argv.includes('--list')) { for (const j of jobs) console.log(j.suite + ':' + j.id); process.exit(0); }
   if (SKIP) console.log('skipping jobs matching "' + SKIP + '"');
   const forEngine = (j, eng) => !j.engines || j.engines.includes(eng);
   if (!jobs.length) { console.error('No jobs matched.'); process.exit(2); }
