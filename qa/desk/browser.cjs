@@ -201,4 +201,38 @@ test('a link that takes too long can be cancelled, and the song does not turn up
   await p.locator('#dkLink').fill('https://files.example.com/slow.wav'); await p.locator('#dkLoad').click(); await p.locator('#dkLoad', { hasText: 'Cancel' }).waitFor(); await p.locator('#dkLoad').click(); await p.locator('#dkLoad', { hasText: 'Load' }).waitFor(); assert.match(await T.say('#dkSay'), /Stopped/); give(); await p.waitForTimeout(700); assert.equal(await T.sees('#dkCard'), false);
 });
 
+// ---------- saving ----------
+// A WAV file as numbers, read here and not with the page's own reader.
+const wavIn = b => { let p = 12, fmt = null; for (; p < b.length; p += 8 + b.readUInt32LE(p + 4) + (b.readUInt32LE(p + 4) & 1)) { const t = b.toString('latin1', p, p + 4); if (t === 'fmt ') fmt = { kind: b.readUInt16LE(p + 8), n: b.readUInt16LE(p + 10), sr: b.readUInt32LE(p + 12), bits: b.readUInt16LE(p + 22) }; if (t === 'data') break; }
+  const by = fmt.bits / 8, N = b.readUInt32LE(p + 4) / by / fmt.n, ch = Array.from({ length: fmt.n }, () => new Float64Array(N)); for (let i = 0, o = p + 8; i < N; i++) for (let c = 0; c < fmt.n; c++, o += by) ch[c][i] = fmt.bits === 24 ? b.readIntLE(o, 3) / 8388608 : b.readInt16LE(o) / 32768; return { ...fmt, ch, N }; };
+const saved = async (T, go) => { const [d] = await Promise.all([T.page.waitForEvent('download'), go()]); return { name: d.suggestedFilename(), bytes: fs.readFileSync(await d.path()) }; };
+// The largest difference between a file and what it should be, sample for sample from the first: one sample late is already a large one.
+const off = (w, want) => { let m = 0; for (const c of [0, 1]) for (let i = 0; i < w.N; i++) m = Math.max(m, Math.abs(w.ch[c][i] - want(c, i))); return m; };
+const bar = (T, s) => T.kind === 'webkit' ? s : s.replace(/\|/g, '_');      // Chrome and Brave write | as _ in the name of a download
+// The break: a part that starts late, is cut short, or has something else in it.
+test('he saves only what he ticked, as long as the original and lined up with it to the sample', async T => {
+  const P = T.made.parts, N = P.drums[0].length, p = T.page; await split(T, 'the instrumental'); await p.locator('#dkVibe').fill('dark moody'); const one = await saved(T, () => p.locator('#dkSave').click()), w = wavIn(one.bytes);
+  assert.equal(one.name, bar(T, 'Mara Vell - Night Bus (Full Instrumental) | Dark Moody | ' + Math.round(T.made.bpm) + ' BPM.wav')); assert.deepEqual([w.kind, w.bits, w.n, w.sr, w.N], [1, 24, 2, 44100, N]); const e = off(w, (c, i) => P.drums[c][i] + P.bass[c][i] + P.melody[c][i]); assert.ok(e < 2e-4, 'the instrumental is off by ' + e);
+  await p.locator('#dkRows [data-row="instrumental"] input').uncheck(); await p.locator('#dkRows [data-row="adlibs"] input').check(); const two = await saved(T, () => p.locator('#dkSave').click()), a = wavIn(two.bytes); assert.match(two.name, /\(Ad-Libs\)/); assert.equal(a.N, N); let err = 0, all = 0; for (const c of [0, 1]) for (let i = 0; i < N; i++) { err += (a.ch[c][i] - P.adlibs[c][i]) ** 2; all += P.adlibs[c][i] ** 2; } assert.ok(10 * Math.log10(err / all) < -25, 'the ad-libs are ' + (10 * Math.log10(err / all)).toFixed(1) + ' dB off');
+});
+// The break: a name he never gave made up for him, or a mix that is not the sum of its parts.
+test('a missing name stops the save and is asked for; two parts are two files in one zip, or one file that is their sum', async T => {
+  const P = T.made.parts, N = P.drums[0].length, p = T.page; await split(T, 'drums and bass'); let came = 0; p.on('download', () => came++); await p.locator('#dkArtist').fill(''); await p.locator('#dkSave').click(); assert.match(await T.say('#dkSaved'), /artist and a vibe/); await p.waitForTimeout(300); assert.equal(came, 0, 'saved without a name');
+  await p.locator('#dkArtist').fill('Mara Vell'); await p.locator('#dkVibe').fill('dark moody'); const z = await saved(T, () => p.locator('#dkSave').click()); assert.match(z.name, /\.zip$/); const f = path.join(T.tmp, 'two.zip'), dir = path.join(T.tmp, 'two'); fs.writeFileSync(f, z.bytes); require('child_process').execFileSync('/usr/bin/ditto', ['-x', '-k', f, dir]);
+  const names = fs.readdirSync(dir).sort(), tail = ' | Dark Moody | ' + Math.round(T.made.bpm) + ' BPM.wav'; assert.deepEqual(names, ['Mara Vell - Night Bus (Bass)' + tail, 'Mara Vell - Night Bus (Drums)' + tail]); for (const [i, k] of [[0, 'bass'], [1, 'drums']]) { const w = wavIn(fs.readFileSync(path.join(dir, names[i]))); assert.equal(w.N, N); assert.ok(off(w, (c, j) => P[k][c][j]) < 2e-4, k); }
+  await p.locator('#dkEach').selectOption('mix'); const m = await saved(T, () => p.locator('#dkSave').click()), w = wavIn(m.bytes); assert.equal(m.name, bar(T, 'Mara Vell - Night Bus (Drums and Bass)' + tail)); assert.equal(w.N, N); const e = off(w, (c, i) => P.drums[c][i] + P.bass[c][i]); assert.ok(e < 3e-4, 'the mix is off by ' + e);
+});
+// The break: a time he asked for that is not kept, or a file that no longer lines up because of it.
+test('a time he asked for: the file stays full length and silent outside it, or is cut to it', async T => {
+  const P = T.made.parts, N = P.drums[0].length, p = T.page; await split(T, 'the drums from 0:10 to 0:14'); await p.locator('#dkVibe').fill('dark moody'); const a = 10 * 44100, b = 14 * 44100, edge = 200, full = wavIn((await saved(T, () => p.locator('#dkSave').click())).bytes);
+  assert.equal(full.N, N); let out = 0, inn = 0; for (const c of [0, 1]) for (let i = 0; i < N; i++) if (i < a || i >= b) out = Math.max(out, Math.abs(full.ch[c][i])); else if (i >= a + edge && i < b - edge) inn = Math.max(inn, Math.abs(full.ch[c][i] - P.drums[c][i])); assert.equal(out, 0, 'something is heard outside the time'); assert.ok(inn < 2e-4, 'inside it is off by ' + inn);
+  await p.locator('#dkCut').check(); const cut = wavIn((await saved(T, () => p.locator('#dkSave').click())).bytes); assert.equal(cut.N, b - a); let e = 0; for (const c of [0, 1]) for (let i = edge; i < cut.N - edge; i++) e = Math.max(e, Math.abs(cut.ch[c][i] - P.drums[c][a + i])); assert.ok(e < 2e-4, 'the cut is off by ' + e);
+});
+// The break: an MP3 that starts late, which no player would line up.
+test('MP3 is there too, as long as the song and starting where it starts', async T => {
+  const P = T.made.parts, N = P.drums[0].length, p = T.page; await split(T, 'only the drums'); await p.locator('#dkVibe').fill('dark moody'); await p.locator('#dkFmt').selectOption('mp3'); const m = await saved(T, () => p.locator('#dkSave').click()); assert.match(m.name, /BPM\.mp3$/);
+  const f = path.join(T.tmp, 'one.mp3'), w = path.join(T.tmp, 'one.wav'); fs.writeFileSync(f, m.bytes); require('child_process').execFileSync('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@44100', f, w]); const got = wavIn(fs.readFileSync(w)); assert.ok(Math.abs(got.N - N) <= 1, got.N + ' samples, not ' + N);
+  let best = null; for (let lag = -1400; lag <= 1400; lag++) { let s = 0; for (let i = 44100; i < 44100 * 3; i += 7) s += got.ch[0][i + lag] * P.drums[0][i]; if (!best || s > best.s) best = { lag, s }; } assert.ok(Math.abs(best.lag) <= 1, 'starts ' + best.lag + ' samples off');
+});
+
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });
