@@ -440,6 +440,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(413, {"error": "too-large",
                                         "limit": MAX_UPLOAD_BYTES})
             data = self.rfile.read(n)
+            if len(data) < n:                           # the page went away while it was handing the song over
+                self.close_connection = True
+                return
             want = [w for w in (self.headers.get("X-Aura-Want") or "instrumental").split(",")
                     if w.strip() in STEM_NAMES]
             backend = self.headers.get("X-Aura-Backend") or None

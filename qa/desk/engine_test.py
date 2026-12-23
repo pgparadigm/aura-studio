@@ -360,6 +360,15 @@ class LeavesNothing(unittest.TestCase):
             e.p.wait(8)
             self.assertFalse(os.path.exists(e.jobs))
 
+    # The break: a page reloaded while it hands the song over. Half a song would be split for nobody, and the next one would wait.
+    def test_half_a_song_is_not_taken(self):
+        with Engine() as e:
+            with socket.create_connection(("127.0.0.1", e.port), 5) as s:
+                s.sendall(b"POST /jobs HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: 200000\r\n"
+                          b"X-Aura-Want: vocals\r\nX-Aura-Backend: stubborn\r\n\r\n" % e.port + b"x" * 100000)
+            self.assertFalse(until(1.5, lambda: os.path.isdir(e.jobs) and os.listdir(e.jobs)), "a job was made of it")
+            self.assertEqual(e.wait(e.start_job("echo")["id"], 3)["state"], "done")
+
     # The break: a window closed in the middle of a split. What the engine writes to it then fails, and the second of a closing
     # window's signals breaks off the erasing that the first one began.
     def test_closing_its_window_during_a_split_erases_too(self):
