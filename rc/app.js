@@ -17030,6 +17030,7 @@
     const canvas=document.getElementById('saEnergyCanvas');
     if(canvas && !canvas.dataset.wired){ canvas.dataset.wired='1';
       canvas.addEventListener('pointerdown', dashEnergyPointer);
+      if(window.ResizeObserver) new ResizeObserver(()=>{ if(canvas.clientHeight) paintDashEnergy(); }).observe(canvas);   // a shorter window makes the graph shorter
     }
     const mus=document.getElementById('saEnergyMusical');
     if(mus && !mus.dataset.wired){ mus.dataset.wired='1'; mus.addEventListener('change', paintDashEnergy); }

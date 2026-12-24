@@ -116,8 +116,10 @@ module.exports = (job, V) => {
   e('e14MonoTakes', { audio: true });
   e('e14StereoOpens', { audio: true });
   e('e14StereoReload', { audio: true, steps: [{ fn: 'e14StereoSetup', setup: true }, { reload: true }, { fn: 'e14StereoCheck' }] });
-  for (const [n, vp, min] of [['1024', V.w1024, 60], ['1280', V.w1280, 80], ['1440', V.w1440, 280], ['1512', [1512, 982], 360]])
+  for (const [n, vp, min] of [['1024', V.w1024, 60], ['1280', V.w1280, 80], ['1440', V.w1440, 280], ['1512', [1512, 982], 360],
+    ['1440x707', [1440, 707], 150]])   // 2026-12-24: what Brave and Chrome really leave of a 1440x900 Mac: two tracks of nine showed there
     e('e15Height@' + n, { vp, steps: [{ fn: 'e15Height', args: [min] }] });
+  e('e15EnergyFollows', { vp: V.w1440, steps: [{ fn: 'e15EnergyTall', setup: true }, { resize: [1440, 707], wait: 600 }, { fn: 'e15EnergyFollows' }] });
   for (const [n, vp] of [['1440', V.w1440], ['1512', [1512, 982]]]) e('e15RailColumn@' + n, { vp, steps: [{ fn: 'e15RailColumn' }] });
   for (const [n, vp] of [['1024', V.w1024], ['1180', [1180, 800]], ['1280', V.w1280]]) e('e15RailNarrow@' + n, { vp, steps: [{ fn: 'e15RailNarrow' }] });
   e('e16SaveNoFreeze', { audio: true });

@@ -1921,6 +1921,14 @@ export async function e15Height(minLanes) {
   return { pass: blankBelow <= pad + 1 && edGap <= 14 && lanesPx >= need, W: innerWidth, H: innerHeight, blankBelowPanel: blankBelow, pagePadding: pad, editorToPanelFoot: edGap,
     lanesVisiblePx: lanesPx, minLanes, lanesAllPx: lanesAll, arrangement: e15Box($('studioArr')), editor: ed };
 }
+// A window made shorter makes the Energy graph shorter: its picture and its points are drawn again to fit, none left on the lanes below.
+export async function e15EnergyTall() { await e15Studio(); return { pass: true }; }
+export async function e15EnergyFollows() {
+  const cv = $('saEnergyCanvas'), box = cv.getBoundingClientRect(), pts = [...document.querySelectorAll('#saEPoints .sa-epoint')].map(p => { const r = p.getBoundingClientRect(); return Math.round(r.top + r.height / 2 - box.top); });
+  const drawn = cv.height / Math.min(2, devicePixelRatio || 1), t = document.querySelector('#saEnergy .sa-etog').getBoundingClientRect();
+  const covered = [...document.querySelectorAll('#saEPoints .sa-epoint')].filter(p => { const r = p.getBoundingClientRect(); return r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; }).length;
+  return { covered, pass: !covered && pts.length > 2 && pts.every(y => y >= 0 && y <= box.height) && Math.abs(drawn - box.height) <= 1, graph: Math.round(box.height), drawnFor: drawn, points: pts };
+}
 // From 1400 px the right panel is a column beside the arrangement, and Aura's one-line observation sits in it, not
 // above the arrangement.
 export async function e15RailColumn() {

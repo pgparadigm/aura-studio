@@ -4215,3 +4215,27 @@ body.beginner .xport.bar7 #play{width:auto; gap:6px}
 .sndpads{grid-template-columns:repeat(auto-fill,minmax(72px,1fr))}
 .sndpad{padding:6px 4px}
 .sndpad span{white-space:nowrap}
+
+/* ==== A SHORT WINDOW (Philip, 2026-12-24: "things look squished" in Chrome and Brave) =====
+   A 1440x900 Mac leaves a browser's page about 707 px: the menu bar, the Dock, the tabs and the address take the rest. The top gap,
+   Energy and the mixer kept their full height there, and two of the nine tracks showed. Here they give way to the tracks, as in
+   the target picture. Windows over 800 px tall are as they were. */
+@media (min-width:768px) and (max-height:800px){
+ body.shell:not(.guided):not(.phonedash) .app, body.shell:not(.guided):not(.phonedash).mixfull .app, body.shell:not(.guided):not(.phonedash).dockopen .app{grid-template-rows:var(--xport-h,72px) minmax(0,1fr); grid-template-areas:"xport xport xport" "browser work inspect"; row-gap:12px; padding-block:12px}
+ body.shell:not(.guided):not(.phonedash) #studioArr .sa-energy{height:52px}
+ body.shell:not(.guided):not(.phonedash) #studioArr .sa-energy .sa-energy-lab{top:6px; flex-flow:row wrap; gap:8px; width:calc(var(--sa-gutter) - 34px)}
+ body.shell:not(.guided):not(.phonedash) #studioArr .sa-energy .sa-energy-lab b{flex:1 0 100%}
+ body.shell:not(.guided):not(.phonedash) #studioArr .sa-energy .sa-escale span:nth-child(2){display:none}
+ body.shell:not(.guided):not(.phonedash) #studioArr .sa-energy .sa-etog{top:-30px; left:calc(-1 * var(--sa-gutter)); padding:3px 0; border:0; background:none; font-size:12px}   /* in the empty corner over "Energy": on the low graph it covered two points */
+ body.shell:not(.guided):not(.phonedash) #studioArr .sa-lane{min-height:32px}
+ body.shell:not(.guided):not(.phonedash) #studioArr .sa-lane-body{min-height:30px}
+ body.shell:not(.guided):not(.phonedash) #mixer.compact .strip .fz{height:56px}
+ body.shell:not(.guided):not(.phonedash) #mixer.compact .mtr2.scaled .scale span:nth-child(3){display:none}   /* -12 would sit on 0 */
+ body.shell.sounds-rail:not(.guided) #browser{top:calc(var(--xport-h,72px) + 24px); bottom:12px}
+ body.shell:not(.guided):not(.phonedash) #studioETabs .etool{position:relative; top:2px}   /* 8 px clear of a clip cut off at the lanes' lower edge */
+}
+@media (min-width:1400px) and (max-height:800px){
+ body.shell:not(.guided) #mixer.compact:not(.drums-open):not(.vox-open) .strips > .mcol{flex-basis:168px}
+ body.shell:not(.guided) #mixer.compact:not(.drums-open):not(.vox-open) .mtools{flex-direction:row}
+ body.shell:not(.guided) #mixer.compact:not(.drums-open):not(.vox-open) .mtools button{width:auto; flex:1 1 0; padding-inline:2px; font-size:11px; white-space:nowrap}
+}
