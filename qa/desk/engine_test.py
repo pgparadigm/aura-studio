@@ -488,6 +488,42 @@ class Scnet(unittest.TestCase):
         for k, share in enumerate(self.SHARES):
             self.assertLess(float((got[k] - song * share).abs().max()), 0.2 * share * 0.03, share)
 
+    # The break: the voice's pieces joined with a gap, a bump or a shift, taken from a piece's edge, or a length that comes back changed.
+    def test_the_voices_pieces_join_without_a_seam(self):
+        import torch
+        m = scnet_module()
+        def deaf_at_its_ends(x):
+            y = x * 0.6
+            y[..., :200] *= 0.0
+            y[..., -200:] *= 3.0
+            return y
+        for n in (3000, 44100, 100000, 154321):
+            song, heard = torch.randn(2, n, generator=torch.Generator().manual_seed(n)) * 0.2, []
+            got = m.voice(lambda x: x * 0.6, song, "cpu", piece=44100, tell=heard.append)
+            self.assertEqual((tuple(got.shape), heard[-1], heard == sorted(heard)), ((2, n), 1.0, True))
+            self.assertLess(float((got - song * 0.6).abs().max()), 1e-5, n)
+            flat = torch.full((2, n), 0.2)
+            self.assertLess(float((m.voice(deaf_at_its_ends, flat, "cpu", piece=44100) - 0.12).abs().max()), 0.12 * 0.06, n)
+
+    # The break: a network quick enough only because it is no longer the same one, or that answers silence with nothing a file can hold.
+    def test_the_voice_network_runs_light_and_stays_itself(self):
+        import torch
+        if not torch.backends.mps.is_available():
+            self.skipTest("this Mac has no graphics chip PyTorch can use")
+        m = scnet_module()
+        torch.manual_seed(5)
+        net = m.voice_network(dim=48, depth=1).eval()
+        song = torch.randn(1, 2, 88200, generator=torch.Generator().manual_seed(2)) * 0.1
+        with torch.no_grad():
+            whole = net(song)
+            net.lighten().to("mps")
+            light = net(song.to("mps")).to("cpu")
+            still = net(torch.zeros(1, 2, 88200, device="mps")).to("cpu")
+        self.assertEqual({p.dtype for n, p in net.named_parameters() if not n.endswith("freqs")}, {torch.float16})
+        self.assertEqual((light.dtype, tuple(light.shape)), (torch.float32, (1, 2, 88200)))
+        self.assertLess(float((light - whole).norm() / whole.norm()), 0.005)
+        self.assertTrue(bool(still.isfinite().all()) and float(still.abs().max()) < 1e-4)
+
     # The break: what each step of the network leaves behind piling up until the splitter holds 4.6 GB of a 16 GB Mac. No step
     # needs more than 2.4 at once. The author's network in full size, with blank weights.
     def test_it_gives_memory_back_between_the_steps(self):
@@ -554,8 +590,13 @@ class Scnet(unittest.TestCase):
             self.assertEqual(m.find_model(d), (None, "The model file is not here yet."))
             put("SCNet-large.th")
             self.assertEqual(m.find_model(d), (os.path.join(d, "SCNet-large.th"), None))
-            put("another.CKPT")
-            self.assertEqual(m.find_model(d), (None, "There are 2 model files in the folder. Keep only SCNet-large."))
+            self.assertEqual(m.find_model(d, m.VOICE), (None, "The vocal remover's model file is not here yet."))
+            put("MelBandRoformer.ckpt")                                  # the two live side by side, and neither is taken for the other
+            self.assertEqual(m.find_model(d), (os.path.join(d, "SCNet-large.th"), None))
+            self.assertEqual(m.find_model(d, m.VOICE), (os.path.join(d, "MelBandRoformer.ckpt"), None))
+            put("another.CKPT"), put("roformer-2.pt")
+            self.assertEqual(m.find_model(d), (None, "There are 2 model files for the parts in the folder. Keep only SCNet-large."))
+            self.assertEqual(m.find_model(d, m.VOICE), (None, "There are 2 model files for the voice in the folder. Keep only MelBandRoformer."))
 
     def small(self):
         """A stand-in for the network, small enough to save in a test."""
@@ -623,31 +664,100 @@ class Scnet(unittest.TestCase):
             self.assertEqual(self.refusal(m, path), "The model file has changed since it was first used. If you replaced it "
                              "yourself, delete known.json beside it and try again.")
 
+    # The break: the vocal remover's file refused because it is laid out differently, or remembered in the other model's record.
+    def test_the_voices_own_model_file_is_opened_too(self):
+        import torch
+        m, right = scnet_module(), self.small()
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "MelBandRoformer.ckpt")
+            torch.save(right.state_dict(), path)
+            net = m.load(path, self.small, m.VOICE)
+            self.assertTrue(all(torch.equal(a, b) for a, b in zip(net.parameters(), right.parameters())))
+            self.assertEqual(sorted(os.listdir(d)), ["MelBandRoformer.ckpt", "known-voice.json"])
+            os.remove(os.path.join(d, "known-voice.json"))
+            for saved in ([1], {"a": 1}):
+                torch.save(saved, path)
+                with self.assertRaises(m.Plain) as c:
+                    m.load(path, self.small, m.VOICE)
+                self.assertEqual(c.exception.plain, "That is not the MelBandRoformer model file. Check that it came from the MelBandRoformer link.")
+
     # The break: a control offered that then fails, because the engine said yes without PyTorch or without the model.
     def test_it_says_what_is_missing(self):
         m = scnet_module()
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual((m.missing(d), m.available(d)), ("The model file is not here yet.", False))
             open(os.path.join(d, "SCNet-large.th"), "w").close()
+            self.assertEqual((m.missing(d), m.available(d)), ("The vocal remover's model file is not here yet.", False))
+            open(os.path.join(d, "MelBandRoformer.ckpt"), "w").close()
             self.assertEqual((m.missing(d), m.available(d)), (None, True))
             r = subprocess.run(["/usr/bin/python3", "-I", "-c", "import importlib.util as u,sys\n"
                                 "s=u.spec_from_file_location('m',sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)\n"
                                 "print(m.missing(sys.argv[2]))", SCNET, d], capture_output=True, text=True, timeout=30)
             self.assertEqual(r.stdout.strip(), "PyTorch is not set up for the splitter on this Mac.", r.stderr)
 
+    def split_with(self, m, song, want, rate=44100):
+        """One song through separate(), with stand-ins: the voice is half of what is heard, the parts are SHARES of what is left.
+        Gives the parts by name, and what each network heard."""
+        import types
+        import torch
+        shares, heard = self.SHARES, {"voice": [], "parts": []}
+
+        class Voice(torch.nn.Module):
+            def lighten(self):
+                return self
+
+            def forward(self, x):
+                heard["voice"].append(x.to("cpu"))
+                return x * 0.5
+
+        class Net(torch.nn.Module):
+            def forward(self, x):
+                heard["parts"].append(x.to("cpu"))
+                return torch.stack([x * s for s in shares], dim=1)
+
+        m.find_model = lambda folder=None, kind=None: ("model", None)
+        m.load = lambda path, build, kind=m.PARTS: Voice() if kind is m.VOICE else Net()
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "input"), "wb") as f:
+                f.write(self.wav(3, 32, struct.pack("<%df" % song.numel(), *song.t().reshape(-1).tolist()), rate=rate))
+
+            class Job(types.SimpleNamespace):
+                def __setattr__(self, name, value):
+                    if name == "progress":
+                        self.seen.append(value)
+                    super().__setattr__(name, value)
+
+            job = Job(dir=d, stems={}, seen=[], message="")
+            m.separate(job, os.path.join(d, "input"), want)
+            self.assertEqual((job.seen, 0 < job.seen[0], 0.9 < job.seen[-1] < 1), (sorted(job.seen), True, True))   # a bar that never goes back
+            return {k: m.read_wav(os.path.join(d, v)) for k, v in job.stems.items()}, heard
+
+    # The break: the drums, bass and melody taken from the song with the voice still in it, so it is heard again under them; or a sound
+    # that is in the song and in none of its parts.
+    def test_the_parts_are_taken_from_the_song_without_its_voice(self):
+        import torch
+        m = scnet_module()
+        song = torch.randn(2, 60000, generator=torch.Generator().manual_seed(1)) * 0.2
+        got, _ = self.split_with(m, song, ["drums", "bass", "other", "vocals"])
+        self.assertLess(float((got["vocals"][0] - song * 0.5).abs().max()), 1e-5)
+        self.assertLess(float((got["drums"][0] - song * 0.5 * self.SHARES[0]).abs().max()), 1e-3)
+        self.assertLess(float((sum(x for x, _ in got.values()) - song).abs().max()), 1e-3)
+
+    # The break: minutes spent on drums, bass and melody when only the voice or the instrumental was asked for, or the other way round.
+    def test_only_what_was_asked_for_is_worked_on(self):
+        import torch
+        m, song = scnet_module(), torch.ones(2, 60000) * 0.1
+        got, heard = self.split_with(m, song, ["vocals"])
+        self.assertEqual((list(got), bool(heard["voice"]), heard["parts"]), (["vocals"], True, []))
+        got, heard = self.split_with(m, song, ["drums", "other"])
+        self.assertEqual((sorted(got), heard["voice"], bool(heard["parts"])), (["drums", "other"], [], True))
+
     # The break: a song at a video's rate refused, handed to the network as if it were at the network's own (every note 8% flat), or
     # given back at another rate, a different length, or late against the song.
     def test_a_song_at_another_rate_comes_back_at_its_own(self):
         import math
-        import types
         import torch
-        m, heard = scnet_module(), []
-        shares = self.SHARES
-
-        class Net(torch.nn.Module):
-            def forward(self, x):
-                heard.append(x.to("cpu"))
-                return torch.stack([x * s for s in shares], dim=1)
+        m = scnet_module()
 
         def tones(rate, n):                                              # the same three seconds, written down at any rate
             t = torch.arange(n, dtype=torch.float64) / rate
@@ -655,23 +765,20 @@ class Scnet(unittest.TestCase):
             return torch.stack([sum(0.1 * swell * torch.sin(2 * math.pi * f * t + i) for i, f in enumerate(notes))
                                 for notes in ((110, 1000, 9000), (55, 440, 15000))]).float()
 
-        m.find_model, m.load = lambda: ("model", None), lambda path, build: Net()
         for rate in (44100, 48000, 96000):
-            heard.clear()
             n = rate * 3 + 17
             song = tones(rate, n)
-            with self.subTest(rate=rate), tempfile.TemporaryDirectory() as d:
-                with open(os.path.join(d, "input"), "wb") as f:
-                    f.write(self.wav(3, 32, struct.pack("<%df" % (2 * n), *song.t().reshape(-1).tolist()), rate=rate))
-                job = types.SimpleNamespace(dir=d, stems={}, progress=0.0, message="")
-                m.separate(job, os.path.join(d, "input"), ["drums", "vocals"])
-                self.assertEqual(job.stems, {"drums": "drums.wav", "vocals": "vocals.wav"})
-                its, true = heard[1][0], tones(44100, heard[1].shape[-1])        # the second piece starts where the song does
+            with self.subTest(rate=rate):
+                got, heard = self.split_with(m, song, ["drums", "vocals"], rate)
+                self.assertEqual(sorted(got), ["drums", "vocals"])
+                whole = heard["voice"][0][0]                                     # its first piece holds the song's start
+                its = whole[:, m.VOICE_PIECE // 4:]
+                true = tones(44100, its.shape[-1])
                 self.assertGreater(float((its * true).sum() / (its.norm() * true.norm())), 0.99999)
-                for stem, share in (("drums", shares[0]), ("vocals", shares[3])):
-                    back, at = m.read_wav(os.path.join(d, stem + ".wav"))
+                for stem, share in (("drums", 0.5 * self.SHARES[0]), ("vocals", 0.5)):
+                    back, at = got[stem]
                     self.assertEqual((at, tuple(back.shape)), (rate, (2, n)))
-                    self.assertLess(float((back / share - song).abs().max()), 3e-4)
+                    self.assertLess(float((back / share - song).abs().max()), 6e-4)
 
 
 if __name__ == "__main__":
