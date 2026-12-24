@@ -43,6 +43,9 @@ One button, "Sample a song", opens the desk. Five steps, top to bottom, each app
 
 ### The SCNet backend
 
+- **Since 2026-12-24 the voice has a network of its own**, Mel-Band RoFormer (`backends/melband_model/`), because SCNet left about 3% of it
+  to be heard. The voice is taken out first; SCNet gets the song without it, and only when drums, bass or melody are wanted. What SCNet
+  then still takes for a voice stays in the melody. Pieces of 8 seconds that share a quarter; half precision on the graphics chip.
 - Network code vendored from `starrytong/SCNet` at `5d95bf9` (MIT), two files, read before use.
 - Settings are the author's SCNet-large. The model file must fit them exactly, or the desk says it is the wrong file.
 - The file is read as data only (`weights_only=True`), so it cannot run code. Its SHA-256 is recorded on first use; a file that

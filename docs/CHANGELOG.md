@@ -4,7 +4,7 @@ The `/rc/` build (`https://pgparadigm.github.io/aura-studio/rc/`). Since 2026-12
 release here passed the full regression in Chromium and WebKit from a frozen copy, with the export and saved state
 matching f304607. Plan: `docs/superpowers/plans/2026-10-25-aura-north-star.md`.
 
-## Not released: "Sample a song" (branch `wt/sample-desk`, waiting for Philip's SHIP)
+## 13.9.0-rc.20 (2026-12-24): "Sample a song"
 
 Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in plain words, and export only that part." On the plan:
 "execute". Spec: `docs/superpowers/specs/2026-12-23-sample-desk-design.md`; plan: `docs/superpowers/plans/2026-12-23-sample-desk.md`.
@@ -14,10 +14,19 @@ Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in pla
   which song is meant: Aura looks for his own copy in the music folder he shows it, and never fetches from the service.
 - **Say it.** Eight buttons, or his own words: "only the ad-libs", "drums and bass, no vocals", "the vocal from 0:42 to 0:58", "loop the best
   4 bars". Local rules, no cloud. It says back what it understood before anything runs.
-- **Real parts, on this Mac.** `aura-engine/` splits with SCNet-large, whose model file he downloads himself. Aura opened with `Start
+- **Real parts, on this Mac.** `aura-engine/` takes the voice out with Mel-Band RoFormer and splits what is left with SCNet-large; both
+  model files are on this Mac only. Aura opened with `Start
   Sample Desk.command` uses it; the website and the phone keep the approximate split, and say so. The instrumental is the song minus
   its voice, so those two add back up to the original exactly, at its own rate, length and start. Drums, bass and melody are the
   splitter's own: with the voice they came within 41 dB of the song on one made for testing.
+- **The vocals are gone** (Philip, 2026-12-24: "The vocals must be gone"; after listening: "Good job, you did remove the vocals"). SCNet-large
+  left about 3% of the voice in the instrumental, most of it between 4 and 8 kHz. A network made only for the voice now does that part. On
+  one song whose own instrumental was there to compare with: 1.0% left instead of 3.0, error 18.4 dB under the voice instead of 16.4. From
+  the page, in Brave: the instrumental of 60 s of song in 37 s. He also heard that the music is less than perfect where a voice was taken off it.
+- **Only what he asks for is worked out.** The voice is one piece of work, the drums, bass and melody another about as long. Asked for the
+  instrumental, he waits for the first only; "Split the music" does the second when he wants it, from the song without its voice.
+- **A short browser window gives its height to the tracks** (Philip, 2026-12-24: on Chrome and Brave "things look squished"). At 1440x707, his
+  own window, the tracks had 87 px of height; they have 171. The energy graph also redraws when its own height changes.
 - **Ad-libs** are found in the voice by their place, their level and the gaps between lead phrases, each one a clip to keep, drop or
   trim. Always called approximate.
 - **Listen, then flip.** Solo, mute and the original at the same moment of the song. Then bars, chops, order, rests, reverse, pitch and
@@ -40,7 +49,7 @@ Philip's brief of 2026-12-23: "I bring in a song, say what I want from it in pla
   sound down by up to 1 % each time a page reads it, for good, so that sites cannot recognise a browser. Aura reads an imported song 16
   times on import and again at every redraw, so the song sank while he worked, and his export with it. Each sound is now read once, the
   loss is put back, and later readings get the same numbers. Browsers that do not do this are left as they are.
-- **With the real model** (2026-12-23, in Brave, from the page): a 33 s song split in 25 s, a 3:30 one in about 2 to 3 minutes. On songs
+- **With SCNet-large alone** (2026-12-23, before the voice had its own network; in Brave, from the page): a 33 s song split in 25 s, a 3:30 one in about 2 to 3 minutes. On songs
   made for testing, with this Mac's own spoken voices over them, each saved part against the true one: instrumental 27 to 29 dB, melody 24
   to 26, all vocals 23 to 24, bass 17.5, drums 16, lead vocal 14.5 to 17, ad-libs 5 to 8. So the ad-libs are the roughest part by far, and
   the lead without them is the next. (The first of each pair is with a normal reverb on the voice, the second is dry.)

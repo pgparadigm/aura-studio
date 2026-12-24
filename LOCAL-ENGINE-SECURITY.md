@@ -17,7 +17,7 @@ and which test fails if it stops being true. Tests: `~/.local/share/aura-engine/
 | | |
 |---|---|
 | Ships model weights | **No.** None. See `aura-engine/MODEL-LICENSES.md` |
-| Downloads anything | **No.** The singer downloads the model file himself, from its author |
+| Downloads anything | **No.** The engine fetches nothing. The two model files were put there with Philip's yes, from their authors |
 | Sends anything to the internet | **No.** The one request it makes is to its own address on this Mac, to see whether Aura is already running |
 | Needs an account, a key or a login item | **No** |
 | Reachable from another device | **No**, see control 1 |
@@ -60,10 +60,11 @@ A song that arrives only in part, because the page went away while handing it ov
 it ends with the engine however the engine ends. With the real network and blank weights, a split stopped in the middle was gone from
 the Mac 0.4 seconds after Cancel (2026-12-23). *Tests:* the class `OwnProcess`.
 
-**7. A model file is data, never a program.** Such files can carry code that runs when they are opened. This one is opened with
-`weights_only=True`, which refuses that, and its network must fit SCNet-large exactly. Its SHA-256 is written down beside it the first
-time it works (`known.json`), and a file that differs afterwards is refused until that record is removed by hand. *Tests:*
-`test_a_model_file_cannot_run_anything`, `test_the_wrong_model_file_is_named_as_that`, `test_a_model_file_that_changed_is_refused`.
+**7. A model file is data, never a program.** Such files can carry code that runs when they are opened. Both are opened with
+`weights_only=True`, which refuses that, and each must fit its own network exactly. The SHA-256 of each is written down beside it the
+first time it works (`known.json`, `known-voice.json`), and a file that differs afterwards is refused until that record is removed by hand. *Tests:*
+`test_a_model_file_cannot_run_anything`, `test_the_wrong_model_file_is_named_as_that`, `test_a_model_file_that_changed_is_refused`,
+`test_the_voices_own_model_file_is_opened_too`.
 
 **8. Nothing private in its answers.** The page is told a plain sentence. A library's own words, which can carry folder names, stay in the
 engine's window. The log has one line per request, with no song names. *Test:* `test_a_failure_says_so_without_showing_a_folder`.
@@ -72,7 +73,8 @@ engine's window. The log has one line per request, with no song names. *Test:* `
 
 **What it runs on.** Python 3.13 and PyTorch, from PyPI, in `~/.local/share/aura-engine/venv`, outside iCloud. Each package was opened and
 listed before it was installed; the record, with a SHA-256 for each, is `~/.local/share/aura-engine/wheels-audit.json`. The network's code
-is two files copied unchanged from its author (`backends/scnet_model/`), read before use.
+is two files copied unchanged from its author (`backends/scnet_model/`), read before use, and one written for Aura
+(`backends/melband_model/`).
 
 ---
 
@@ -87,6 +89,8 @@ is two files copied unchanged from its author (`backends/scnet_model/`), read be
 
 ## What the tests do not show
 
+- The vocal remover's file went through it on 2026-12-24 (SHA-256 begins `87201f4d31afb5bc`, as its page on Hugging Face says).
+  `weights_only=True` opened it, and all 684 of its weights fitted the network.
 - The real model file went through it on 2026-12-23, after Philip downloaded it (SHA-256 begins `719e5abb8ed92030`). Before Aura
   opened it, it was read as plain data: one zip of 374 entries in one folder, whose only instructions name a tensor, a float store and an
   ordered dictionary. `weights_only=True` opened it, and all 42 million numbers fitted the network. A file that carries more has still

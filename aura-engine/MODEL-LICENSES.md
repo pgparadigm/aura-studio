@@ -1,7 +1,7 @@
 # Aura engine — model licence record
 
 **Audited 2026-07-30.** Traced to primary sources on that date: repository `LICENSE` files, model cards,
-maintainer statements, dataset terms, patent records. **Brought up to date 2026-12-23** for Sample Desk: the SCNet and Demucs rows, the
+maintainer statements, dataset terms, patent records. **Brought up to date 2026-12-23 and 2026-12-24** for Sample Desk: the SCNet and Demucs rows, the
 section on the splitter Aura now drives, and two lines on patents.
 
 **Aura ships no model weights.** This file exists so that a singer who wants Tier 2 can choose a model
@@ -36,7 +36,7 @@ Every candidate is traced against four questions:
 | **Open-Unmix** `umx` / `umxhq` | MIT | none separate | MUSDB18(-HQ) only | **Rejected** |
 | **UVR zoo** — Kim Vocal 2, MDX-Net, MDXC, VR arch | MIT (**GUI only**) | **none** | undisclosed | **Rejected** |
 | **MSST zoo** — viperx, unwa, Gabox, aufr33, anvuew | MIT (harness only) | **none for any checkpoint** | undisclosed | **Rejected** |
-| **Mel-Band RoFormer** (KimberleyJensen) | **no licence file** | HF badge `mit` only | undisclosed | **Requires legal review** |
+| **Mel-Band RoFormer** (KimberleyJensen) | network rewritten for Aura, after a MIT reimplementation | HF tag `mit`, set by the author | undisclosed | **Chosen for the voice in Sample Desk, on this Mac only** (Philip, 2026-12-24). Not shipped. **Needs legal review before any commercial release**, see below |
 | **BS-RoFormer** | MIT (reimplementation) | **no official weights** | — | **Prototype only** |
 | **SCNet, SCNet-large** (starrytong) | MIT | **MIT, stated by the author** (issue 35, 2026-07-17) | MUSDB18-HQ | **Chosen for Sample Desk, on this Mac only** (Philip, 2026-12-23). Not shipped. The training-data question stays open, see below |
 | **Bandit-v2** | Apache-2.0 | Zenodo | cinematic corpus | **Requires legal review** — cleanest rights stack found, wrong task |
@@ -82,6 +82,19 @@ Multisong), as listed in `ZFTurbo/Music-Source-Separation-Training`, `docs/pretr
 
 Those figures are that list's, not measured here. Aura does not ship the model, fetch it or link the app to it. Philip downloads
 it from the author, and the engine opens it as data only.
+
+### The vocal remover Aura drives: Mel-Band RoFormer
+
+SCNet-large left about 3% of the voice in the instrumental, and Philip heard it. On 2026-12-24 he agreed to this model for that one job.
+
+1. **Code:** Aura's own (`backends/melband_model/melband.py`), written to the published method (arXiv 2310.01809) and to the names in the
+   model file, after `lucidrains/BS-RoFormer` (MIT). Nothing of KimberleyJensen's repository, which has no licence file, is in Aura.
+2. **Weights:** `KimberleyJSN/melbandroformer` on Hugging Face, 913,106,900 bytes, SHA-256
+   `87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e`. Tagged MIT by the author. A tag is weaker than SCNet's written word.
+3. **Training data:** not named. The author says only that others helped with the dataset.
+4. **Quality:** voice 10.98 dB on the list below, where SCNet-large has 9.05.
+
+So the same rule holds as for SCNet, more strongly: fine for Philip's own listening and demos, unsettled for a commercial release.
 
 ### Why Spleeter is available but not adopted
 
