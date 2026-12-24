@@ -111,6 +111,7 @@ test('it says back what it understood, from the words or from the buttons, befor
   assert.equal(await T.page.locator('#dkGo').isEnabled(), true); assert.deepEqual(T.asked, [], 'something was sent before he pressed the button');
 });
 const split = async (T, words = 'only the ad-libs') => { await opened(T); await T.page.locator('#dkAsk').fill(words); await T.page.locator('#dkGo').click(); await T.page.locator('#dkHear').waitFor({ timeout: 15000 }); };
+const music = async T => { await T.page.locator('#dkMore').click(); await T.page.locator('#dkRows [data-row="drums"]').waitFor({ timeout: 15000 }); };
 const left = T => fs.readdirSync(path.join(T.tmp, 'jobs')).length, ticked = T => T.page.locator('#dkRows [data-row]:has(input:checked)').evaluateAll(r => r.map(x => x.dataset.row));
 
 // ---------- the split ----------
@@ -120,10 +121,20 @@ test('it splits on this Mac, ticks only the part he asked for, and leaves nothin
   await T.page.locator('#dkHear').waitFor({ timeout: 15000 }); assert.deepEqual(await ticked(T), ['adlibs']); assert.equal(await T.page.locator('#dkClips [data-clip]').count(), 5); assert.match(await T.say('#dkClips'), /Approximate/);
   assert.deepEqual(T.out(), []); const sent = T.asked.map(a => a.method + ' ' + a.url.replace(/[0-9a-f]{32}/, 'ID')); assert.equal(sent.filter(x => x === 'POST /jobs').length, 1); assert.equal(sent[sent.length - 1], 'DELETE /jobs/ID'); assert.equal(left(T), 0, 'the song is still on the Mac');
 });
+// The break: minutes spent on drums, bass and melody he did not ask for; the voice split a second time when he does; the music split with the
+// voice still in it; or the ad-lib he dropped back again.
+test('it works out only what he asks for, and the drums, bass and melody later from the song without its voice', async T => {
+  const p = T.page, sent = []; p.on('request', r => { if (r.method() === 'POST') sent.push(r.headers()['x-aura-want']); }); await split(T, 'the instrumental'); assert.deepEqual([sent, await rows(T), await ticked(T)], [['vocals'], ['instrumental', 'lead', 'vocals', 'adlibs'], ['instrumental']]); assert.match(await T.say('#dkMoreSay'), /drums, bass and melody/i);
+  await p.locator('#dkClips [data-clip="2"] .dkkeep').click(); await p.locator('#dkMore').click(); await p.locator('#dkRows [data-row="drums"]').waitFor({ timeout: 15000 }); assert.deepEqual([sent, await rows(T)], [['vocals', 'drums,bass,other'], ['instrumental', 'lead', 'vocals', 'adlibs', 'drums', 'bass', 'melody']]); assert.equal(await T.sees('#dkMore'), false); assert.equal(await p.locator('#dkClips .dkclip.off').count(), 1, 'the ad-lib he dropped is back');
+  const P = T.made.parts, w = wavIn(fs.readFileSync(path.join(T.tmp, 'parts/heard.wav'))), e = off(w, (c, i) => P.drums[c][i] + P.bass[c][i] + P.melody[c][i]); assert.ok(e < 3e-4, 'it was not given the song without its voice: off by ' + e); assert.equal(left(T), 0, 'the song is still on the Mac');
+});
+test('asked for the drums, it takes the voice and the music in one go', async T => {
+  const sent = []; T.page.on('request', r => { if (r.method() === 'POST') sent.push(r.headers()['x-aura-want']); }); await split(T, 'the drums'); assert.deepEqual([sent, await ticked(T), await T.sees('#dkMore')], [['vocals,drums,bass,other'], ['drums'], false]);
+});
 // ---------- listening ----------
 // The break: a solo that lets something else through, a muted part still sounding, or an "Original" that is not the original.
 test('he hears exactly what he chose: a part alone, a mix, solo, mute, and the original', async T => {
-  await split(T); const p = T.page, all = { drums: 1, bass: 1, melody: 1, lead: 1, adlibs: 1 }, none = { drums: 0, bass: 0, melody: 0, lead: 0, adlibs: 0 }, row = (r, b) => p.locator('#dkRows [data-row="' + r + '"] ' + b);
+  await split(T); await music(T); const p = T.page, all = { drums: 1, bass: 1, melody: 1, lead: 1, adlibs: 1 }, none = { drums: 0, bass: 0, melody: 0, lead: 0, adlibs: 0 }, row = (r, b) => p.locator('#dkRows [data-row="' + r + '"] ' + b);
   const now = async (want, what) => { const h = await hears(T, null, .46, 16.7); for (const k in want) assert.ok(Math.abs(h[k] - want[k]) < 0.05, what + ': ' + JSON.stringify(h)); assert.ok(h.rest < 0.02, what + ': something else sounds, ' + JSON.stringify(h)); };
   await p.locator('#dkPlay').click(); await now({ ...none, adlibs: 1 }, 'only the ad-libs'); await p.locator('[data-ab="original"]').click(); await now(all, 'the original'); await p.locator('[data-ab="parts"]').click(); await now({ ...none, adlibs: 1 }, 'back to the parts');
   await row('drums', '.dksolo').click(); await now({ ...none, drums: 1 }, 'drums alone'); await row('drums', '.dksolo').click(); await row('instrumental', 'input').check(); await now({ ...all, lead: 0 }, 'instrumental and ad-libs'); await row('adlibs', '.dkmute').click(); await now({ ...all, lead: 0, adlibs: 0 }, 'the ad-libs muted');
@@ -226,7 +237,7 @@ test('a link that takes too long can be cancelled, and the song does not turn up
 // ---------- files ----------
 // A WAV file as numbers, read here and not with the page's own reader.
 const wavIn = b => { let p = 12, fmt = null; for (; p < b.length; p += 8 + b.readUInt32LE(p + 4) + (b.readUInt32LE(p + 4) & 1)) { const t = b.toString('latin1', p, p + 4); if (t === 'fmt ') fmt = { kind: b.readUInt16LE(p + 8), n: b.readUInt16LE(p + 10), sr: b.readUInt32LE(p + 12), bits: b.readUInt16LE(p + 22) }; if (t === 'data') break; }
-  const by = fmt.bits / 8, N = b.readUInt32LE(p + 4) / by / fmt.n, ch = Array.from({ length: fmt.n }, () => new Float64Array(N)); for (let i = 0, o = p + 8; i < N; i++) for (let c = 0; c < fmt.n; c++, o += by) ch[c][i] = fmt.bits === 24 ? b.readIntLE(o, 3) / 8388608 : b.readInt16LE(o) / 32768; return { ...fmt, ch, N }; };
+  const by = fmt.bits / 8, N = b.readUInt32LE(p + 4) / by / fmt.n, ch = Array.from({ length: fmt.n }, () => new Float64Array(N)); for (let i = 0, o = p + 8; i < N; i++) for (let c = 0; c < fmt.n; c++, o += by) ch[c][i] = fmt.kind === 3 ? b.readFloatLE(o) : fmt.bits === 24 ? b.readIntLE(o, 3) / 8388608 : b.readInt16LE(o) / 32768; return { ...fmt, ch, N }; };
 const saved = async (T, go) => { const [d] = await Promise.all([T.page.waitForEvent('download', { timeout: 30000 }), go()]); return { name: d.suggestedFilename(), bytes: fs.readFileSync(await d.path()) }; };
 
 // ---------- flipping ----------
@@ -500,7 +511,7 @@ test('a time he asked for: the file stays full length and silent outside it, or 
 test('the instrumental of a stretch leaves the song as it is outside it, unless he wants silence there', async T => {
   const P = T.made.parts, N = P.drums[0].length, p = T.page, a = 10 * 44100, b = 14 * 44100, edge = 200, beat = (c, i) => P.drums[c][i] + P.bass[c][i] + P.melody[c][i], all = (c, i) => beat(c, i) + P.lead[c][i] + P.adlibs[c][i], save = async () => { const w = wavIn((await saved(T, () => p.locator('#dkSave').click())).bytes); assert.equal(w.N, N); return w; };
   const worst = (w, want, where) => { let e = 0; for (const c of [0, 1]) for (let i = 0; i < N; i++) if (where(i)) e = Math.max(e, Math.abs(w.ch[c][i] - want(c, i))); return e; }, inside = i => i >= a + edge && i < b - edge, outside = i => i < a - edge || i >= b + edge;
-  await split(T, 'the instrumental from 0:10 to 0:14'); await p.locator('#dkVibe').fill('dark moody'); assert.equal(await p.locator('#dkAround').isChecked(), true); let w = await save(); assert.ok(worst(w, all, outside) < 2e-4, 'outside it is not the song: ' + worst(w, all, outside)); assert.ok(worst(w, beat, inside) < 2e-4, 'inside it is not the instrumental: ' + worst(w, beat, inside));
+  await split(T, 'the instrumental from 0:10 to 0:14'); await music(T); await p.locator('#dkVibe').fill('dark moody'); assert.equal(await p.locator('#dkAround').isChecked(), true); let w = await save(); assert.ok(worst(w, all, outside) < 2e-4, 'outside it is not the song: ' + worst(w, all, outside)); assert.ok(worst(w, beat, inside) < 2e-4, 'inside it is not the instrumental: ' + worst(w, beat, inside));
   await p.locator('#dkRows [data-row="vocals"] input').check(); await p.locator('#dkEach').selectOption('mix'); w = await save(); assert.ok(worst(w, all, () => true) < 2e-4, 'with the voice it is not the whole song: ' + worst(w, all, () => true)); await p.locator('#dkRows [data-row="vocals"] input').uncheck();
   await p.locator('#dkCut').check(); assert.equal(await T.sees('#dkAroundLine'), false, 'cut to the part, there is nothing outside it'); await p.locator('#dkCut').uncheck(); await p.locator('#dkAround').uncheck(); w = await save(); assert.equal(worst(w, () => 0, i => i < a || i >= b), 0); assert.ok(worst(w, beat, inside) < 2e-4);
   await p.locator('#dkRows [data-row="drums"] input').check(); assert.equal(await T.sees('#dkAroundLine'), false, 'the drums alone have no song around them');

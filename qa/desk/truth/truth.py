@@ -27,6 +27,7 @@ def separate(job, in_path, want):
         time.sleep(0.12)
         while os.path.exists(os.path.join(folder(), "wait")):      # a song that takes for ever, for the test that cancels
             time.sleep(0.05)
+    shutil.copyfile(in_path, os.path.join(folder(), "heard.wav"))      # for the test that asks what the page sent
     for stem in want:
         shutil.copyfile(os.path.join(folder(), stem + ".wav"), os.path.join(job.dir, stem + ".wav"))
         job.stems[stem] = stem + ".wav"

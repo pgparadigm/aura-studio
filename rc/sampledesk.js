@@ -622,29 +622,32 @@
     // exactly, and so do the lead and the ad-libs to the voice; drums, bass and melody are the splitter's own, and together only nearly.
     let bank=null, clips=[], picked=[], job=null, kept=null;             // `kept`: these are the parts from last time, and the song itself is not here
     const MADE={instrumental:{song:1,vocals:-1},lead:{vocals:1,ads:-1},vocals:{vocals:1},adlibs:{ads:1},drums:{drums:1},bass:{bass:1},melody:{melody:1}}, STEMS={vocals:'vocals',drums:'drums',bass:'bass',melody:'other'};
+    // Taking the voice out gives the first four parts. The other three are a second piece of work, as long again, so they wait until he wants one.
+    const LATER=['drums','bass','melody'], later3=()=>!!bank&&!rough&&!kept&&!bank.drums;
     // Without the splitter: the app's own Backing, which only knows the middle of the stereo picture from its sides.
-    const ROUGH={instrumental:{music:1},vocals:{vocals:1}}; let rough=false; const made=()=>kept||(rough?ROUGH:MADE), picks=()=>{ const p=was.parts.filter(x=>made()[x]); return p.length?p:['instrumental','vocals']; };
+    const ROUGH={instrumental:{music:1},vocals:{vocals:1}}; let rough=false; const made=()=>kept||(rough?ROUGH:later3()?Object.fromEntries(Object.entries(MADE).filter(([p])=>!LATER.includes(p))):MADE), picks=()=>{ const p=was.parts.filter(x=>made()[x]); return p.length?p:['instrumental','vocals']; };
     const doing=el('p',{class:'refhint',id:'dkDoing',role:'status','aria-live':'polite'}), bar=el('progress',{id:'dkBar',max:1,value:0,'aria-label':'How far the split has come'}), stopBtn=button('dkStop','Cancel',()=>cancel()), work=step('dkWork',bar,doing,el('div',{class:'dkrow'},stopBtn));
     const why=el('p',{class:'dkheard',id:'dkWhy',role:'status'}), again=button('dkAgain','Try again',()=>go(),'primary'), without=step('dkNo',why,el('div',{class:'dkrow'},button('dkRough','Use the approximate split',()=>go(true)),again));
     const tell=(t,p)=>{ doing.textContent=t; if(p!=null) bar.value=p; }, wait=ms=>new Promise(r=>setTimeout(r,ms));
-    async function go(roughly){
-      if(job) return; if(bank&&(roughly||!rough)){ show(without,false); return showParts(); }
-      const mine=job={}, on=song; halt(); show(work,true); show(want,false); show(without,false); show(hearing,false); tell(roughly?'Working through the recording\u2026':'Looking for the splitter on this Mac\u2026',0);
+    async function go(roughly,all){
+      const music=!!all||ask.parts.some(p=>LATER.includes(p)); if(job) return; if(bank&&(roughly||!rough&&!(music&&later3()))){ show(without,false); return showParts(); }
+      const mine=job={}, on=song, more=!roughly&&later3(); halt(); show(work,true); show(want,false); show(without,false); show(hearing,false); tell(roughly?'Working through the recording\u2026':'Looking for the splitter on this Mac\u2026',0);
       // Until the new parts are all there, he keeps the ones he had: from the last look at `job` on, nothing can come in between.
-      try{ const got=await (roughly?splitRough:splitHere)(mine,on); if(job===mine&&!roughly){ tell('Finding the ad-libs\u2026',1); await paint(); } if(job!==mine||song!==on) return; bank=got; rough=!!roughly; clips=[]; if(!rough) findAds(); show(work,false); show(want,true); showParts(); }
+      try{ const got=await (roughly?splitRough:splitHere)(mine,on,music); if(job===mine&&!roughly&&!more){ tell('Finding the ad-libs\u2026',1); await paint(); } if(job!==mine||song!==on) return; bank=got; rough=!!roughly; if(!more){ clips=[]; if(!rough) findAds(); } show(work,false); show(want,true); showParts(); }
       catch(e){ if(job===mine){ show(work,false); show(want,true); if(bank) drawHear(); why.textContent=e.plain||'The split stopped before it finished. Nothing has changed.'; show(without,true); show(again,atHome()); if(!e.plain) console.error(e); } }
       finally{ if(job===mine) job=null; } }
     const plain=t=>Object.assign(new Error(t),{plain:t});
     async function splitRough(mine,on){
       if(api.mono(on.buf)) throw plain('This recording is the same on both sides, so there is no middle to take out. It needs the real splitter.');
       const two=b=>[b.getChannelData(0),b.getChannelData(1)], got={song:[on.ch[0],on.ch[1]]}; await paint(); got.music=two(api.rough(on.buf,'music')); bar.value=.5; await paint(); if(job!==mine) return null; got.vocals=two(api.rough(on.buf,'lead')); return got; }
-    async function splitHere(mine,on){
+    async function splitHere(mine,on,music){
+      const have=later3()?bank:null, need=[...(have?[]:['vocals']),...(music?LATER:[])];             // with the voice already here, the splitter gets the song without it
       if(!atHome()) throw plain('This page cannot make real parts. For those, open Aura on your Mac with \u201cStart Sample Desk\u201d.'); const e=await engine('/health'); if(!e) throw plain('The splitter is not running on this Mac. Open Aura with \u201cStart Sample Desk\u201d and it runs by itself.'); const b=e.backends||[]; if(!b.some(x=>x.available)) throw plain('The splitter cannot work yet. '+(b.map(x=>x.why).filter(Boolean)[0]||'It has no model.'));
-      tell('Handing the song to the splitter\u2026',0); const r=await engine('/jobs',{method:'POST',headers:{'Content-Type':'audio/wav','X-Aura-Want':'drums,bass,other,vocals'},body:api.floatWav(on.buf)});
+      tell('Handing the song to the splitter\u2026',0); const r=await engine('/jobs',{method:'POST',headers:{'Content-Type':'audio/wav','X-Aura-Want':need.map(k=>STEMS[k]).join(',')},body:api.floatWav(have?buffer(api.ctx(),have.vocals.map((v,c)=>{ const x=have.song[c], y=new Float32Array(x.length); for(let i=0;i<y.length;i++) y[i]=x[i]-(v[i]||0); return y; })):on.buf)});
       if(!r||!r.ok) throw plain('The splitter did not take the song.'); let j=await r.json(); mine.id=j.id; if(job!==mine){ erase(mine); return null; }
       try{ while(j.state==='queued'||j.state==='running'){ tell(j.message,j.progress); await wait(250); if(job!==mine) return null; const s=await engine('/jobs/'+j.id); if(!s||!s.ok) throw plain('The splitter stopped answering.'); j=await s.json(); }
         if(job!==mine) return null; if(j.state!=='done') throw plain(j.message);
-        const got={song:[on.ch[0],on.ch[1]||on.ch[0]]}; for(const k in STEMS){ tell('Taking the parts back\u2026',1); const s=await engine('/jobs/'+j.id+'/stems/'+STEMS[k]); const w=s&&s.ok?readWav(await s.arrayBuffer()):null; if(job!==mine) return null;
+        const got=have?{...have}:{song:[on.ch[0],on.ch[1]||on.ch[0]]}; for(const k of need){ tell('Taking the parts back\u2026',1); const s=await engine('/jobs/'+j.id+'/stems/'+STEMS[k]); const w=s&&s.ok?readWav(await s.arrayBuffer()):null; if(job!==mine) return null;
           if(!w||w.sr!==on.sr||Math.abs(w.ch[0].length-on.ch[0].length)>1) throw plain('The splitter gave back a part that does not line up with the song, so Aura has not used it.'); got[k]=[w.ch[0],w.ch[1]||w.ch[0]]; }
         return got; }
       finally{ await erase(mine); } }
@@ -686,8 +689,8 @@
     function drawTime(){ if(!song) return; const t=spot(); slide.max=String(song.dur); if(document.activeElement!==slide||playing) slide.value=String(t); time.textContent=clock(Math.floor(t))+' of '+clock(Math.round(song.dur)); playBtn.textContent=playing?'Stop':'Play'; for(const b of ab) b.setAttribute('aria-pressed',String((b.dataset.ab==='original')===original)); }
     function tick(){ if(!playing) return; drawTime(); setTimeout(tick,120); }
 
-    const rows=el('div',{id:'dkRows',role:'group','aria-label':'Parts'}), clipBox=el('div',{id:'dkClips'}), how=el('p',{class:'dkheard',id:'dkHow'}), compare=el('div',{class:'createopts',id:'dkCompare',role:'group','aria-label':'Compare'},ab), staysSay=el('span',{class:'dksoft'}), eraseBtn=button('dkErase','Erase them',()=>forget()), stays=el('div',{class:'dkrow',id:'dkStays',hidden:true},staysSay,eraseBtn),
-      hearing=step('dkHear',el('h3',{class:'dkq'},'Listen, and tick what you want to keep'),how,el('div',{class:'dkrow'},playBtn,slide,time),compare,rows,clipBox,stays);
+    const rows=el('div',{id:'dkRows',role:'group','aria-label':'Parts'}), more=el('div',{class:'dkrow',id:'dkMoreRow',hidden:true},el('span',{class:'dksoft',id:'dkMoreSay'},'Want the drums, bass and melody too? That is a second split, about as long again.'),button('dkMore','Split the music',()=>go(false,true))), clipBox=el('div',{id:'dkClips'}), how=el('p',{class:'dkheard',id:'dkHow'}), compare=el('div',{class:'createopts',id:'dkCompare',role:'group','aria-label':'Compare'},ab), staysSay=el('span',{class:'dksoft'}), eraseBtn=button('dkErase','Erase them',()=>forget()), stays=el('div',{class:'dkrow',id:'dkStays',hidden:true},staysSay,eraseBtn),
+      hearing=step('dkHear',el('h3',{class:'dkq'},'Listen, and tick what you want to keep'),how,el('div',{class:'dkrow'},playBtn,slide,time),compare,rows,more,clipBox,stays);
     const toggle=(set,p)=>()=>{ if(!set.delete(p)) set.add(p); if(original){ original=false; drawTime(); } relevel(); drawHear(); };
     // The parts are there, for this request: what he types after it counts when he presses the button again. A request for a loop
     // goes straight on to the loop table, with those bars on it.
@@ -696,7 +699,7 @@
       const lost=was?was.parts.filter(p=>!made()[p]).map(p=>PARTS[p].label):[]; show(how,rough||!!kept); show(compare,!kept); how.textContent=(kept?'These are the parts from last time. The song itself is not here: drop it again to compare with it, or to take another part. ':'')+(rough?'Approximate split: Aura kept, or took out, what sits in the middle of the stereo picture, and some of the kick and bass goes with the voice.'+(lost.length?' '+lost.join(', ')+': only the real splitter can give you that.':''):'');
       rows.replaceChildren(...Object.keys(made()).map(p=>el('div',{class:'dkpart',data:{row:p}},el('label',null,el('input',{type:'checkbox',checked:picked.includes(p),on:{change:e=>{ picked=e.target.checked?picked.filter(x=>!holds(x,p)).concat(p):picked.filter(x=>x!==p); relevel(); drawHear(); drawOut(); }}}),' '+partName(p)),
         el('button',{type:'button',class:'refbtn ghost dksolo','aria-pressed':String(solo.has(p)),'aria-label':'Hear only '+PARTS[p].say,on:{click:toggle(solo,p)}},'Solo'),el('button',{type:'button',class:'refbtn ghost dkmute','aria-pressed':String(muted.has(p)),'aria-label':'Mute '+PARTS[p].say,on:{click:toggle(muted,p)}},'Mute'))));
-      drawTime();
+      show(more,later3()); drawTime();
       if(rough||kept) clipBox.replaceChildren(); else clipBox.replaceChildren(el('p',{class:'refhint'},clips.length?'Ad-libs, found by where they sit, how loud they are and the gaps between lead phrases. Approximate: keep, drop or trim each one.':'No ad-libs found in this voice. Approximate: a quiet one in the middle, under the lead, cannot be told apart.'),...clips.map(c=>{ const small=(end,by,text,what)=>el('button',{type:'button',class:'refbtn ghost',data:{trim:end+(by>0?'+':'-')},'aria-label':what,disabled:!c.keep,on:{click:trim(c,end,by)}},text); if(c.keep) c.side=c.how==='gap'?'in a gap':sideOf(c)+', over the lead';
         return el('div',{class:'dkclip'+(c.keep?'':' off'),data:{clip:String(c.id)}},el('span',{class:'dkwhen'},fine(c.from)+' to '+fine(c.to)),el('span',{class:'dksoft'},c.side+(c.conf<.5?', maybe':'')),
           el('button',{type:'button',class:'refbtn ghost dkhear',disabled:!c.keep,on:{click:()=>play(c.from,{of:'ads',to:c.to+.02})}},'Hear'),el('button',{type:'button',class:'refbtn ghost dkkeep',on:{click:()=>changeClip(c,{keep:!c.keep})}},c.keep?'Drop':'Keep'),
